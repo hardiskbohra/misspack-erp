@@ -254,9 +254,11 @@ class InvoiceAutoRoundingTest extends TestCase
         $this->assertTrue((bool) $copy->auto_round_total);
     }
 
-    public function test_issued_tax_invoice_rejects_switching_rounding_policy_or_changing_the_adjustment(): void
+    public function test_registered_tax_invoice_rejects_switching_rounding_policy_or_changing_the_adjustment(): void
     {
         $invoice = $this->createInvoice($this->data('tax', '100.49', ['status' => 'sent']));
+        \App\Models\SalesInvoiceEInvoice::create(['sales_invoice_id' => $invoice->id, 'status' => 'registered',
+            'irn' => str_repeat('A', 64), 'provider' => 'manual', 'ack_date' => now()]);
         // A working-field edit by an older client need not post the new flag
         // or round-off; neither omission changes the issued money.
         $this->put(route('sales-invoices.update', $invoice), $this->data('tax', '100.49', [

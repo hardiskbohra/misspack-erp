@@ -11,9 +11,9 @@ use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
- * IT-ADJ-001…010 — an issued tax invoice is a legal document: its money and
- * identity lock at issue, corrections travel as credit / debit notes and
- * return documents, and a note is cancelled (with a reason), never edited.
+ * IT-ADJ-001…010 — an active registered IRN protects the invoice's legal
+ * money and identity; credit / debit notes and return documents remain
+ * independently auditable and a note is cancelled with a reason, never edited.
  * Each test pins one sentence of that rule.
  */
 class InvoiceAdjustmentTest extends TestCase
@@ -41,6 +41,7 @@ class InvoiceAdjustmentTest extends TestCase
             '2026_08_29_000000_add_sales_invoice_id_to_cashflow_entries_table',
             '2026_10_15_100000_create_cashflow_allocations_table',
             '2026_10_26_030000_create_sales_invoice_notes_table',
+            '2026_10_26_010100_create_sales_invoice_e_invoices_table',
         ] as $migration) {
             (require database_path('migrations/' . $migration . '.php'))->up();
         }
@@ -97,10 +98,12 @@ class InvoiceAdjustmentTest extends TestCase
         ], $overrides);
     }
 
-    public function test_a_sent_tax_invoice_refuses_money_and_identity_changes(): void
+    public function test_a_registered_tax_invoice_refuses_money_and_identity_changes(): void
     {
         $this->office();
         $invoice = $this->invoice();
+        \App\Models\SalesInvoiceEInvoice::create(['sales_invoice_id' => $invoice->id, 'status' => 'registered',
+            'irn' => str_repeat('A', 64), 'provider' => 'manual', 'ack_date' => now()]);
 
         /* Items move money. */
         $response = $this->put("/sales-invoices/{$invoice->id}", $this->editPayload($invoice, [
@@ -131,10 +134,12 @@ class InvoiceAdjustmentTest extends TestCase
         $this->assertEquals(1180, (float) $fresh->total_amount);
     }
 
-    public function test_an_issued_tax_invoice_cannot_be_deleted_but_a_draft_can(): void
+    public function test_a_registered_tax_invoice_cannot_be_deleted_but_a_draft_can(): void
     {
         $this->office();
         $issued = $this->invoice();
+        \App\Models\SalesInvoiceEInvoice::create(['sales_invoice_id' => $issued->id, 'status' => 'registered',
+            'irn' => str_repeat('B', 64), 'provider' => 'manual', 'ack_date' => now()]);
         $draft = $this->invoice(['invoice_number' => 'MP/INV/26-27/002', 'status' => 'draft', 'sent_at' => null]);
 
         $this->delete("/sales-invoices/{$issued->id}")->assertSessionHasErrors('invoice');

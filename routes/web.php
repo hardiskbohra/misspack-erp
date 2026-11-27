@@ -452,6 +452,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/sales-invoices/{salesInvoice}/e-invoice', [SalesInvoiceEInvoiceController::class, 'generate'])->name('sales-invoices.einvoice.generate');
         Route::post('/sales-invoices/{salesInvoice}/e-invoice/acknowledgement', [SalesInvoiceEInvoiceController::class, 'record'])->name('sales-invoices.einvoice.record');
         Route::post('/sales-invoices/{salesInvoice}/e-invoice/cancel', [SalesInvoiceEInvoiceController::class, 'cancel'])->name('sales-invoices.einvoice.cancel');
+        Route::post('/sales-invoices/{salesInvoice}/e-invoice/confirm-no-irn', [SalesInvoiceEInvoiceController::class, 'confirmNoIrn'])->name('sales-invoices.einvoice.confirm-no-irn');
+        Route::post('/sales-invoices/{salesInvoice}/e-invoice/confirmed-cancellation', [SalesInvoiceEInvoiceController::class, 'recordConfirmedCancellation'])->name('sales-invoices.einvoice.confirmed-cancellation');
         Route::get('/sales-invoices/{salesInvoice}/print', [SalesInvoiceController::class, 'print'])->name('sales-invoices.print');
         Route::patch('/sales-invoices/{salesInvoice}/mark-sent', [SalesInvoiceController::class, 'markSent'])->name('sales-invoices.markSent');
         Route::patch('/sales-invoices/{salesInvoice}/portal', [SalesInvoiceController::class, 'togglePortal'])->name('sales-invoices.portal');

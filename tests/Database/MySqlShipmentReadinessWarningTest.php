@@ -83,7 +83,8 @@ class MySqlShipmentReadinessWarningTest extends TestCase
             $authorization = app(ShipmentDispatchAuthorization::class);
             $assessment = $authorization->inspectForTracking($f['shipment'], $f['workflow'], $authorization->rowsFromShipment($f['shipment'], true), true);
             $this->assertEquals(4, data_get($assessment, 'details.products.0.reserved_elsewhere'));
-            $this->assertStringContainsString('project product quantity', implode(' ', $assessment['blocking_issues']));
+            $this->assertStringContainsString('project product quantity', implode(' ', $assessment['warnings']));
+            $this->assertSame([], $assessment['blocking_issues']);
         } finally {
             $this->cleanup($f);
         }
@@ -190,7 +191,8 @@ class MySqlShipmentReadinessWarningTest extends TestCase
             $assessment = $authorization->evaluateForTracking($candidate, $f['workflow'], $authorization->rowsFromShipment($f['shipment'], true), $f['admin']->id, true);
             $this->assertSame($evaluation->id, $assessment['evaluation']->id);
             $this->assertSame('blocked', $assessment['evaluation']->effectiveResult());
-            $this->assertStringContainsString('project product quantity', implode(' ', $assessment['blocking_issues']));
+            $this->assertStringContainsString('project product quantity', implode(' ', $assessment['warnings']));
+            $this->assertSame([], $assessment['blocking_issues']);
         } finally {
             $this->cleanup($f);
         }

@@ -1,30 +1,14 @@
 # Invoice adjustments — the state machine, credit notes, debit notes, returns
 
-_Audit §3.5 (P1): once a tax invoice is issued, its money stops being editable;
-corrections must exist as documents of their own._
+Sent status alone no longer locks an invoice. See [sent invoice edit and delete](testing/sent-invoice-edit-delete.md) for the decisions and verification.
 
 ## The rule
 
-A tax invoice in `draft` is a working document — edit it freely, delete it if
-it was a mistake. The moment it is **issued** (marked sent, emailed with "mark
-sent", converted from a proforma), it becomes a legal document:
+Sent invoices may be edited or permanently deleted, subject to normal permissions and validation. An active GST IRN (or an unconfirmed gateway submission) protects its legal identity and monetary fields and prevents deletion until cancellation is confirmed. The manual cancellation action records an operator's confirmation of an external portal action; it does not itself contact or cancel the GST registration.
 
-- **Money and identity lock.** Number, client, billing address, GSTIN, place of
-  supply, GST split, dates of the document, currency, discount/freight/packing/
-  other-charges/round-off, the opening `amount_paid`, and every line's name,
-  quantity, rate, discount and tax percent. An update that moves any of these
-  is refused — saying *which* fields moved and what to do instead.
-- **It cannot be deleted.** Deleting deletes the trail. What survives is the
-  document plus its corrections.
-- **The working fields stay open.** Terms, notes, transport, payment schedule,
-  portal visibility, attachments — these explain the document, they don't
-  rewrite it. Due date stays editable too: rescheduling collection is not
-  forgery.
+Standalone invoice deletion posts labelled ERP offsets for linked payment portions; these change book balances and are not bank refunds. Deleting a converted invoice instead reverses its conversion and returns its value and receipt applications to the source PI. Deleting the source PI detaches surviving invoices. Audit evidence of notes, sends and attachments is retained, while deleted notes no longer affect active balances.
 
-Enforcement lives in `App\Services\SalesInvoiceAdjustment`
-(`assertMoneyFieldsUnchanged` inside the update transaction, after the row is
-locked; `assertDeletable` on delete) — not in a Blade `@if`, so import paths,
-upcoming APIs, and later UIs inherit the same law.
+When invoice currency changes, existing payment and note applications require an explicit new-currency-per-old-currency rate. Original bank amounts and issued note amounts do not change; note printouts retain their original invoice identity and currency. A note's current application is separate from its issued document.
 
 ## Corrections are documents: credit and debit notes
 
@@ -41,10 +25,7 @@ A correction _to an issued invoice_ is a new document that chains onto it:
 Financial years run April–March, numbered per kind, exactly like the invoices
 themselves (`SalesInvoiceAdjustment::makeNoteNumber`).
 
-Notes are **immutable once issued**. A wrong note is never edited or deleted —
-it is **cancelled**, with its own reason, and stays on the record marked
-cancelled with `cancelled_at`/`cancel_reason`. A correction of a correction is
-also a document.
+Notes are **immutable once issued**. A wrong note is cancelled with its own reason; when its parent is permanently deleted, its record and evidence are retained in the audit snapshot instead of continuing to affect balances.
 
 `SalesInvoice::payableTotal()` is what the client actually owes:
 `receivableTotal() − live credits + live debits` (floored at zero). Everything
@@ -54,9 +35,8 @@ that asks "what is still owed" reads it:
   invoice stops chasing money, and receipts already in hand become advance.
 - The listing's outstanding/overdue tiles, the payment filter's
   unpaid/partial/paid buckets and CSV exports: same rule in SQL
-  (`SalesInvoice::PAYABLE_TOTAL_SQL` = receivable − `CREDIT_NOTES_SQL` +
-  `DEBIT_NOTES_SQL`), so the row, the tile, and the export cannot disagree.
-  Receipts (`RECEIVED_SQL`) are *never* touched — what was paid was paid.
+  (`SalesInvoice::payableSql()` = receivable − applied credits + applied debits), so the row, the tile, and the export cannot disagree.
+  Issuing or cancelling a note does not rewrite receipts (`receivedSql()`) — what was paid was paid.
 - The stored `balance_amount` copy other ledgers read (party statement etc.)
   is re-synced after every note issue/cancel
   (`SalesInvoiceAdjustment::syncStoredBalance`).

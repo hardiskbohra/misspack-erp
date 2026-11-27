@@ -16,8 +16,8 @@ use Illuminate\Support\Facades\Http;
  *   token     — bearer token, if the endpoint wants one.
  *   timeout   — seconds; registration is not retried automatically here
  *               because a duplicated submit can generate a duplicate IRN on
- *               some bridges — a timed-out attempt stays `failed` and is
- *               re-registered deliberately by a human.
+ *               some bridges — a timed-out attempt stays `submitting` until
+ *               an operator reconciles its outcome with the portal and GSP.
  */
 final class HttpGateway implements EInvoiceGateway
 {
@@ -73,7 +73,15 @@ final class HttpGateway implements EInvoiceGateway
             return EInvoiceResult::failed('Cancel answered HTTP ' . $response->status(), $response->json());
         }
 
-        return EInvoiceResult::done($response->json());
+        $json = (array) $response->json();
+        $returnedIrn = $json['irn'] ?? $json['Irn'] ?? null;
+        $confirmed = ($json['cancelled'] ?? null) === true
+            || strtolower((string) ($json['status'] ?? '')) === 'cancelled'
+            || ! empty($json['CancelDate']) || ! empty($json['CancelDt']);
+        if (! $confirmed || ($returnedIrn !== null && strcasecmp((string) $returnedIrn, (string) $record->irn) !== 0)) {
+            return EInvoiceResult::failed('The gateway did not confirm cancellation of this IRN. Check the GST portal; the invoice remains protected.', $json);
+        }
+        return EInvoiceResult::done($json);
     }
 
     private function request(): \Illuminate\Http\Client\PendingRequest

@@ -1,4 +1,4 @@
-/* Disposable Chromium coverage for the four pictured shipment readiness issues. */
+/* Disposable Chromium coverage for shipment readiness and quantity warnings. */
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -22,7 +22,7 @@ async function checkWarnings(page, number, width) {
     const warning = page.locator('.shipment-balance-warning[role="status"]').filter({ hasText: 'Shipment readiness warning' });
     assert(await warning.isVisible(), `Readiness warning is visible at ${width}px`);
     const text = await warning.innerText();
-    for (const phrase of [number, 'Packaging List', 'QC', 'Artwork and PPS approvals', 'Delivery Challan', 'Proof of Delivery']) {
+    for (const phrase of [number, 'Packaging List', 'QC', 'Artwork and PPS approvals', 'Delivery Challan', 'Proof of Delivery', '5,008.000', '5,000.000']) {
         assert(text.includes(phrase), `Warning at ${width}px includes ${phrase}`);
     }
     const balance = page.locator('.shipment-balance-warning[role="status"]').filter({ hasText: 'Proforma balance warning' });
@@ -56,7 +56,7 @@ async function main() {
             await checkWarnings(page, row.number, width);
             assert.match(await page.locator(`[data-shipment-status-open][data-shipment-id="${row.id}"]`).locator('..').innerText(), /delivered/i);
             await context.close();
-            console.log(`PASS ${width}px delivered with four readiness warnings and separate payment advice`);
+            console.log(`PASS ${width}px delivered with readiness, quantity and separate payment warnings`);
         }
         const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 900 } });
         const page = await context.newPage();
@@ -71,7 +71,7 @@ async function main() {
         await checkWarnings(page, row.number, 390);
         await context.close();
         assert.deepEqual(errors, []);
-        console.log('PASS four readiness warnings and payment advice without JavaScript');
+        console.log('PASS readiness, quantity and payment warnings without JavaScript');
     } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

@@ -93,6 +93,7 @@ class PackagingListController extends Controller
     {
         $data = $this->validated($request);
         $list = DB::transaction(function () use ($data, $verifier, $linker) {
+            app(\App\Services\SalesInvoiceLinkGuard::class)->lockPackingSources($data);
             $cartons = $data['cartons'];
             unset($data['cartons']);
             $data['packing_warnings'] = $this->packingWarnings($cartons);
@@ -133,6 +134,7 @@ class PackagingListController extends Controller
         $this->assertPackingEditable($packagingList);
         $data = $this->validated($request, $packagingList);
         DB::transaction(function () use ($data, $packagingList, $verifier, $linker) {
+            app(\App\Services\SalesInvoiceLinkGuard::class)->lockPackingSources($data);
             $cartons = $data['cartons'];
             unset($data['cartons']);
             $data['packing_warnings'] = $this->packingWarnings($cartons);

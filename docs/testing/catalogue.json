@@ -1344,7 +1344,7 @@
       "steps": [
         "Evaluate the pre-dispatch balance and independently evaluate dispatch authorization"
       ],
-      "expected": "Outstanding balance remains an unpassed financial evaluation and produces a warning. Missing packing, QC, artwork/PPS approvals and documents are separately advisory for tracking; product identity and valid-quantity controls remain independent.",
+      "expected": "Outstanding balance remains an unpassed financial evaluation and produces a warning. Packing and project quantity discrepancies, missing QC, artwork/PPS approvals and documents are advisory for tracking; product identity and positive-quantity controls remain independent.",
       "automation": [],
       "notes": "Designed unit case; full-schema payment regressions passed in the later readiness-warning verification (IT-SHIP-015), not as isolated unit coverage."
     },
@@ -5030,16 +5030,16 @@
       "level": "integration",
       "priority": "P1",
       "requirement": "REQ-SALES",
-      "title": "An issued tax invoice refuses money and identity changes",
-      "preconditions": "Tax invoice MP/INV/26-27/001, status sent, one line 10 PCS at 100, total 1180",
+      "title": "A registered tax invoice refuses money and identity changes",
+      "preconditions": "Sent tax invoice with an active registered GST IRN, one line 10 PCS at 100, total 1180",
       "test_data": "PUT the full edit payload with items.quantity 20; then PUT with a changed client name",
       "steps": [
         "PUT /sales-invoices/{id} with the whole document unchanged except items quantity 10 to 20",
         "Observe; then repeat with client_company_name changed only"
       ],
-      "expected": "Both saves are refused with an invoice-level error that names the changed figures and tells the user to issue a credit or debit note; the stored row is untouched.",
+      "expected": "Both saves are refused with an invoice-level error; the active GST registration must be cancelled and confirmed first. The stored row is untouched.",
       "automation": [
-        "tests/Feature/InvoiceAdjustmentTest.php#test_a_sent_tax_invoice_refuses_money_and_identity_changes"
+        "tests/Feature/InvoiceAdjustmentTest.php#test_a_registered_tax_invoice_refuses_money_and_identity_changes"
       ]
     },
     {
@@ -5065,16 +5065,16 @@
       "level": "integration",
       "priority": "P1",
       "requirement": "REQ-SALES",
-      "title": "An issued tax invoice cannot be deleted; a draft can",
-      "preconditions": "Issued invoice plus a draft twin",
-      "test_data": "DELETE the issued invoice; DELETE the draft",
+      "title": "A registered tax invoice cannot be deleted; a draft can",
+      "preconditions": "Tax invoice with registered IRN plus a draft twin",
+      "test_data": "DELETE the registered invoice; DELETE the draft",
       "steps": [
-        "Send DELETE to the issued invoice",
+        "Send DELETE to the registered invoice",
         "Send DELETE to the draft"
       ],
-      "expected": "The issued invoice refuses with a guiding error and survives; the draft deletes cleanly.",
+      "expected": "The registered invoice is protected until confirmed cancellation; the draft deletes cleanly.",
       "automation": [
-        "tests/Feature/InvoiceAdjustmentTest.php#test_an_issued_tax_invoice_cannot_be_deleted_but_a_draft_can"
+        "tests/Feature/InvoiceAdjustmentTest.php#test_a_registered_tax_invoice_cannot_be_deleted_but_a_draft_can"
       ]
     },
     {
@@ -5217,19 +5217,19 @@
       "level": "integration",
       "priority": "P0",
       "requirement": "REQ-SALES",
-      "title": "Staff can override automatic rounding without changing issued money",
-      "preconditions": "Eligible draft and issued tax invoice; authorised office user",
-      "test_data": "Manual signed adjustment; tampered auto preview; draft edit; policy and adjustment change on sent tax invoice",
+      "title": "Staff can override rounding while registered IRN figures remain protected",
+      "preconditions": "Eligible draft and sent tax invoice with registered IRN; authorised office user",
+      "test_data": "Manual signed adjustment; tampered auto preview; draft edit; policy and adjustment change with registered IRN",
       "steps": [
         "Choose manual mode and save an adjustment",
         "Enable auto mode and submit a forged adjustment",
         "Edit the draft and then try changing the issued invoice"
       ],
-      "expected": "Manual values persist; the server recomputes auto values; issued monetary fields and rounding mode are locked while working fields remain editable.",
+      "expected": "Manual values persist; the server recomputes auto values; registered monetary fields and rounding mode are locked while working fields remain editable.",
       "automation": [
         "tests/Integration/InvoiceAutoRoundingTest.php#test_explicit_manual_override_is_preserved_and_auto_mode_does_not_trust_submitted_round_off",
         "tests/Integration/InvoiceAutoRoundingTest.php#test_draft_edits_recompute_auto_mode_and_keep_manual_mode_when_it_is_selected",
-        "tests/Integration/InvoiceAutoRoundingTest.php#test_issued_tax_invoice_rejects_switching_rounding_policy_or_changing_the_adjustment"
+        "tests/Integration/InvoiceAutoRoundingTest.php#test_registered_tax_invoice_rejects_switching_rounding_policy_or_changing_the_adjustment"
       ]
     },
     {
@@ -5535,15 +5535,15 @@
       "steps": [
         "Convert and reverse a cash invoice",
         "Convert a paise-representable PI",
-        "Attempt unsafe conversions and an issued rate edit"
+        "Attempt unsafe conversions and a registered-IRN rate edit"
       ],
-      "expected": "Exact claims and receipts survive; a tax conversion that cannot represent the remaining claim or line is refused atomically; issued money is locked.",
+      "expected": "Exact claims and receipts survive; a tax conversion that cannot represent the remaining claim or line is refused atomically; registered IRN money is protected.",
       "automation": [
         "tests/Integration/ThreeDecimalPrecisionTest.php#test_cash_conversion_and_reversal_preserve_fractional_receipts_and_claims",
         "tests/Integration/ThreeDecimalPrecisionTest.php#test_exact_claim_conversion_recalculates_tax_components_and_keeps_fractional_receipts",
         "tests/Integration/ThreeDecimalPrecisionTest.php#test_unrepresentable_proforma_to_tax_conversion_is_blocked_without_changing_the_claim",
         "tests/Integration/ThreeDecimalPrecisionTest.php#test_partial_conversion_refuses_an_unrepresentable_tax_line_without_changing_the_claim",
-        "tests/Integration/ThreeDecimalPrecisionTest.php#test_issued_tax_invoice_rejects_a_one_thousandth_rate_change",
+        "tests/Integration/ThreeDecimalPrecisionTest.php#test_registered_tax_invoice_rejects_a_one_thousandth_rate_change",
         "tests/Feature/CashInvoiceConversionTest.php#test_unrepresentable_fx_allocation_split_rolls_back_without_zero_value_slices",
         "tests/Database/MySqlThreeDecimalPrecisionTest.php#test_unsafe_partial_tax_conversion_is_atomic_on_native_mysql"
       ]
@@ -6267,10 +6267,10 @@
       "steps": [
         "Submit shipment status changes from the list, tracking detail and shipment edit",
         "Compare unpaid financial evidence with missing packing, QC, sales approvals and documents",
-        "Edit or delete tracking history and verify that derived status changes retain independent identity and quantity controls",
+        "Edit or delete tracking history and verify that derived status changes retain independent identity and positive-quantity controls",
         "Review payment and readiness warnings, saved financial facts and normal validation"
       ],
-      "expected": "An otherwise valid status change saves with separate non-blocking payment and readiness warnings. Financial facts and approval records remain unchanged; product identity and valid-quantity controls remain independent.",
+      "expected": "An otherwise valid status change saves with separate non-blocking payment and readiness warnings. Financial facts and approval records remain unchanged; product identity and positive-quantity controls remain independent.",
       "automation": [
         "tests/Integration/ShipmentPaymentWarningTest.php#test_list_pickup_is_saved_with_an_accessible_warning_and_preserves_the_unpaid_evaluation",
         "tests/Integration/ShipmentPaymentWarningTest.php#test_tracking_detail_and_shipment_edit_both_save_with_a_warning",
@@ -6298,20 +6298,24 @@
       "requirement": "REQ-SHIP; REQ-WORKFLOW; REQ-AUTH",
       "title": "Shipment status saves with packing, QC, approval and document readiness warnings",
       "preconditions": "Disposable full schema; planning shipment with sales product and open packing, QC, approvals, documents and payment; office manager and reader",
-      "test_data": "Delivered with no confirmed list, no passing QC, pending Artwork/PPS and missing challan/POD; later status, partial shipments, invalid quantity and valid override",
+      "test_data": "Delivered with no confirmed list, no passing QC, pending Artwork/PPS and missing challan/POD; over- or under-packed lists, project quantity over-allocation, later status, partial shipments, non-positive quantity and valid override",
       "steps": [
         "Save from list, tracking detail and shipment edit; derive a status through history edit and deletion",
-        "Read actionable escaped warnings and the underlying unchanged readiness and financial evaluations",
-        "Verify independent product identity, quantity, validation, permissions and stale-status controls; rejected dispatch edits leave a reviewable gate without saving unsaved changes",
+        "Read actionable escaped warnings and the underlying unchanged readiness and financial evaluations, including over- and under-packed lists and excess project quantities",
+        "Verify independent product identity, positive quantity, validation, permissions and stale-status controls; rejected dispatch edits leave a reviewable gate without saving unsaved changes",
         "Review later POD and evidence refresh, unavailable or stale partial shipments, changed project/workflow bindings, and matching overrides without fabricating evidence",
         "Review native current-read designs for reservation status, packing lines, documents, workflow step state and revoked overrides after a stale snapshot"
       ],
-      "expected": "All four pictured readiness issues warn rather than prevent a status update; identity and valid-quantity checks remain independent, actual approvals and evidence remain unresolved, and both warnings are visible without JavaScript.",
+      "expected": "Readiness issues and packing/project quantity discrepancies warn rather than prevent a status update; identity and positive-quantity checks remain independent, actual approvals and evidence remain unresolved, and warnings are visible without JavaScript.",
       "automation": [
         "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_list_delivered_saves_with_each_screenshot_warning_and_preserves_actual_readiness",
         "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_detail_and_shipment_edit_save_with_readiness_and_payment_warnings",
         "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_history_edit_and_delete_show_readiness_warnings_for_derived_dispatch",
         "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_pending_sales_approvals_warn_without_approving_or_overriding_them",
+        "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_saves_list_tracking_with_an_actionable_warning",
+        "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_warns_on_detail_and_shipment_edit",
+        "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_warns_on_derived_history_changes",
+        "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overpacked_confirmed_list_warns_instead_of_silently_passing",
         "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_invalid_project_identity_and_quantity_still_block_tracking",
         "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_history_edit_and_delete_warn_about_pending_sales_approvals",
         "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_short_confirmed_packing_is_an_explicit_warning_not_a_status_blocker",
@@ -6344,7 +6348,7 @@
         "tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_project_binding_does_not_record_a_gate_for_the_wrong_project"
       ],
       "evidence_scope": "partial",
-      "notes": "The focused case, full portable and MySQL suites, and guarded Chromium four-issue check passed locally. The specific current-read scenarios do not prove deadlock freedom. See shipment-readiness-warning.md."
+      "notes": "The earlier focused case, full portable and MySQL suites, and guarded Chromium four-issue check passed locally. The later quantity-discrepancy behavior and its revised cases have not been run. Current-read scenarios do not prove deadlock freedom. See shipment-readiness-warning.md."
     },
     {
       "module": "STOCK",
@@ -6573,6 +6577,131 @@
       ],
       "evidence_scope": "partial",
       "notes": "Execution results are recorded in docs/testing/stock-register-edit-delete.md; selected ordered interleavings are not an exhaustive proof of concurrency."
+    },
+    {
+      "id": "IT-SALES-039",
+      "module": "SALES",
+      "level": "integration",
+      "priority": "P0",
+      "requirement": "REQ-SALES",
+      "title": "Edit sent invoices and reassign linked payments",
+      "preconditions": "Sent invoice with direct or allocated receipt, return or note; authorised office user",
+      "test_data": "Change lines, client and currency with an explicit reassignment rate",
+      "steps": [
+        "Perform the described action through the invoice workflow",
+        "Check persisted documents, related money and audit evidence"
+      ],
+      "expected": "Sent status does not block editing; linked payments follow the invoice, original bank amounts stay unchanged, notes retain issued facts, and active balances use the translated application.",
+      "automation": [
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_a_sent_tax_invoice_can_change_its_lines_and_totals",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_currency_and_client_change_reassigns_a_receipt_only_with_an_explicit_rate",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_edit_keeps_return_line_identity_and_applies_credit_to_stored_balance",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_currency_and_identity_edit_preserves_note_document_and_converts_only_its_application",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_currency_edit_detaches_a_legacy_shipment_cost_without_treating_it_as_a_payment",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_note_card_shows_currency_reassignment_even_when_the_amount_is_numerically_unchanged",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_stale_invoice_page_receipt_does_not_use_the_previous_client_or_currency",
+        "tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_quick_and_invoice_receipts_serialize_with_invoice_changes",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_removing_a_sent_invoice_line_detaches_packing_source_but_keeps_physical_evidence"
+      ],
+      "evidence_scope": "partial",
+      "notes": "These linked tests cover selected scenarios; see sent-invoice-edit-delete.md for the complete design and actual verification."
+    },
+    {
+      "id": "IT-SALES-040",
+      "module": "SALES",
+      "level": "integration",
+      "priority": "P0",
+      "requirement": "REQ-SALES",
+      "title": "Permanently delete sent invoices without altering unrelated applications",
+      "preconditions": "Sent invoice with payments, notes and historical evidence",
+      "test_data": "Delete a standalone invoice with direct and shared receipts",
+      "steps": [
+        "Perform the described action through the invoice workflow",
+        "Check persisted documents, related money and audit evidence"
+      ],
+      "expected": "Only its receipt portions receive labelled ERP offsets, not bank refunds; unrelated allocations remain; note/send evidence is retained and active effects removed.",
+      "automation": [
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_a_sent_tax_invoice_without_financial_links_can_be_permanently_deleted_with_audit",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_deletion_posts_an_offset_without_changing_the_original_receipt",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_deletion_reverses_only_the_selected_slice_and_retains_note_history",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_sent_then_draft_deletion_retains_sends_and_attachment_files",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_deleting_an_invoice_detaches_shipment_expense_without_offsetting_it",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_a_shared_vendor_expense_allocation_is_detached_without_touching_its_other_slices",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_shipment_cost_sync_does_not_apply_operational_expenditure_as_a_customer_receipt",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_customer_statements_and_summary_do_not_treat_a_synced_shipment_cost_as_a_refund",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_legacy_expense_links_do_not_change_invoice_and_client_financial_readers",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_quick_cashflow_cannot_link_to_a_deleted_sales_invoice",
+        "tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_allocation_cannot_be_created_after_a_concurrent_invoice_deletion",
+        "tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_overlapping_deletions_serialize_and_do_not_reverse_a_receipt_twice",
+        "tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_shipment_cost_mirror_is_detached_not_reversed_on_mysql",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_stale_shipment_and_packing_forms_cannot_restore_deleted_invoice_links",
+        "tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_packing_source_guard_waits_for_invoice_deletion_and_rejects_stale_lines"
+      ],
+      "evidence_scope": "partial",
+      "notes": "These linked tests cover selected scenarios; see sent-invoice-edit-delete.md for the complete design and actual verification."
+    },
+    {
+      "id": "IT-SALES-041",
+      "module": "SALES",
+      "level": "integration",
+      "priority": "P0",
+      "requirement": "REQ-SALES",
+      "title": "Edit and reverse conversion families without duplicating money",
+      "preconditions": "PI with cash and/or tax conversions, opening credits and receipts",
+      "test_data": "Edit children or source, change currency, delete a child or source",
+      "steps": [
+        "Perform the described action through the invoice workflow",
+        "Check persisted documents, related money and audit evidence"
+      ],
+      "expected": "Deletion of a child returns its reserved value and receipts to the source without a bank movement; deleting the source detaches surviving children; unaffected claims remain.",
+      "automation": [
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_deleting_a_full_tax_conversion_restores_pi_and_receipts_instead_of_offsetting",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_deleting_cash_sibling_reopens_only_its_share_even_when_a_tax_remainder_exists",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_deleting_source_pi_detaches_children_without_deleting_or_reversing_them",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_a_converted_cash_invoice_can_be_edited_without_rewriting_the_source_share",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_editing_a_source_pi_reopens_only_the_increase_and_keeps_child_claims",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_currency_edit_of_converted_cash_can_be_reversed_back_to_source_units",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_currency_edit_of_a_source_preserves_children_in_their_own_currencies",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_conversion_reversal_does_not_transfer_a_shipment_expense_to_the_source_pi",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_cash_and_tax_conversions_transfer_customer_receipts_not_operational_expenses",
+        "tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_expense_mirrors_remain_outside_customer_totals_and_conversion_on_mysql",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_round_trip_currency_edits_restore_conversion_receipts_at_the_recorded_rate"
+      ],
+      "evidence_scope": "partial",
+      "notes": "These linked tests cover selected scenarios; see sent-invoice-edit-delete.md for the complete design and actual verification."
+    },
+    {
+      "id": "IT-SALES-042",
+      "module": "SALES",
+      "level": "integration",
+      "priority": "P0",
+      "requirement": "REQ-SALES",
+      "title": "Registered GST IRN protects legal fields until cancellation is confirmed",
+      "preconditions": "Registered IRN or generated pending payload",
+      "test_data": "Attempt financial edit/delete, confirm cancellation, and edit a pending payload",
+      "steps": [
+        "Perform the described action through the invoice workflow",
+        "Check persisted documents, related money and audit evidence"
+      ],
+      "expected": "Active or unconfirmed registration blocks legal edits/deletion; confirmed cancellation permits them; pending payloads cannot be acknowledged after they become stale.",
+      "automation": [
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_active_irn_prevents_financial_changes_and_deletion_until_cancelled",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_registered_irn_protects_seller_identity_and_cancellation_status",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_editing_the_invoice_invalidates_a_pending_gst_payload_instead_of_registering_stale_data",
+        "tests/Integration/SentSalesInvoiceMutationTest.php#test_registered_irn_treats_numeric_document_numbers_and_hsn_as_text",
+        "tests/Feature/EInvoiceFlowTest.php#test_manual_cancellation_requires_confirmation_of_the_external_portal_action",
+        "tests/Feature/EInvoiceFlowTest.php#test_ambiguous_gateway_timeout_does_not_allow_invoice_mutation_or_silent_retry",
+        "tests/Feature/EInvoiceFlowTest.php#test_unconfirmed_http_submission_needs_a_wait_and_an_audited_portal_lookup_to_unlock",
+        "tests/Feature/EInvoiceFlowTest.php#test_http_cancellation_requires_positive_gateway_confirmation",
+        "tests/Feature/EInvoiceFlowTest.php#test_already_cancelled_irn_can_be_reconciled_after_window_without_calling_gateway",
+        "tests/Feature/EInvoiceFlowTest.php#test_inflight_gateway_cannot_be_cleared_by_a_late_no_irn_assertion",
+        "tests/Feature/EInvoiceFlowTest.php#test_inflight_gateway_cannot_accept_off_band_acknowledgement_before_its_response",
+        "tests/Feature/EInvoiceFlowTest.php#test_gateway_result_and_completion_marker_roll_back_together_if_the_audit_write_fails",
+        "tests/Feature/EInvoiceFlowTest.php#test_missing_audit_register_prevents_any_http_registration_or_cancellation_attempt",
+        "tests/Feature/EInvoiceFlowTest.php#test_rejected_audit_insert_rolls_back_the_gateway_completion_marker"
+      ],
+      "evidence_scope": "partial",
+      "notes": "These linked tests cover selected scenarios; see sent-invoice-edit-delete.md for the complete design and actual verification."
     }
   ]
 }

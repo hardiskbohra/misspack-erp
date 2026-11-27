@@ -247,6 +247,21 @@ class CashflowController extends Controller
         $data['created_by'] = Auth::id();
 
         $entry = DB::transaction(function () use ($data) {
+            if (! empty($data['sales_invoice_id'])) {
+                // No FK protects this legacy direct link. Use a current locking
+                // read so a concurrent invoice deletion cannot leave an orphan.
+                $invoice = \App\Models\SalesInvoice::whereKey($data['sales_invoice_id'])->lockForUpdate()->first();
+                if (! $invoice || $invoice->status === 'cancelled' || $invoice->isSuperseded()) {
+                    throw ValidationException::withMessages(['sales_invoice_id' => 'The selected sales invoice is no longer available for a receipt. Reload and choose an active invoice.']);
+                }
+                if (strtoupper((string) ($data['currency'] ?? 'INR')) !== strtoupper((string) ($invoice->currency ?: 'INR'))) {
+                    throw ValidationException::withMessages(['currency' => 'For a different invoice currency, use a cashflow allocation with an explicit document amount.']);
+                }
+                if ((! empty($data['client_id']) && (int) $data['client_id'] !== (int) $invoice->client_id)
+                    || (! empty($data['project_id']) && (int) $invoice->project_id && (int) $data['project_id'] !== (int) $invoice->project_id)) {
+                    throw ValidationException::withMessages(['sales_invoice_id' => 'The invoice client or project changed. Reload before recording this receipt.']);
+                }
+            }
             $entry = CashflowEntry::create($data);
             app(CashflowVendorPaymentSync::class)->sync($entry);
             $this->recalculateAccountLedger($entry->account_id);

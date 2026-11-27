@@ -16,7 +16,7 @@
        disagreeing with the ledger next door again;
      - every class the invoices screens wear is defined — an `.si-*` used and
        never declared prints as ordinary text;
-     - one rule for the money (`SalesInvoice::RECEIVED_SQL` / `receivedAmount()`)
+     - one rule for the money (`SalesInvoice::receivedSql()` / `receivedAmount()`)
        and one for how late it is (`ageingBuckets()`), used by the row, the
        chips, the figures, the filter and the CSV. Two spellings of one rule is
        how the list and the client's statement started disagreeing;
@@ -138,16 +138,13 @@ check('every invoice class is defined in the module or an explicitly loaded comp
 
 /* ---- 2. one money rule, one ageing vocabulary --------------------------- */
 
-/* The controller spells the model's rule either inline (SalesInvoice::..._SQL)
-   or through a once-named local alias ($receivedSql/$payableSql) — both count;
-   re-typing the ledger join anywhere outside the model never does. */
-const spellsModelMoney =
-    (controller.match(/SalesInvoice::RECEIVED_SQL/g) || []).length >= 3
-    || /SalesInvoice::RECEIVED_SQL/.test(controller)
-        && /\$receivedSql = SalesInvoice::RECEIVED_SQL/.test(controller);
+/* The controller asks the model for the schema-aware SQL once and uses its
+   local alias: re-typing the ledger join outside the model never counts. */
+const spellsModelMoney = /\$receivedSql = SalesInvoice::receivedSql\(\)/.test(controller);
 
 check('the money rule is spelled once, and it is the model\'s',
-    /public const RECEIVED_SQL = /.test(model)
+    /public static function receivedSql\(\): string/.test(model)
+    && /CashflowEntry::customerMoneyConditionSql\(\)/.test(model)
     && /public function receivedAmount\(\): float/.test(model)
     && /public function balanceDue\(\): float/.test(model)
     && spellsModelMoney
@@ -177,7 +174,7 @@ check('the figures are one aggregate over the filtered rows, not a loop',
     && /coalesce\(sum\(/.test(indexBody)
     && ! /->get\(\)\s*->sum\(/.test(indexBody)
     && ! /->get\(\)/.test(indexBody.replace(/->first\(\)/g, ''))
-    && /SalesInvoice::RECEIVED_SQL/.test(indexBody),
+    && /SalesInvoice::receivedSql\(\)/.test(indexBody),
     'the old figures hydrated every invoice three times');
 
 check('an aggregate alias is read off the row, never through value()',
@@ -566,7 +563,8 @@ check('sales and potential revenue are two figures, and one document is never in
     /'sales' => \(float\) \(\$figures->sales \?\? 0\)/.test(controller)
     && /'potential' => \(float\) \(\$figures->potential \?\? 0\)/.test(controller)
     && /invoice_type in \(\\'tax\\', \\'cash\\'\)/.test(controller)
-    && (controller.match(/converted_invoice_id is null/g) || []).length >= 2
+    && /\$live = .*converted_invoice_id is null\{\$remaining\}/.test(controller)
+    && (controller.match(/\{\$live\}/g) || []).length >= 2
     && /Sales \(filtered\)/.test(view)
     && /Potential revenue \(filtered\)/.test(view),
     'a proforma is potential revenue until a tax invoice is raised from it and '
@@ -953,7 +951,7 @@ check('the framework variables the screens read are the shell\'s own',
 check('the module explains itself where the next person will look',
     fs.existsSync(path.join(ROOT, 'docs/invoice-management.md'))
     && /receivedAmount\(\)/.test(read('docs/invoice-management.md'))
-    && /RECEIVED_SQL/.test(read('docs/invoice-management.md'))
+    && /receivedSql\(\)/.test(read('docs/invoice-management.md'))
     && /ageingBuckets\(\)/.test(read('docs/invoice-management.md'))
     && /Record payment|record a receipt/i.test(read('docs/invoice-management.md')),
     'the money rule is the part nobody can re-derive from the code in a hurry');

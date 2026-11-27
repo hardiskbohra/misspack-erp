@@ -533,7 +533,7 @@
                                                     {{ $invoice->show_client_portal ? 'Hide from portal' : 'Show in portal' }}
                                                 </button>
                                             </form>
-                                            @if ($invoice->invoice_type === 'proforma' && ! $invoice->isSuperseded())
+                                            @if ($invoice->invoice_type === 'proforma' && ! $invoice->converted_invoice_id && ! $invoice->isSuperseded())
                                                 <form method="POST" action="{{ route('sales-invoices.convert', $invoice) }}"
                                                     data-confirm="Create a tax invoice from {{ $invoice->invoice_number }}? The advance and every receipt on it will move to the new tax invoice."
                                                     data-confirm-text="Yes" data-confirm-danger="false">
@@ -549,7 +549,6 @@
                                                     <i class="fas fa-copy" aria-hidden="true"></i> Duplicate as draft
                                                 </button>
                                             </form>
-                                            @if (!$invoice->hasMonetaryConversions() || $invoice->isConvertedCash())
                                             <form method="POST" action="{{ route('sales-invoices.destroy', $invoice) }}"
                                                 data-confirm="{{ $invoice->deleteConfirmation() }}">
                                                 @csrf
@@ -558,7 +557,6 @@
                                                     <i class="fas fa-trash" aria-hidden="true"></i> Delete
                                                 </button>
                                             </form>
-                                            @endif
                                         </div>
                                     </div>
                                 </div>

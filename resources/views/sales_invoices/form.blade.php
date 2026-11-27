@@ -75,6 +75,10 @@
             </div>
         </div>
 
+        @if ($isEdit && ($invoice->status !== 'draft' || $invoice->sent_at))
+            <div class="master-alert" role="note"><strong>Editing a sent invoice</strong> changes the ERP record; copies already sent are not recalled. Linked receipts follow the invoice. A registered GST IRN must be cancelled on the GST portal and its confirmation recorded before financial or identity changes.</div>
+        @endif
+
         @if ($errors->any())
             <div class="master-alert error"><strong>Please fix:</strong>
                 <ul>
@@ -169,6 +173,14 @@
                             placeholder="1">
                         <p class="master-help">Only for a foreign-currency invoice.</p>
                     </div>
+                    @if ($isEdit)
+                        <div class="master-field"><label class="master-label" for="paymentReassignmentRate">Payment reassignment rate</label>
+                            <input class="master-input" type="number" step="0.000000001" min="0.000000001" id="paymentReassignmentRate"
+                                name="payment_reassignment_rate" value="{{ old('payment_reassignment_rate') }}" inputmode="decimal">
+                            <p class="master-help">When changing currency with receipts or linked conversions, enter new-currency units for one {{ $invoice->currency ?: 'INR' }}. Bank amounts stay unchanged; opening payments are converted automatically.</p>
+                            @error('payment_reassignment_rate')<div class="master-error">{{ $message }}</div>@enderror
+                        </div>
+                    @endif
                     <div class="master-field" data-si-tax><label class="master-label" for="gstType">GST Type</label><select
                             class="master-select" id="gstType" name="gst_type">
                             @foreach ($gstTypeOptions as $key => $label)

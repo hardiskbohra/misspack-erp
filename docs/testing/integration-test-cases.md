@@ -1054,10 +1054,10 @@ Sources: `app/Http/Controllers/ShipmentController.php`, `app/Services/ShipmentDi
 - **Data:** Paid and unpaid, missing and cancelled baseline, financial override, history edit/delete, invalid inputs and unauthorized reader
 1. Submit shipment status changes from the list, tracking detail and shipment edit
 2. Compare unpaid financial evidence with missing packing, QC, sales approvals and documents
-3. Edit or delete tracking history and verify that derived status changes retain independent identity and quantity controls
+3. Edit or delete tracking history and verify that derived status changes retain independent identity and positive-quantity controls
 4. Review payment and readiness warnings, saved financial facts and normal validation
 
-**Expected:** An otherwise valid status change saves with separate non-blocking payment and readiness warnings. Financial facts and approval records remain unchanged; product identity and valid-quantity controls remain independent.
+**Expected:** An otherwise valid status change saves with separate non-blocking payment and readiness warnings. Financial facts and approval records remain unchanged; product identity and positive-quantity controls remain independent.
 
 **Note:** Revised portable and native-MySQL cases and the guarded Chromium payment-warning check passed locally; see shipment-readiness-warning.md. Financial advice remains a point-in-time observation.
 
@@ -1068,18 +1068,18 @@ Sources: `app/Http/Controllers/ShipmentController.php`, `app/Services/ShipmentDi
 **Priority:** P0 · **Requirement:** REQ-SHIP; REQ-WORKFLOW; REQ-AUTH · **Implementation:** partial evidence
 
 - **Preconditions:** Disposable full schema; planning shipment with sales product and open packing, QC, approvals, documents and payment; office manager and reader
-- **Data:** Delivered with no confirmed list, no passing QC, pending Artwork/PPS and missing challan/POD; later status, partial shipments, invalid quantity and valid override
+- **Data:** Delivered with no confirmed list, no passing QC, pending Artwork/PPS and missing challan/POD; over- or under-packed lists, project quantity over-allocation, later status, partial shipments, non-positive quantity and valid override
 1. Save from list, tracking detail and shipment edit; derive a status through history edit and deletion
-2. Read actionable escaped warnings and the underlying unchanged readiness and financial evaluations
-3. Verify independent product identity, quantity, validation, permissions and stale-status controls; rejected dispatch edits leave a reviewable gate without saving unsaved changes
+2. Read actionable escaped warnings and the underlying unchanged readiness and financial evaluations, including over- and under-packed lists and excess project quantities
+3. Verify independent product identity, positive quantity, validation, permissions and stale-status controls; rejected dispatch edits leave a reviewable gate without saving unsaved changes
 4. Review later POD and evidence refresh, unavailable or stale partial shipments, changed project/workflow bindings, and matching overrides without fabricating evidence
 5. Review native current-read designs for reservation status, packing lines, documents, workflow step state and revoked overrides after a stale snapshot
 
-**Expected:** All four pictured readiness issues warn rather than prevent a status update; identity and valid-quantity checks remain independent, actual approvals and evidence remain unresolved, and both warnings are visible without JavaScript.
+**Expected:** Readiness issues and packing/project quantity discrepancies warn rather than prevent a status update; identity and positive-quantity checks remain independent, actual approvals and evidence remain unresolved, and warnings are visible without JavaScript.
 
-**Note:** The focused case, full portable and MySQL suites, and guarded Chromium four-issue check passed locally. The specific current-read scenarios do not prove deadlock freedom. See shipment-readiness-warning.md.
+**Note:** The earlier focused case, full portable and MySQL suites, and guarded Chromium four-issue check passed locally. The later quantity-discrepancy behavior and its revised cases have not been run. Current-read scenarios do not prove deadlock freedom. See shipment-readiness-warning.md.
 
-**Evidence:** `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_list_delivered_saves_with_each_screenshot_warning_and_preserves_actual_readiness`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_detail_and_shipment_edit_save_with_readiness_and_payment_warnings`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_history_edit_and_delete_show_readiness_warnings_for_derived_dispatch`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_pending_sales_approvals_warn_without_approving_or_overriding_them`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_invalid_project_identity_and_quantity_still_block_tracking`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_history_edit_and_delete_warn_about_pending_sales_approvals`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_short_confirmed_packing_is_an_explicit_warning_not_a_status_blocker`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_existing_matching_override_does_not_hide_outstanding_readiness_warnings`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_complete_readiness_has_no_readiness_warning`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_warning_is_escaped_server_rendered_and_can_coexist_with_other_alerts`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_revoked_operations_access_hides_flashed_readiness_details`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivered_status_warns_about_current_pod_and_readiness_without_new_blockers`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_derived_from_history_warns_about_pod`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_documents_qc_and_packing_refresh_the_current_dispatched_readiness`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_receipt_refreshes_pod_readiness_for_the_current_shipment`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_manual_workflow_refresh_rechecks_pending_approval_state_on_the_current_shipment`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_refreshing_other_partial_shipment_evidence_does_not_replace_the_current_gate`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_from_shipment_edit_warns_about_pod`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_post_dispatch_gate_overrides_remain_specific_to_the_current_partial_shipment`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_quantity_override_for_direct_delivery_rechecks_the_attempted_pod_state`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_quantity_override_rechecks_direct_delivery_when_existing_pod_was_removed`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_matching_legacy_override_is_preserved_without_rewriting_its_snapshot`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_matching_override_applies_to_delivery_when_pod_was_already_present`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_a_stale_shipment_gate_is_not_reassigned_to_an_unrelated_partial`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_unlinked_shipment_cannot_skip_a_new_project_on_history_or_edit`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_missing_workflow_cannot_skip_a_concurrently_started_workflow`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_reservation_read_observes_a_shipment_reactivated_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_document_read_observes_a_challan_removed_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_packing_lines_observe_quantity_changed_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_override_read_does_not_reuse_a_bypass_revoked_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_gate_application_preserves_step_start_recorded_after_the_snapshot`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_rejected_dispatch_edit_keeps_a_reviewable_gate_without_saving_shipment_changes`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_rejected_dispatch_does_not_apply_unsaved_line_edits_or_approve_them_as_current`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_project_binding_does_not_record_a_gate_for_the_wrong_project`
+**Evidence:** `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_list_delivered_saves_with_each_screenshot_warning_and_preserves_actual_readiness`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_detail_and_shipment_edit_save_with_readiness_and_payment_warnings`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_history_edit_and_delete_show_readiness_warnings_for_derived_dispatch`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_pending_sales_approvals_warn_without_approving_or_overriding_them`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_saves_list_tracking_with_an_actionable_warning`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_warns_on_detail_and_shipment_edit`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_warns_on_derived_history_changes`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overpacked_confirmed_list_warns_instead_of_silently_passing`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_invalid_project_identity_and_quantity_still_block_tracking`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_history_edit_and_delete_warn_about_pending_sales_approvals`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_short_confirmed_packing_is_an_explicit_warning_not_a_status_blocker`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_existing_matching_override_does_not_hide_outstanding_readiness_warnings`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_complete_readiness_has_no_readiness_warning`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_warning_is_escaped_server_rendered_and_can_coexist_with_other_alerts`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_revoked_operations_access_hides_flashed_readiness_details`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivered_status_warns_about_current_pod_and_readiness_without_new_blockers`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_derived_from_history_warns_about_pod`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_documents_qc_and_packing_refresh_the_current_dispatched_readiness`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_receipt_refreshes_pod_readiness_for_the_current_shipment`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_manual_workflow_refresh_rechecks_pending_approval_state_on_the_current_shipment`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_refreshing_other_partial_shipment_evidence_does_not_replace_the_current_gate`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_from_shipment_edit_warns_about_pod`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_post_dispatch_gate_overrides_remain_specific_to_the_current_partial_shipment`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_quantity_override_for_direct_delivery_rechecks_the_attempted_pod_state`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_quantity_override_rechecks_direct_delivery_when_existing_pod_was_removed`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_matching_legacy_override_is_preserved_without_rewriting_its_snapshot`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_matching_override_applies_to_delivery_when_pod_was_already_present`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_a_stale_shipment_gate_is_not_reassigned_to_an_unrelated_partial`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_unlinked_shipment_cannot_skip_a_new_project_on_history_or_edit`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_missing_workflow_cannot_skip_a_concurrently_started_workflow`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_reservation_read_observes_a_shipment_reactivated_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_document_read_observes_a_challan_removed_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_packing_lines_observe_quantity_changed_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_override_read_does_not_reuse_a_bypass_revoked_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_gate_application_preserves_step_start_recorded_after_the_snapshot`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_rejected_dispatch_edit_keeps_a_reviewable_gate_without_saving_shipment_changes`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_rejected_dispatch_does_not_apply_unsaved_line_edits_or_approve_them_as_current`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_project_binding_does_not_record_a_gate_for_the_wrong_project`
 
 ## Proformas, cash invoices and tax invoices (`SALES`)
 
@@ -1314,18 +1314,18 @@ Sources: `app/Services/CashInvoiceConversion.php`, `app/Services/CashInvoiceDele
 
 **Evidence:** `tests/Feature/SalesInvoiceEmailTest.php#test_guests_and_employees_are_held_at_the_wall`
 
-### IT-SALES-022 — An issued tax invoice refuses money and identity changes
+### IT-SALES-022 — A registered tax invoice refuses money and identity changes
 
 **Priority:** P1 · **Requirement:** REQ-SALES · **Implementation:** linked executable evidence
 
-- **Preconditions:** Tax invoice MP/INV/26-27/001, status sent, one line 10 PCS at 100, total 1180
+- **Preconditions:** Sent tax invoice with an active registered GST IRN, one line 10 PCS at 100, total 1180
 - **Data:** PUT the full edit payload with items.quantity 20; then PUT with a changed client name
 1. PUT /sales-invoices/{id} with the whole document unchanged except items quantity 10 to 20
 2. Observe; then repeat with client_company_name changed only
 
-**Expected:** Both saves are refused with an invoice-level error that names the changed figures and tells the user to issue a credit or debit note; the stored row is untouched.
+**Expected:** Both saves are refused with an invoice-level error; the active GST registration must be cancelled and confirmed first. The stored row is untouched.
 
-**Evidence:** `tests/Feature/InvoiceAdjustmentTest.php#test_a_sent_tax_invoice_refuses_money_and_identity_changes`
+**Evidence:** `tests/Feature/InvoiceAdjustmentTest.php#test_a_registered_tax_invoice_refuses_money_and_identity_changes`
 
 ### IT-SALES-023 — Terms and office notes stay editable on an issued invoice
 
@@ -1339,18 +1339,18 @@ Sources: `app/Services/CashInvoiceConversion.php`, `app/Services/CashInvoiceDele
 
 **Evidence:** `tests/Feature/InvoiceAdjustmentTest.php#test_an_issued_invoice_still_edits_its_working_fields`
 
-### IT-SALES-024 — An issued tax invoice cannot be deleted; a draft can
+### IT-SALES-024 — A registered tax invoice cannot be deleted; a draft can
 
 **Priority:** P1 · **Requirement:** REQ-SALES · **Implementation:** linked executable evidence
 
-- **Preconditions:** Issued invoice plus a draft twin
-- **Data:** DELETE the issued invoice; DELETE the draft
-1. Send DELETE to the issued invoice
+- **Preconditions:** Tax invoice with registered IRN plus a draft twin
+- **Data:** DELETE the registered invoice; DELETE the draft
+1. Send DELETE to the registered invoice
 2. Send DELETE to the draft
 
-**Expected:** The issued invoice refuses with a guiding error and survives; the draft deletes cleanly.
+**Expected:** The registered invoice is protected until confirmed cancellation; the draft deletes cleanly.
 
-**Evidence:** `tests/Feature/InvoiceAdjustmentTest.php#test_an_issued_tax_invoice_cannot_be_deleted_but_a_draft_can`
+**Evidence:** `tests/Feature/InvoiceAdjustmentTest.php#test_a_registered_tax_invoice_cannot_be_deleted_but_a_draft_can`
 
 ### IT-SALES-025 — A credit note lowers what is owed and caps at the document's worth
 
@@ -1446,19 +1446,19 @@ Sources: `app/Services/CashInvoiceConversion.php`, `app/Services/CashInvoiceDele
 
 **Evidence:** `tests/Integration/InvoiceAutoRoundingTest.php#test_new_inr_proformas_and_tax_invoices_round_half_up_and_store_the_signed_difference`; `tests/Integration/InvoiceAutoRoundingTest.php#test_fractional_quantity_uses_the_documents_precision_before_whole_rupee_rounding`; `tests/Integration/InvoiceAutoRoundingTest.php#test_rounding_is_after_discounts_and_charges_and_is_visible_on_print_and_detail`; `tests/Integration/InvoiceAutoRoundingTest.php#test_auto_rounding_is_applied_after_gst_invoice_discount_and_charges`; `tests/Integration/InvoiceAutoRoundingTest.php#test_auto_rounding_is_included_in_the_e_invoice_payload`; `tests/Database/MySqlInvoiceAutoRoundingTest.php#test_auto_manual_and_ineligible_amounts_are_stored_at_mysql_decimal_precision`
 
-### IT-SALES-033 — Staff can override automatic rounding without changing issued money
+### IT-SALES-033 — Staff can override rounding while registered IRN figures remain protected
 
 **Priority:** P0 · **Requirement:** REQ-SALES · **Implementation:** linked executable evidence
 
-- **Preconditions:** Eligible draft and issued tax invoice; authorised office user
-- **Data:** Manual signed adjustment; tampered auto preview; draft edit; policy and adjustment change on sent tax invoice
+- **Preconditions:** Eligible draft and sent tax invoice with registered IRN; authorised office user
+- **Data:** Manual signed adjustment; tampered auto preview; draft edit; policy and adjustment change with registered IRN
 1. Choose manual mode and save an adjustment
 2. Enable auto mode and submit a forged adjustment
 3. Edit the draft and then try changing the issued invoice
 
-**Expected:** Manual values persist; the server recomputes auto values; issued monetary fields and rounding mode are locked while working fields remain editable.
+**Expected:** Manual values persist; the server recomputes auto values; registered monetary fields and rounding mode are locked while working fields remain editable.
 
-**Evidence:** `tests/Integration/InvoiceAutoRoundingTest.php#test_explicit_manual_override_is_preserved_and_auto_mode_does_not_trust_submitted_round_off`; `tests/Integration/InvoiceAutoRoundingTest.php#test_draft_edits_recompute_auto_mode_and_keep_manual_mode_when_it_is_selected`; `tests/Integration/InvoiceAutoRoundingTest.php#test_issued_tax_invoice_rejects_switching_rounding_policy_or_changing_the_adjustment`
+**Evidence:** `tests/Integration/InvoiceAutoRoundingTest.php#test_explicit_manual_override_is_preserved_and_auto_mode_does_not_trust_submitted_round_off`; `tests/Integration/InvoiceAutoRoundingTest.php#test_draft_edits_recompute_auto_mode_and_keep_manual_mode_when_it_is_selected`; `tests/Integration/InvoiceAutoRoundingTest.php#test_registered_tax_invoice_rejects_switching_rounding_policy_or_changing_the_adjustment`
 
 ### IT-SALES-034 — Legacy, foreign-currency and cash invoices are not automatically re-rounded
 
@@ -1525,11 +1525,11 @@ Sources: `app/Services/CashInvoiceConversion.php`, `app/Services/CashInvoiceDele
 - **Data:** Cash conversion, exact tax conversion, unrepresentable remainders and a one-thousandth rate edit
 1. Convert and reverse a cash invoice
 2. Convert a paise-representable PI
-3. Attempt unsafe conversions and an issued rate edit
+3. Attempt unsafe conversions and a registered-IRN rate edit
 
-**Expected:** Exact claims and receipts survive; a tax conversion that cannot represent the remaining claim or line is refused atomically; issued money is locked.
+**Expected:** Exact claims and receipts survive; a tax conversion that cannot represent the remaining claim or line is refused atomically; registered IRN money is protected.
 
-**Evidence:** `tests/Integration/ThreeDecimalPrecisionTest.php#test_cash_conversion_and_reversal_preserve_fractional_receipts_and_claims`; `tests/Integration/ThreeDecimalPrecisionTest.php#test_exact_claim_conversion_recalculates_tax_components_and_keeps_fractional_receipts`; `tests/Integration/ThreeDecimalPrecisionTest.php#test_unrepresentable_proforma_to_tax_conversion_is_blocked_without_changing_the_claim`; `tests/Integration/ThreeDecimalPrecisionTest.php#test_partial_conversion_refuses_an_unrepresentable_tax_line_without_changing_the_claim`; `tests/Integration/ThreeDecimalPrecisionTest.php#test_issued_tax_invoice_rejects_a_one_thousandth_rate_change`; `tests/Feature/CashInvoiceConversionTest.php#test_unrepresentable_fx_allocation_split_rolls_back_without_zero_value_slices`; `tests/Database/MySqlThreeDecimalPrecisionTest.php#test_unsafe_partial_tax_conversion_is_atomic_on_native_mysql`
+**Evidence:** `tests/Integration/ThreeDecimalPrecisionTest.php#test_cash_conversion_and_reversal_preserve_fractional_receipts_and_claims`; `tests/Integration/ThreeDecimalPrecisionTest.php#test_exact_claim_conversion_recalculates_tax_components_and_keeps_fractional_receipts`; `tests/Integration/ThreeDecimalPrecisionTest.php#test_unrepresentable_proforma_to_tax_conversion_is_blocked_without_changing_the_claim`; `tests/Integration/ThreeDecimalPrecisionTest.php#test_partial_conversion_refuses_an_unrepresentable_tax_line_without_changing_the_claim`; `tests/Integration/ThreeDecimalPrecisionTest.php#test_registered_tax_invoice_rejects_a_one_thousandth_rate_change`; `tests/Feature/CashInvoiceConversionTest.php#test_unrepresentable_fx_allocation_split_rolls_back_without_zero_value_slices`; `tests/Database/MySqlThreeDecimalPrecisionTest.php#test_unsafe_partial_tax_conversion_is_atomic_on_native_mysql`
 
 ### IT-SALES-038 — Fractional cash conversion of a whole-paise PI preserves its exact remainder
 
@@ -1545,6 +1545,66 @@ Sources: `app/Services/CashInvoiceConversion.php`, `app/Services/CashInvoiceDele
 **Expected:** Cash and consumed claim are 0.001, PI remains 0.999, receipt transfers unchanged, and two-decimal tax conversion is blocked atomically.
 
 **Evidence:** `tests/Integration/ThreeDecimalPrecisionTest.php#test_fractional_cash_conversion_of_a_paise_pi_preserves_the_exact_claim`; `tests/Database/MySqlThreeDecimalPrecisionTest.php#test_fractional_cash_conversion_of_a_paise_claim_keeps_the_exact_remainder_on_mysql`
+
+### IT-SALES-039 — Edit sent invoices and reassign linked payments
+
+**Priority:** P0 · **Requirement:** REQ-SALES · **Implementation:** partial evidence
+
+- **Preconditions:** Sent invoice with direct or allocated receipt, return or note; authorised office user
+- **Data:** Change lines, client and currency with an explicit reassignment rate
+1. Perform the described action through the invoice workflow
+2. Check persisted documents, related money and audit evidence
+
+**Expected:** Sent status does not block editing; linked payments follow the invoice, original bank amounts stay unchanged, notes retain issued facts, and active balances use the translated application.
+
+**Note:** These linked tests cover selected scenarios; see sent-invoice-edit-delete.md for the complete design and actual verification.
+
+**Evidence:** `tests/Integration/SentSalesInvoiceMutationTest.php#test_a_sent_tax_invoice_can_change_its_lines_and_totals`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_currency_and_client_change_reassigns_a_receipt_only_with_an_explicit_rate`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_edit_keeps_return_line_identity_and_applies_credit_to_stored_balance`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_currency_and_identity_edit_preserves_note_document_and_converts_only_its_application`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_currency_edit_detaches_a_legacy_shipment_cost_without_treating_it_as_a_payment`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_note_card_shows_currency_reassignment_even_when_the_amount_is_numerically_unchanged`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_stale_invoice_page_receipt_does_not_use_the_previous_client_or_currency`; `tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_quick_and_invoice_receipts_serialize_with_invoice_changes`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_removing_a_sent_invoice_line_detaches_packing_source_but_keeps_physical_evidence`
+
+### IT-SALES-040 — Permanently delete sent invoices without altering unrelated applications
+
+**Priority:** P0 · **Requirement:** REQ-SALES · **Implementation:** partial evidence
+
+- **Preconditions:** Sent invoice with payments, notes and historical evidence
+- **Data:** Delete a standalone invoice with direct and shared receipts
+1. Perform the described action through the invoice workflow
+2. Check persisted documents, related money and audit evidence
+
+**Expected:** Only its receipt portions receive labelled ERP offsets, not bank refunds; unrelated allocations remain; note/send evidence is retained and active effects removed.
+
+**Note:** These linked tests cover selected scenarios; see sent-invoice-edit-delete.md for the complete design and actual verification.
+
+**Evidence:** `tests/Integration/SentSalesInvoiceMutationTest.php#test_a_sent_tax_invoice_without_financial_links_can_be_permanently_deleted_with_audit`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_deletion_posts_an_offset_without_changing_the_original_receipt`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_deletion_reverses_only_the_selected_slice_and_retains_note_history`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_sent_then_draft_deletion_retains_sends_and_attachment_files`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_deleting_an_invoice_detaches_shipment_expense_without_offsetting_it`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_a_shared_vendor_expense_allocation_is_detached_without_touching_its_other_slices`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_shipment_cost_sync_does_not_apply_operational_expenditure_as_a_customer_receipt`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_customer_statements_and_summary_do_not_treat_a_synced_shipment_cost_as_a_refund`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_legacy_expense_links_do_not_change_invoice_and_client_financial_readers`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_quick_cashflow_cannot_link_to_a_deleted_sales_invoice`; `tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_allocation_cannot_be_created_after_a_concurrent_invoice_deletion`; `tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_overlapping_deletions_serialize_and_do_not_reverse_a_receipt_twice`; `tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_shipment_cost_mirror_is_detached_not_reversed_on_mysql`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_stale_shipment_and_packing_forms_cannot_restore_deleted_invoice_links`; `tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_packing_source_guard_waits_for_invoice_deletion_and_rejects_stale_lines`
+
+### IT-SALES-041 — Edit and reverse conversion families without duplicating money
+
+**Priority:** P0 · **Requirement:** REQ-SALES · **Implementation:** partial evidence
+
+- **Preconditions:** PI with cash and/or tax conversions, opening credits and receipts
+- **Data:** Edit children or source, change currency, delete a child or source
+1. Perform the described action through the invoice workflow
+2. Check persisted documents, related money and audit evidence
+
+**Expected:** Deletion of a child returns its reserved value and receipts to the source without a bank movement; deleting the source detaches surviving children; unaffected claims remain.
+
+**Note:** These linked tests cover selected scenarios; see sent-invoice-edit-delete.md for the complete design and actual verification.
+
+**Evidence:** `tests/Integration/SentSalesInvoiceMutationTest.php#test_deleting_a_full_tax_conversion_restores_pi_and_receipts_instead_of_offsetting`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_deleting_cash_sibling_reopens_only_its_share_even_when_a_tax_remainder_exists`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_deleting_source_pi_detaches_children_without_deleting_or_reversing_them`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_a_converted_cash_invoice_can_be_edited_without_rewriting_the_source_share`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_editing_a_source_pi_reopens_only_the_increase_and_keeps_child_claims`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_currency_edit_of_converted_cash_can_be_reversed_back_to_source_units`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_currency_edit_of_a_source_preserves_children_in_their_own_currencies`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_conversion_reversal_does_not_transfer_a_shipment_expense_to_the_source_pi`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_cash_and_tax_conversions_transfer_customer_receipts_not_operational_expenses`; `tests/Database/MySqlSentSalesInvoiceMutationTest.php#test_expense_mirrors_remain_outside_customer_totals_and_conversion_on_mysql`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_round_trip_currency_edits_restore_conversion_receipts_at_the_recorded_rate`
+
+### IT-SALES-042 — Registered GST IRN protects legal fields until cancellation is confirmed
+
+**Priority:** P0 · **Requirement:** REQ-SALES · **Implementation:** partial evidence
+
+- **Preconditions:** Registered IRN or generated pending payload
+- **Data:** Attempt financial edit/delete, confirm cancellation, and edit a pending payload
+1. Perform the described action through the invoice workflow
+2. Check persisted documents, related money and audit evidence
+
+**Expected:** Active or unconfirmed registration blocks legal edits/deletion; confirmed cancellation permits them; pending payloads cannot be acknowledged after they become stale.
+
+**Note:** These linked tests cover selected scenarios; see sent-invoice-edit-delete.md for the complete design and actual verification.
+
+**Evidence:** `tests/Integration/SentSalesInvoiceMutationTest.php#test_active_irn_prevents_financial_changes_and_deletion_until_cancelled`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_registered_irn_protects_seller_identity_and_cancellation_status`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_editing_the_invoice_invalidates_a_pending_gst_payload_instead_of_registering_stale_data`; `tests/Integration/SentSalesInvoiceMutationTest.php#test_registered_irn_treats_numeric_document_numbers_and_hsn_as_text`; `tests/Feature/EInvoiceFlowTest.php#test_manual_cancellation_requires_confirmation_of_the_external_portal_action`; `tests/Feature/EInvoiceFlowTest.php#test_ambiguous_gateway_timeout_does_not_allow_invoice_mutation_or_silent_retry`; `tests/Feature/EInvoiceFlowTest.php#test_unconfirmed_http_submission_needs_a_wait_and_an_audited_portal_lookup_to_unlock`; `tests/Feature/EInvoiceFlowTest.php#test_http_cancellation_requires_positive_gateway_confirmation`; `tests/Feature/EInvoiceFlowTest.php#test_already_cancelled_irn_can_be_reconciled_after_window_without_calling_gateway`; `tests/Feature/EInvoiceFlowTest.php#test_inflight_gateway_cannot_be_cleared_by_a_late_no_irn_assertion`; `tests/Feature/EInvoiceFlowTest.php#test_inflight_gateway_cannot_accept_off_band_acknowledgement_before_its_response`; `tests/Feature/EInvoiceFlowTest.php#test_gateway_result_and_completion_marker_roll_back_together_if_the_audit_write_fails`; `tests/Feature/EInvoiceFlowTest.php#test_missing_audit_register_prevents_any_http_registration_or_cancellation_attempt`; `tests/Feature/EInvoiceFlowTest.php#test_rejected_audit_insert_rolls_back_the_gateway_completion_marker`
 
 ## Purchase documents and vendor settlement (`PURCHASE`)
 

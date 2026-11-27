@@ -237,6 +237,81 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->assertFalse(data_get($evaluation->details, 'products.0.approvals_ready'));
     }
 
+    public function test_overallocated_product_quantity_saves_list_tracking_with_an_actionable_warning(): void
+    {
+        $this->product->update(['quantity' => 5000]);
+        $item = $this->shipment->items()->firstOrFail();
+        $item->update(['quantity' => 5008]);
+
+        $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
+            ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning',
+                fn ($warning) => $this->warningContains($warning, ['Board', '5,008.000', '5,000.000']));
+        $this->assertSame('picked_up', $this->shipment->fresh()->status);
+        $this->assertEquals(5008, $item->fresh()->quantity);
+        $this->assertSame(1, $this->shipment->histories()->count());
+        $this->assertDatabaseCount('project_gate_overrides', 0);
+        $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
+        $this->assertSame('blocked', $evaluation->result, 'A tracking warning must not mark the dispatch evidence as complete.');
+        $this->assertStringContainsString('5,008.000', implode(' ', $evaluation->details['issues']));
+        $this->get(route('shipments.index'))->assertOk()->assertSee('5,008.000')->assertSee('5,000.000');
+    }
+
+    public function test_overallocated_product_quantity_warns_on_detail_and_shipment_edit(): void
+    {
+        $item = $this->shipment->items()->firstOrFail();
+        $item->update(['quantity' => 6]);
+        $this->from(route('shipments.show', $this->shipment))->post(route('shipments.history.store', $this->shipment), [
+            'status' => 'picked_up', 'remarks' => 'Pickup', 'notify_client' => '0',
+        ])->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning',
+            fn ($warning) => $this->warningContains($warning, ['Board', 'project product quantity']));
+        $this->assertSame('picked_up', $this->shipment->fresh()->status);
+
+        $this->shipment->refresh()->update(['status' => 'planning']);
+        $this->from(route('shipments.edit', $this->shipment))->put(route('shipments.update', $this->shipment), [
+            'shipment_number' => $this->shipment->shipment_number, 'identity_name' => $this->shipment->identity_name,
+            'shipment_type' => 'domestic', 'status' => 'delivered', 'project_id' => $this->project->id,
+            'currency' => 'INR', 'cost_borne_by' => 'misspack', 'notify_client' => '0',
+            'items' => [['project_product_id' => $this->product->id, 'product_name' => 'Board', 'quantity' => 6, 'unit' => 'pcs']],
+        ])->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning',
+            fn ($warning) => $this->warningContains($warning, ['Board', 'project product quantity']));
+        $this->assertSame('delivered', $this->shipment->fresh()->status);
+        $this->assertEquals(6, $this->shipment->items()->firstOrFail()->quantity);
+        $this->assertDatabaseCount('project_gate_overrides', 0);
+    }
+
+    public function test_overallocated_product_quantity_warns_on_derived_history_changes(): void
+    {
+        $this->shipment->items()->firstOrFail()->update(['quantity' => 6]);
+        $older = $this->shipment->histories()->create(['status' => 'picked_up', 'remarks' => 'Pickup', 'event_time' => '2026-01-01 10:00:00']);
+        $newer = $this->shipment->histories()->create(['status' => 'planning', 'remarks' => 'Planning', 'event_time' => '2026-01-02 10:00:00']);
+        $detail = route('shipments.show', ['shipment' => $this->shipment, 'tab' => 'tracking']);
+        $hasQuantityWarning = fn ($warning) => $this->warningContains($warning, ['Board', 'project product quantity']);
+        $this->from($detail)->put(route('shipments.history.update', $newer), [
+            'status' => 'picked_up', 'remarks' => 'Pickup', 'event_time' => '2026-01-02 10:00:00',
+        ])->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning', $hasQuantityWarning);
+        $this->assertSame('picked_up', $this->shipment->fresh()->status);
+        $this->shipment->refresh()->update(['status' => 'planning']);
+        $this->from($detail)->delete(route('shipments.history.destroy', $newer))
+            ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning', $hasQuantityWarning);
+        $this->assertSame('picked_up', $older->fresh()->status);
+        $this->assertSame('picked_up', $this->shipment->fresh()->status);
+        $this->assertDatabaseCount('project_gate_overrides', 0);
+    }
+
+    public function test_overpacked_confirmed_list_warns_instead_of_silently_passing(): void
+    {
+        $this->prepareReadyShipment();
+        $list = PackagingList::where('shipment_id', $this->shipment->id)->firstOrFail();
+        $packed = $list->cartons()->firstOrFail()->items()->firstOrFail();
+        $packed->update(['quantity_per_carton' => 7, 'total_quantity' => 7]);
+        $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
+            ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning',
+                fn ($warning) => $this->warningContains($warning, ['Board', '7.000', '5.000', 'confirmed packed']));
+        $this->assertSame('picked_up', $this->shipment->fresh()->status);
+        $this->assertEquals(7, $packed->fresh()->total_quantity);
+        $this->assertSame('blocked', $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail()->result);
+    }
+
     public function test_invalid_project_identity_and_quantity_still_block_tracking(): void
     {
         $item = $this->shipment->items()->firstOrFail();
@@ -244,10 +319,6 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
             ->assertRedirect()->assertSessionHasErrors('status')->assertSessionMissing('shipment_readiness_warning');
         $this->assertStringContainsString('positive shipment quantity', session('errors')->first('status'));
-        $item->update(['quantity' => 6]);
-        $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
-            ->assertRedirect()->assertSessionHasErrors('status');
-        $this->assertStringContainsString('project product quantity', session('errors')->first('status'));
         $other = Project::forceCreate(['project_number' => 'READINESS-OTHER', 'client_id' => $this->project->client_id, 'name' => 'Other project',
             'status' => 'planned', 'stage' => 'setup', 'currency' => 'INR']);
         $foreign = ProjectProduct::create(['project_id' => $other->id, 'product_name' => 'Other board', 'quantity' => 5]);
@@ -267,7 +338,7 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
     public function test_rejected_dispatch_edit_keeps_a_reviewable_gate_without_saving_shipment_changes(): void
     {
         $item = $this->shipment->items()->firstOrFail();
-        $item->update(['quantity' => 6]);
+        $item->update(['quantity' => 0]);
         $payload = [
             'shipment_number' => $this->shipment->shipment_number, 'identity_name' => 'Unsaved edit',
             'shipment_type' => 'domestic', 'status' => 'delivered', 'project_id' => $this->project->id,
@@ -277,17 +348,17 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
             ->assertRedirect()->assertSessionHasErrors('status');
         $this->assertSame('planning', $this->shipment->fresh()->status);
         $this->assertSame('Fictional delivery', $this->shipment->fresh()->identity_name);
-        $this->assertEquals(6, $item->fresh()->quantity);
+        $this->assertEquals(0, $item->fresh()->quantity);
         $this->assertSame(0, $this->shipment->histories()->count());
         $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
         $this->assertSame('blocked', $evaluation->result);
-        $this->assertEquals(6, data_get($evaluation->details, 'lines.0.shipment_quantity'));
+        $this->assertEquals(0, data_get($evaluation->details, 'lines.0.shipment_quantity'));
         $this->assertContains('Proof of Delivery (POD)', data_get($evaluation->details, 'paperwork.missing'));
         $this->actingAs($this->admin)->post(route('projects.workflow.gates.override', [$this->project, $evaluation]),
             ['reason' => 'Administrator accepts this specific quantity risk.'])->assertSessionHasNoErrors();
         $this->actingAs($this->operator)->from(route('shipments.edit', $this->shipment))
             ->put(route('shipments.update', $this->shipment), $payload)->assertSessionHasNoErrors()
-            ->assertSessionHas('shipment_readiness_warning', fn ($warning) => $this->warningContains($warning, ['project product quantity', 'Proof of Delivery']));
+            ->assertSessionHas('shipment_readiness_warning', fn ($warning) => $this->warningContains($warning, ['positive shipment quantity', 'Proof of Delivery']));
         $this->assertSame('delivered', $this->shipment->fresh()->status);
         $this->assertSame('Unsaved edit', $this->shipment->fresh()->identity_name);
         $this->assertSame(1, $this->shipment->histories()->count());
@@ -300,7 +371,7 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
             'shipment_number' => $this->shipment->shipment_number, 'identity_name' => $this->shipment->identity_name,
             'shipment_type' => 'domestic', 'status' => 'picked_up', 'project_id' => $this->project->id,
             'currency' => 'INR', 'cost_borne_by' => 'misspack',
-            'items' => [['project_product_id' => $this->product->id, 'product_name' => 'Board', 'quantity' => 6, 'unit' => 'pcs']],
+            'items' => [['project_product_id' => $this->product->id, 'product_name' => 'Board', 'quantity' => 0, 'unit' => 'pcs']],
         ];
         $this->from(route('shipments.edit', $this->shipment))->put(route('shipments.update', $this->shipment), $payload)
             ->assertRedirect()->assertSessionHasErrors('status');
@@ -308,7 +379,7 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->assertEquals(5, $item->fresh()->quantity);
         $this->assertSame($item->id, $this->shipment->items()->firstOrFail()->id);
         $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertEquals(6, data_get($evaluation->details, 'lines.0.shipment_quantity'));
+        $this->assertEquals(0, data_get($evaluation->details, 'lines.0.shipment_quantity'));
         $this->actingAs($this->admin)->from('/projects/'.$this->project->id)
             ->post(route('projects.workflow.gates.override', [$this->project, $evaluation]),
                 ['reason' => 'Administrator accepts this specific quantity risk.'])->assertSessionHasErrors('reason');
@@ -409,7 +480,7 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
 
     public function test_quantity_override_for_direct_delivery_rechecks_the_attempted_pod_state(): void
     {
-        $this->shipment->items()->firstOrFail()->update(['quantity' => 6]);
+        $this->shipment->items()->firstOrFail()->update(['quantity' => 0]);
         $list = route('shipments.index');
         $delivery = $this->listPayload(['status' => 'delivered']);
         $this->from($list)->post(route('shipments.history.store', $this->shipment), $delivery)
@@ -429,7 +500,7 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->actingAs($this->operator)->from($list)->post(route('shipments.history.store', $this->shipment), $delivery)
             ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning',
-                fn ($warning) => $this->warningContains($warning, ['project product quantity', 'Proof of Delivery']));
+                fn ($warning) => $this->warningContains($warning, ['positive shipment quantity', 'Proof of Delivery']));
         $this->assertSame('delivered', $this->shipment->fresh()->status);
         $this->assertSame(0, $this->shipment->deliveryReceipts()->count());
         $this->assertSame(0, $this->project->qualityInspections()->count());
@@ -439,7 +510,7 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
     {
         $pod = ProjectAttachment::create(['project_id' => $this->project->id, 'category' => 'pod',
             'file_path' => 'fake/pod.pdf', 'original_name' => 'pod.pdf']);
-        $this->shipment->items()->firstOrFail()->update(['quantity' => 6]);
+        $this->shipment->items()->firstOrFail()->update(['quantity' => 0]);
         $delivery = $this->listPayload(['status' => 'delivered']);
         $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $delivery)
             ->assertRedirect()->assertSessionHasErrors('status');

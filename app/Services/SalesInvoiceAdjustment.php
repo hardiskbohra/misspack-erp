@@ -10,17 +10,9 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
- * One authority for "who may change money on a tax invoice".
- *
- * - A tax invoice that has left `draft` is locked: its monetary and identity
- *   fields cannot change, and it cannot be deleted. Corrections are documents:
- *   credit notes (lower what the client owes, optionally restocking goods),
- *   debit notes (raise it), and returns (a credited restock in one flow).
- * - Notes are immutable once issued; a mistake is cancelled with its own
- *   reason so the paper trail always reflects what actually happened.
- *
- * Proformas are untouched here — `assertEditable()` already guards any invoice
- * that money has been converted out of.
+ * Credit/debit notes and returns remain independent, auditable corrections.
+ * Sending alone does not lock an invoice; an active GST registration still
+ * protects the identity and money represented by its signed portal record.
  */
 class SalesInvoiceAdjustment
 {
@@ -37,11 +29,29 @@ class SalesInvoiceAdjustment
         'client_id' => 'client',
         'project_id' => 'project',
         'client_company_name' => 'client name',
+        'client_brand_name' => 'client brand',
+        'client_email' => 'client email',
+        'client_mobile' => 'client phone',
+        'seller_company_name' => 'seller name',
+        'seller_address' => 'seller address',
+        'seller_city' => 'seller city',
+        'seller_state' => 'seller state',
+        'seller_country' => 'seller country',
+        'seller_pincode' => 'seller pincode',
+        'seller_gstin' => 'seller GSTIN',
+        'seller_pan' => 'seller PAN',
+        'seller_email' => 'seller email',
+        'seller_mobile' => 'seller phone',
         'billing_address' => 'billing address',
         'billing_city' => 'billing city',
         'billing_state' => 'billing state',
         'billing_country' => 'billing country',
         'billing_pincode' => 'billing pincode',
+        'shipping_address' => 'shipping address',
+        'shipping_city' => 'shipping city',
+        'shipping_state' => 'shipping state',
+        'shipping_country' => 'shipping country',
+        'shipping_pincode' => 'shipping pincode',
         'client_gstin' => 'client GSTIN',
         'place_of_supply' => 'place of supply',
         'gst_type' => 'GST split',
@@ -58,60 +68,105 @@ class SalesInvoiceAdjustment
         'amount_paid' => 'the opening payment figure',
     ];
 
-    /**
-     * Throw when an update would rewrite money or identity on an issued tax
-     * invoice. Unlocked rows (drafts / proformas / cancelled) skip the check.
-     *
-     * @throws ValidationException
-     */
+    /** Protect registered IRN facts until the portal cancellation is recorded. */
     public function assertMoneyFieldsUnchanged(SalesInvoice $invoice, array $data, array $items): void
     {
         if (! $this->isLocked($invoice)) {
             return;
         }
 
-        $changed = [];
-
-        foreach (self::MONETARY_FIELDS as $key => $label) {
-            if (! array_key_exists($key, $data)) {
-                continue;
-            }
-
-            if (! $this->sameValue($invoice->{$key}, $data[$key], $key === 'amount_paid' ? 3 : 2)) {
-                $changed[] = $label;
-            }
-        }
-
-        if ($this->itemsChanged($invoice, $items)) {
-            $changed[] = 'line items';
-        }
+        $changed = $this->financialChanges($invoice, $data, $items);
+        if (in_array($data['status'] ?? $invoice->status, ['draft', 'cancelled'], true)) $changed[] = 'invoice status';
 
         if ($changed !== []) {
             $list = implode(', ', array_map('ucfirst', $changed));
             throw ValidationException::withMessages([
-                'invoice' => ["This tax invoice has already been issued — {$list} cannot change. "
-                    .'Issue a credit or debit note instead so the audit trail stays intact.'],
+                'invoice' => ["This invoice has an active or unconfirmed GST registration — {$list} cannot change. "
+                    .'Check the GST portal, cancel any active IRN and record the confirmation before editing these fields.'],
             ]);
         }
     }
 
-    /** A locked tax invoice cannot be deleted — only cancelled notes and the trail remain. */
+    /** Fields which would change the saved GST payload or monetary facts. */
+    public function financialChanges(SalesInvoice $invoice, array $data, array $items): array
+    {
+        $changed = [];
+        $numeric = ['client_id', 'project_id', 'exchange_rate', 'discount_value', 'freight_amount',
+            'packing_amount', 'other_charges', 'round_off', 'auto_round_total', 'amount_paid'];
+        foreach (self::MONETARY_FIELDS as $key => $label) {
+            if (! array_key_exists($key, $data)) continue;
+            $precision = $key === 'exchange_rate' ? 6 : 3;
+            $same = in_array($key, $numeric, true) || $invoice->{$key} instanceof \DateTimeInterface
+                ? $this->sameValue($invoice->{$key}, $data[$key], $precision)
+                : (string) ($invoice->{$key} ?? '') === (string) ($data[$key] ?? '');
+            if (! $same) $changed[] = $label;
+        }
+        if ($this->itemsChanged($invoice, $items)) $changed[] = 'line items';
+        return $changed;
+    }
+
+    /** A parked portal payload is no longer safe to acknowledge after an edit. */
+    public function invalidatePending(SalesInvoice $invoice, array $data, array $items): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('sales_invoice_e_invoices')) return;
+        if ($this->financialChanges($invoice, $data, $items) === []
+            && ! in_array($data['status'] ?? $invoice->status, ['draft', 'cancelled'], true)) return;
+        $record = $invoice->eInvoice()->lockForUpdate()->first();
+        if ($record && $record->status === \App\Models\SalesInvoiceEInvoice::STATUS_PENDING) {
+            $record->update(['status' => \App\Models\SalesInvoiceEInvoice::STATUS_FAILED,
+                'error' => 'Invoice changed after payload generation. Reconcile any submission made to the GST portal, then generate a fresh payload.']);
+        }
+    }
+
+    /** Preserve issued documents and translate only their active invoice application. */
+    public function prepareNotesForEdit(SalesInvoice $invoice, array $data, ?float $rate): void
+    {
+        if (! SalesInvoice::notesTableExists()) return;
+        $notes = $invoice->adjustments()->orderBy('id')->lockForUpdate()->get();
+        if ($notes->isEmpty()) return;
+        if (! \Illuminate\Support\Facades\Schema::hasColumn('sales_invoice_notes', 'invoice_snapshot')
+            || ! \Illuminate\Support\Facades\Schema::hasColumn('sales_invoice_notes', 'applied_amount')) {
+            throw ValidationException::withMessages(['invoice' => 'Run the pending note-history migration before editing an invoice with notes.']);
+        }
+        $oldCurrency = strtoupper((string) ($invoice->currency ?: 'INR'));
+        $newCurrency = strtoupper((string) ($data['currency'] ?? $oldCurrency));
+        $currencyChanged = $newCurrency !== $oldCurrency;
+        if ($currencyChanged && $notes->contains(fn ($note) => $note->isLive())
+            && (! $rate || ! is_finite($rate) || $rate <= 0)) {
+            throw ValidationException::withMessages(['payment_reassignment_rate' => 'Enter new-currency units per old-currency unit to reassign the existing note applications.']);
+        }
+        foreach ($notes as $note) {
+            if ($note->invoice_snapshot === null) $note->invoice_snapshot = SalesInvoiceNote::invoiceSnapshot($invoice);
+            if ($currencyChanged && $note->isLive()) {
+                $current = $note->appliedAmount();
+                $converted = round($current * $rate, 3);
+                if (! is_finite($converted) || $converted >= 1000000000000000
+                    || ($current >= 0.0005 && $converted < 0.001)) {
+                    throw ValidationException::withMessages(['payment_reassignment_rate' => 'A note application cannot be represented at this rate. Ask Accounts to reconcile it; nothing was changed.']);
+                }
+                $note->applied_amount = $converted;
+            }
+            if ($note->isDirty() && ! $note->save()) throw new \RuntimeException('Note application could not be saved.');
+        }
+        $invoice->unsetRelation('adjustments');
+    }
+
+    /** Local deletion never cancels an active GST registration. */
     public function assertDeletable(SalesInvoice $invoice): void
     {
         if ($this->isLocked($invoice)) {
             throw ValidationException::withMessages([
-                'invoice' => ['This tax invoice has already been issued and cannot be deleted. '
-                    .'Correct it with a credit note, or ask an administrator to cancel it with a reason.'],
+                'invoice' => ['This invoice has an active or unconfirmed GST registration. Check the GST portal, cancel any active IRN and record the confirmation before deleting the invoice.'],
             ]);
         }
     }
 
-    /** Drafts may still be edited freely; issued tax documents may not. */
     public function isLocked(SalesInvoice $invoice): bool
     {
-        return $invoice->invoice_type === 'tax'
-            && $invoice->status !== 'draft'
-            && $invoice->status !== 'cancelled';
+        if (! $invoice->exists || ! \Illuminate\Support\Facades\Schema::hasTable('sales_invoice_e_invoices')) return false;
+
+        return (bool) $invoice->eInvoice()->whereIn('status', [\App\Models\SalesInvoiceEInvoice::STATUS_REGISTERED, \App\Models\SalesInvoiceEInvoice::STATUS_SUBMITTING])
+            ->when(DB::transactionLevel() > 0, fn ($query) => $query->lockForUpdate())->first();
     }
 
     /**
@@ -122,6 +177,14 @@ class SalesInvoiceAdjustment
      * @throws ValidationException
      */
     public function issue(SalesInvoice $invoice, string $kind, array $payload): SalesInvoiceNote
+    {
+        return DB::transaction(function () use ($invoice, $kind, $payload) {
+            $invoice = SalesInvoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+            return $this->issueLocked($invoice, $kind, $payload);
+        });
+    }
+
+    private function issueLocked(SalesInvoice $invoice, string $kind, array $payload): SalesInvoiceNote
     {
         abort_unless(in_array($kind, [SalesInvoiceNote::KIND_CREDIT, SalesInvoiceNote::KIND_DEBIT], true), 404);
 
@@ -150,7 +213,7 @@ class SalesInvoiceAdjustment
                 'total' => $total,
                 'created_by' => auth()->id(),
                 'status' => SalesInvoiceNote::STATUS_ISSUED,
-            ]);
+            ] + $this->noteSnapshotAttributes($invoice));
             $this->syncStoredBalance($note->invoice);
 
             return $note;
@@ -167,6 +230,14 @@ class SalesInvoiceAdjustment
      * @throws ValidationException
      */
     public function recordReturn(SalesInvoice $invoice, array $payload): SalesInvoiceNote
+    {
+        return DB::transaction(function () use ($invoice, $payload) {
+            $invoice = SalesInvoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+            return $this->recordReturnLocked($invoice, $payload);
+        });
+    }
+
+    private function recordReturnLocked(SalesInvoice $invoice, array $payload): SalesInvoiceNote
     {
         abort_if(
             $invoice->invoice_type !== 'tax'
@@ -261,11 +332,17 @@ class SalesInvoiceAdjustment
                 'total' => $total,
                 'created_by' => auth()->id(),
                 'status' => SalesInvoiceNote::STATUS_ISSUED,
-            ]);
+            ] + $this->noteSnapshotAttributes($invoice));
             $this->syncStoredBalance($note->invoice);
 
             return $note;
         });
+    }
+
+    private function noteSnapshotAttributes(SalesInvoice $invoice): array
+    {
+        return \Illuminate\Support\Facades\Schema::hasColumn('sales_invoice_notes', 'invoice_snapshot')
+            ? ['invoice_snapshot' => SalesInvoiceNote::invoiceSnapshot($invoice)] : [];
     }
 
     /**
@@ -285,6 +362,9 @@ class SalesInvoiceAdjustment
         abort_unless($note->isLive(), 422);
 
         return DB::transaction(function () use ($note, $reason) {
+            SalesInvoice::whereKey($note->sales_invoice_id)->lockForUpdate()->firstOrFail();
+            $note = SalesInvoiceNote::whereKey($note->id)->lockForUpdate()->firstOrFail();
+            abort_unless($note->isLive(), 422);
             $note->forceFill([
                 'status' => SalesInvoiceNote::STATUS_CANCELLED,
                 'cancelled_at' => now(),
@@ -420,38 +500,26 @@ class SalesInvoiceAdjustment
         return (string) ($current ?? '') === (string) ($incoming ?? '');
     }
 
-    /** Money moved if any saved line changed what it sells, how much, or its tax. */
+    /** Compare the same defaults the writer applies; order is part of the payload. */
     protected function itemsChanged(SalesInvoice $invoice, array $incoming): bool
     {
-        /* The edit form always posts gst_percent/discount_percent per row and
-           they shape the tax — but a programmatic update that doesn't mention
-           them must not trip the lock on an unset-key artefact. Compare tax
-           detail only when the caller actually speaks it. */
-        $taxKeys = ['discount_percent', 'gst_percent'];
-        $rows = collect($incoming)->filter(fn ($row) => ! empty($row['product_name']));
-        $callerMentionsTax = $rows->isNotEmpty() && $rows->every(
-            fn ($row) => array_diff($taxKeys, array_keys((array) $row)) === []
-        );
-
-        $shape = function ($row, $source) use ($taxKeys, $callerMentionsTax) {
-            $keys = array_merge(
-                ['product_name', 'quantity', 'unit', 'unit_price', 'hsn_sac'],
-                $callerMentionsTax ? $taxKeys : []
-            );
+        $rows = collect($incoming)->filter(fn ($row) => filled($row['product_name'] ?? null) || filled($row['product_id'] ?? null))->values();
+        $keys = ['product_id', 'product_name', 'description', 'quantity', 'unit', 'unit_price', 'hsn_sac', 'discount_percent', 'gst_percent'];
+        $defaults = ['quantity' => 1, 'unit' => 'pcs', 'unit_price' => 0, 'discount_percent' => 0,
+            'gst_percent' => $invoice->isCash() ? 0 : 18];
+        $shape = function ($row, bool $database) use ($keys, $defaults) {
             $out = [];
             foreach ($keys as $key) {
-                $value = $source === 'db' ? $row->{$key} : ($row[$key] ?? null);
-                $out[$key] = is_numeric($value)
-                    ? round((float) $value, $key === 'quantity' ? 4 : ($key === 'unit_price' ? 3 : 2))
-                    : (string) ($value ?? '');
+                $value = $database ? $row->{$key} : ($row[$key] ?? ($defaults[$key] ?? null));
+                $precision = $key === 'quantity' ? 4 : ($key === 'unit_price' ? 3 : 2);
+                $numeric = ['product_id', 'quantity', 'unit_price', 'discount_percent', 'gst_percent'];
+                $out[$key] = in_array($key, $numeric, true)
+                    ? round((float) ($value ?? 0), $precision) : (string) ($value ?? '');
             }
-
-            return json_encode($out);
+            return $out;
         };
-
-        $current = $invoice->items->map(fn (SalesInvoiceItem $item) => $shape($item, 'db'))->sort()->values()->all();
-        $next = $rows->map(fn ($row) => $shape($row, 'in'))->sort()->values()->all();
-
-        return $current !== $next;
+        return $invoice->items->map(fn (SalesInvoiceItem $item) => $shape($item, true))->values()->all()
+            !== $rows->map(fn ($row) => $shape($row, false))->all();
     }
+
 }

@@ -55,9 +55,10 @@ not a GST problem.
 
 A registered tax invoice carries an **IRN** (64-hex-char hash identity on the
 GST network), an **acknowledgement**, and a **signed QR** for offline
-verification. Cancellation is possible only within **24 hours of the ack**;
-after that it's a credit note, and the ERP says so rather than offering a
-button that the portal would refuse.
+verification. The portal cancellation request window is **24 hours from the
+ack**. A cancellation that already happened externally can be recorded later
+with its portal evidence; recording it does not send a cancellation request.
+Otherwise, after the request window corrections normally require a credit note.
 
 ### Storage — `sales_invoice_e_invoices`
 
@@ -70,9 +71,9 @@ this row — not either party's memory — settles it.
 ### Lifecycle (one writer: `App\Services\EInvoice\EInvoiceRegistration`)
 
 ```
-(no record) ──generate──▶ pending ──record ack (manual)──▶ registered ──▶ cancelled (≤24h)
-                       └──▶ or registered directly (http gateway)
-                       └──▶ failed (gateway refused; retry = a fresh generate)
+(no record) ──generate──▶ pending ──record ack (manual)──▶ registered ──▶ cancelled
+                       └──▶ submitting ──confirmed HTTP IRN──▶ registered
+                                  └──▶ unknown outcome; operator must reconcile with the portal/GSP
 ```
 
 - **Pre-flight** (`EInvoicePayload::issues()` + `build()`) — refuses before any
@@ -95,10 +96,28 @@ this row — not either party's memory — settles it.
 | Provider | What happens on *Generate* |
 |---|---|
 | `manual` (default) | Payload parked as pending with a copy-friendly JSON block; the office registers on the portal/GSP and records IRN/Ack/QR back. Suits current SME practice and needs zero new dependencies. |
-| `http` | POSTs the payload JSON (bearer token optional) to `EINVOICE_ENDPOINT`; expects the artefacts back as `{Irn, AckNo, AckDt, SignedInvoice, SignedQRCode}` (snake_case accepted); `{endpoint}/cancel` on cancel. |
+| `http` | POSTs the payload JSON (bearer token optional) to `EINVOICE_ENDPOINT`; expects the artefacts back as `{Irn, AckNo, AckDt, SignedInvoice, SignedQRCode}` (snake_case accepted); `{endpoint}/cancel` on cancel. A cancellation response must explicitly say `status: cancelled`, `cancelled: true`, or include `CancelDate`/`CancelDt`, and any returned IRN must match. A 2xx alone is not proof of cancellation. |
 
-Switching providers is `.env` (`EINVOICE_PROVIDER`), never code. HTTP errors
-and "2xx without an IRN" become a `failed` record with the reason on the card.
+Switching providers is `.env` (`EINVOICE_PROVIDER`), never code. HTTP errors,
+timeouts, or an invalid/missing IRN leave a `submitting` record and protect
+the invoice because the external outcome is unknown. The ERP records
+`gateway_finished_at` only after its own HTTP call has returned and the result
+and audit have committed. Before that marker exists, an operator cannot clear
+or manually acknowledge the attempt, even if five minutes have elapsed: the
+original worker might still return a different IRN. If the worker stopped or
+result persistence failed, the invoice remains locked; an administrator must
+investigate the worker, provider, portal and audit before a controlled recovery.
+Do not treat a missing marker as proof that nothing was submitted.
+
+After the marker is recorded, an operator must wait at least five minutes,
+independently check that the GSP has finished processing and that no IRN exists
+on either the GSP or GST portal, then record the lookup reference and
+confirmation. The ERP records that assertion in its audit; it does **not**
+query or cancel anything externally and cannot guarantee a provider will not
+submit asynchronously later. A recorded IRN remains protected until
+cancellation is positively confirmed. With the manual provider, the ERP cannot
+know that a copied payload was submitted until the office records its IRN; the
+office must do so before any invoice edit or deletion.
 
 ### What deliberately does not exist
 

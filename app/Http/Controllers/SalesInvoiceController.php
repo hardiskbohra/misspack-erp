@@ -34,6 +34,12 @@ use App\Services\ClientInvoiceSnapshot;
 use App\Services\ProjectProducts;
 use App\Services\SalesInvoiceFilters;
 use App\Services\SalesInvoiceAdjustment;
+use App\Services\SalesInvoiceChangeAudit;
+use App\Services\SalesInvoicePaymentReversal;
+use App\Services\SalesInvoicePaymentReassignment;
+use App\Services\SalesInvoiceDependentLinks;
+use App\Services\SalesInvoiceConversionEdit;
+use App\Services\TaxInvoiceConversionDeletion;
 use App\Services\SavedViews;
 use App\Rules\ValidGstin;
 
@@ -77,21 +83,22 @@ class SalesInvoiceController extends Controller
            the mode on, which the office's does. A query with no columns of its own
            takes one aggregate select cleanly.
 
-           The money rule is the model's (`RECEIVED_SQL`), so the tile, the chip, the
+           The money rule is the model's (`receivedSql()`), so the tile, the chip, the
            row and the CSV all count the same money. */
         /* One document, one claim on the money: a proforma that has become a
            tax invoice is not a receivable, and this clause is what every sum
            below says that with. */
-        $invoiceTotal = SalesInvoice::RECEIVABLE_TOTAL_SQL;
-        $receivedSql = SalesInvoice::RECEIVED_SQL;
+        $invoiceTotal = SalesInvoice::receivableSql();
+        $receivedSql = SalesInvoice::receivedSql();
         $payableSql = SalesInvoice::payableSql();
-        $live = "(sales_invoices.invoice_type <> 'proforma' or sales_invoices.converted_invoice_id is null)";
+        $remaining = Schema::hasColumn('sales_invoices', 'tax_converted_total_amount') ? " or {$invoiceTotal} > 0.0005" : '';
+        $live = "(sales_invoices.invoice_type <> 'proforma' or sales_invoices.converted_invoice_id is null{$remaining})";
 
         $figures = $this->filteredQuery($filters)->reorder()->selectRaw(
             'coalesce(sum(case when sales_invoices.invoice_type in (\'tax\', \'cash\')'
                 ." and sales_invoices.status <> 'cancelled' then {$invoiceTotal} else 0 end), 0) as sales"
             .', coalesce(sum(case when sales_invoices.invoice_type = \'proforma\''
-                ." and sales_invoices.converted_invoice_id is null and sales_invoices.status <> 'cancelled'"
+                ." and {$live} and sales_invoices.status <> 'cancelled'"
                 .' then '.$invoiceTotal.' else 0 end), 0) as potential'
             .', coalesce(sum(case when '.$live.' then '.$receivedSql.' else 0 end), 0) as received'
 
@@ -183,6 +190,7 @@ class SalesInvoiceController extends Controller
     private function filteredQuery(array $filters)
     {
         $with = ['items'];
+        if (Schema::hasColumn('sales_invoices', 'converted_invoice_id')) { $with[] = 'sourceInvoice'; }
         if ($this->clientAvailable()) { $with[] = 'client'; }
         if ($this->projectAvailable()) { $with[] = 'project'; }
 
@@ -279,7 +287,7 @@ class SalesInvoiceController extends Controller
 
         $entry = new CashflowEntry();
         $entry->entry_date = $data['entry_date'];
-        $entry->particular = $data['particular'] ?: 'Receipt against '.$salesInvoice->invoice_number;
+        $entry->particular = ($data['particular'] ?? null) ?: 'Receipt against '.$salesInvoice->invoice_number;
         $entry->transaction_type = 'credit';
         $entry->credit_amount = round((float) $data['amount'], 3);
         $entry->debit_amount = 0;
@@ -307,6 +315,11 @@ class SalesInvoiceController extends Controller
             $invoice = SalesInvoice::whereKey($salesInvoice->id)->lockForUpdate()->firstOrFail();
             if ($invoice->isSuperseded() || $invoice->status === 'cancelled') {
                 throw ValidationException::withMessages(['amount' => 'Record this receipt against the active invoice, not a converted or cancelled PI.']);
+            }
+            foreach (['invoice_number', 'currency', 'client_id', 'client_company_name', 'project_id'] as $field) {
+                if ((string) $invoice->getRawOriginal($field) !== (string) $salesInvoice->getRawOriginal($field)) {
+                    throw ValidationException::withMessages(['amount' => 'The invoice or its currency/ownership changed. Reload it before recording this receipt.']);
+                }
             }
             $entry->save();
             CashflowLedger::recalculateAccount($entry->account_id);
@@ -459,9 +472,16 @@ class SalesInvoiceController extends Controller
                     'balance_amount' => $claim, 'amount_in_words' => $this->amountInWords($claim, $tax->currency)]);
             }
 
+            $taxBase = $proforma->cashConvertibleRemaining();
             $this->moveAdvanceTo($proforma, $tax);
 
             $proforma->converted_invoice_id = $tax->id;
+            if (Schema::hasColumn('sales_invoices', 'tax_converted_total_amount')) {
+                $proforma->tax_converted_base_amount = $taxBase;
+                $proforma->tax_converted_total_amount = $claim;
+                $tax->conversion_source_rate = 1;
+                $tax->save();
+            }
             $proforma->save();
             $this->refreshInvoiceMoney($proforma);
 
@@ -495,7 +515,8 @@ class SalesInvoiceController extends Controller
                 throw ValidationException::withMessages(['invoice' => 'The invoice project changed. Reload before converting.']);
             }
             $plan = $conversion->plan($pi, $data['conversion_mode'], (float) $data['conversion_value']);
-            $cash = $pi->replicate(['created_at', 'updated_at', 'converted_invoice_id', 'cash_converted_base_amount', 'cash_converted_total_amount']);
+            $cash = $pi->replicate(['created_at', 'updated_at', 'converted_invoice_id', 'cash_converted_base_amount', 'cash_converted_total_amount',
+                'tax_converted_base_amount', 'tax_converted_total_amount', 'conversion_source_rate']);
             $cash->fill(['invoice_type' => 'cash', 'invoice_number' => $this->makeInvoiceNumber('cash'),
                 'auto_round_total' => false, 'public_token' => null, 'source_proforma_id' => $pi->id, 'conversion_base_amount' => $plan['amount'],
                 'conversion_total_amount' => $plan['gross_consumed'], 'gst_type' => 'none', 'seller_gstin' => null,
@@ -507,6 +528,7 @@ class SalesInvoiceController extends Controller
                 'amount_in_words' => $this->amountInWords($plan['amount'], $pi->currency),
                 'terms_conditions' => $pi->terms_conditions === SalesInvoice::defaultTerms() ? SalesInvoice::defaultTerms(true) : $pi->terms_conditions,
                 'created_by' => Auth::id()]);
+            if (Schema::hasColumn('sales_invoices', 'conversion_source_rate')) $cash->conversion_source_rate = 1;
             $cash->save();
             $cash->items()->create(['product_name' => 'Amount against '.$pi->invoice_number, 'quantity' => 1,
                 'unit' => 'lot', 'unit_price' => $plan['amount'], 'gross_amount' => $plan['amount'],
@@ -538,7 +560,8 @@ class SalesInvoiceController extends Controller
         if ($items->isEmpty()) {
             throw ValidationException::withMessages(['invoice' => 'This PI has no item lines to prorate. Ask Accounts to check the PI before converting it.']);
         }
-        $tax = $pi->replicate(['created_at', 'updated_at', 'converted_invoice_id', 'cash_converted_base_amount', 'cash_converted_total_amount']);
+        $tax = $pi->replicate(['created_at', 'updated_at', 'converted_invoice_id', 'cash_converted_base_amount', 'cash_converted_total_amount',
+            'tax_converted_base_amount', 'tax_converted_total_amount', 'conversion_source_rate']);
         $tax->fill(['invoice_type' => 'tax', 'invoice_number' => $this->makeInvoiceNumber('tax'), 'public_token' => null,
             'auto_round_total' => false, 'source_proforma_id' => $pi->id, 'amount_paid' => 0, 'created_by' => Auth::id()]);
         foreach (['discount_amount', 'cgst_amount', 'sgst_amount', 'igst_amount', 'freight_amount', 'packing_amount', 'other_charges'] as $field) {
@@ -616,13 +639,14 @@ class SalesInvoiceController extends Controller
         }
 
         if (Schema::hasColumn('cashflow_entries', 'sales_invoice_id')) {
-            CashflowEntry::query()
+            CashflowEntry::query()->customerMoney()
                 ->where('sales_invoice_id', $proforma->id)
                 ->update(['sales_invoice_id' => $tax->id]);
         }
         if (Schema::hasTable('cashflow_allocations')) {
             DB::table('cashflow_allocations')
                 ->where('sales_invoice_id', $proforma->id)
+                ->whereIn('cashflow_entry_id', CashflowEntry::query()->customerMoney()->select('id'))
                 ->update([
                     'sales_invoice_id' => $tax->id,
                     'document_currency' => $tax->currency,
@@ -639,7 +663,8 @@ class SalesInvoiceController extends Controller
     {
         /* The link is never copied: a duplicate is a new document, and a
            proforma copy is not "already converted" to anything. */
-        $copy = $source->replicate(['created_at', 'updated_at', 'converted_invoice_id', 'source_proforma_id', 'conversion_base_amount', 'conversion_total_amount', 'cash_converted_base_amount', 'cash_converted_total_amount']);
+        $copy = $source->replicate(['created_at', 'updated_at', 'converted_invoice_id', 'source_proforma_id', 'conversion_base_amount', 'conversion_total_amount',
+            'cash_converted_base_amount', 'cash_converted_total_amount', 'tax_converted_base_amount', 'tax_converted_total_amount', 'conversion_source_rate']);
         $copy->fill($overrides);
         if ($source->source_proforma_id) {
             $copy->project_id = null;
@@ -875,6 +900,7 @@ class SalesInvoiceController extends Controller
     public function show(SalesInvoice $salesInvoice): View
     {
         $salesInvoice->load(['items.product', 'attachments', 'creator', 'reminders.creator']);
+        if (Schema::hasColumn('sales_invoices', 'converted_invoice_id')) $salesInvoice->load('sourceInvoice');
         if (Schema::hasTable('sales_invoice_sends')) {
             $salesInvoice->load('sends.sender');
         }
@@ -898,7 +924,7 @@ class SalesInvoiceController extends Controller
            ever loaded when the table exists — databases predating it must not
            touch it even here). */
         $loaded = $salesInvoice->relationLoaded('eInvoice') ? $salesInvoice->eInvoice : null;
-        $eInvoice = $loaded && $loaded->isRegistered() ? $loaded : null;
+        $eInvoice = $loaded;
         $eInvoiceIssues = $salesInvoice->invoice_type === 'tax'
             ? (new \App\Services\EInvoice\EInvoicePayload($salesInvoice))->issues()
             : null;
@@ -916,40 +942,54 @@ class SalesInvoiceController extends Controller
         ]);
     }
 
-    private function assertEditable(SalesInvoice $invoice): void
-    {
-        if ($invoice->hasMonetaryConversions()) {
-            throw ValidationException::withMessages(['invoice' => 'Linked conversion amounts are locked. Receipts can still be recorded; convert any remainder from the original PI.']);
-        }
-    }
-
     public function edit(SalesInvoice $salesInvoice): View|RedirectResponse
     {
-        if ($salesInvoice->hasMonetaryConversions()) {
-            return redirect()->route('sales-invoices.show', $salesInvoice)
-                ->with('error', 'Linked conversion amounts are locked. Receipts can still be recorded.');
-        }
         $salesInvoice->load(['items', 'attachments']);
         return view('sales_invoices.form', array_merge($this->sharedData(), ['invoice' => $salesInvoice]));
     }
 
     public function update(Request $request, SalesInvoice $salesInvoice): RedirectResponse
     {
-        $this->assertEditable($salesInvoice);
         $data = $this->validatedData($request, $salesInvoice);
         $items = $data['items'] ?? [];
-        unset($data['items'], $data['attachments']);
+        $paymentRate = isset($data['payment_reassignment_rate']) ? (float) $data['payment_reassignment_rate'] : null;
+        unset($data['items'], $data['attachments'], $data['payment_reassignment_rate']);
         $data = $this->prepareInvoiceData($request, $data);
+        $sourceId = Schema::hasColumn('sales_invoices', 'converted_invoice_id')
+            ? (int) ($salesInvoice->source_proforma_id ?: SalesInvoice::where('converted_invoice_id', $salesInvoice->id)->value('id')) : 0;
+        $sourceProjectId = $sourceId ? (int) SalesInvoice::whereKey($sourceId)->value('project_id') : 0;
 
-        DB::transaction(function () use ($request, $salesInvoice, $data, $items) {
+        DB::transaction(function () use ($request, $salesInvoice, $data, $items, $paymentRate, $sourceId, $sourceProjectId) {
             $expectedProjectId = (int) $salesInvoice->project_id;
-            app(ProjectProducts::class)->prepareSalesChange([$expectedProjectId, $data['project_id'] ?? null]);
+            app(ProjectProducts::class)->prepareSalesChange([$expectedProjectId, $data['project_id'] ?? null, $sourceProjectId]);
+            // The PI is the family mutex for conversion, edit and reversal.
+            $source = $sourceId ? SalesInvoice::whereKey($sourceId)->lockForUpdate()->firstOrFail() : null;
+            $requestedInvoice = $salesInvoice;
             $salesInvoice = SalesInvoice::whereKey($salesInvoice->id)->lockForUpdate()->firstOrFail();
+            // A conversion may have happened after route binding. Never apply a
+            // stale form to a different family without asking the office to reload.
+            foreach (['converted_invoice_id', 'source_proforma_id', 'cash_converted_base_amount',
+                'cash_converted_total_amount', 'tax_converted_base_amount', 'tax_converted_total_amount',
+                'conversion_base_amount', 'conversion_total_amount', 'conversion_source_rate'] as $field) {
+                if (Schema::hasColumn('sales_invoices', $field)
+                    && (string) $requestedInvoice->getRawOriginal($field) !== (string) $salesInvoice->getRawOriginal($field)) {
+                    throw ValidationException::withMessages(['invoice' => 'The conversion changed while this invoice was open. Reload before saving.']);
+                }
+            }
             if ((int) $salesInvoice->project_id !== $expectedProjectId) {
                 throw ValidationException::withMessages(['project_id' => 'The invoice project changed. Reload before saving.']);
             }
-            $this->assertEditable($salesInvoice);
+            if ($source && ((int) $source->project_id !== $sourceProjectId || $source->invoice_type !== 'proforma'
+                || ((int) $salesInvoice->source_proforma_id !== (int) $source->id && (int) $source->converted_invoice_id !== (int) $salesInvoice->id))) {
+                throw ValidationException::withMessages(['invoice' => 'The conversion family changed. Reload before saving.']);
+            }
+            if (! $source && ((int) $salesInvoice->source_proforma_id > 0
+                || (Schema::hasColumn('sales_invoices', 'converted_invoice_id') && SalesInvoice::where('converted_invoice_id', $salesInvoice->id)->exists()))) {
+                throw ValidationException::withMessages(['invoice' => 'The conversion family changed. Reload before saving.']);
+            }
             $previousProjectId = (int) $salesInvoice->project_id;
+            $audit = app(SalesInvoiceChangeAudit::class);
+            $before = $salesInvoice->status !== 'draft' || $data['status'] !== 'draft' ? $audit->snapshot($salesInvoice) : null;
             $eligible = $this->eligibleForAutoRounding($data['invoice_type'], $data['currency']);
             if (! $request->has('round_off')) {
                 // A computed INR adjustment is not a manual foreign/cash one.
@@ -958,9 +998,23 @@ class SalesInvoiceController extends Controller
             $auto = array_key_exists('auto_round_total', $data)
                 ? (bool) $data['auto_round_total'] : (bool) $salesInvoice->auto_round_total;
             $data['auto_round_total'] = $eligible && $auto;
-            /* An issued tax invoice is a legal document: its money and identity
-               may only move through credit/debit notes, never an edit. */
-            app(SalesInvoiceAdjustment::class)->assertMoneyFieldsUnchanged($salesInvoice, $data, $items);
+            // Do not merge today's organisation defaults over a registered
+            // invoice when an API caller did not submit those seller fields.
+            $adjustments = app(SalesInvoiceAdjustment::class);
+            $registered = $adjustments->isLocked($salesInvoice);
+            if ($registered) {
+                foreach (array_keys(SalesInvoice::defaultSellerDetails()) as $field) {
+                    if (! $request->exists($field)) $data[$field] = $salesInvoice->{$field};
+                }
+            }
+            $adjustments->assertMoneyFieldsUnchanged($salesInvoice, $data, $items);
+            $adjustments->invalidatePending($salesInvoice, $data, $items);
+            $adjustments->prepareNotesForEdit($salesInvoice, $data, $paymentRate);
+            app(SalesInvoicePaymentReassignment::class)->apply($salesInvoice, $data, $paymentRate);
+            app(SalesInvoiceConversionEdit::class)->prepare($salesInvoice, $data, $paymentRate, $source);
+            foreach (['sent_at', 'accepted_at', 'cancelled_at'] as $stamp) {
+                if ($salesInvoice->{$stamp} && isset($data[$stamp])) $data[$stamp] = $salesInvoice->{$stamp};
+            }
             $salesInvoice->update($data);
             if ($previousProjectId > 0 && $previousProjectId !== (int) $salesInvoice->project_id && Schema::hasTable('project_products')) {
                 // A deliberately moved invoice may still post hidden product IDs
@@ -974,11 +1028,17 @@ class SalesInvoiceController extends Controller
                 }
                 unset($item);
             }
-            $this->syncItemsAndTotals($salesInvoice, $items);
+            if (! $registered) {
+                $this->syncItemsAndTotals($salesInvoice, $items);
+                app(SalesInvoiceConversionEdit::class)->assertSourceReconciles($salesInvoice->fresh());
+            }
             if ($previousProjectId !== (int) $salesInvoice->project_id) {
                 app(ProjectProducts::class)->refreshWorkflow($previousProjectId);
             }
             $this->storeAttachments($request, $salesInvoice);
+            if ($before !== null) {
+                $audit->record('sales-invoices.updated', $salesInvoice, ['before' => $before, 'after' => $audit->snapshot($salesInvoice->fresh())]);
+            }
         });
 
         return redirect()->route('sales-invoices.show', $salesInvoice)->with('success', 'Sales invoice updated successfully.');
@@ -992,7 +1052,14 @@ class SalesInvoiceController extends Controller
             return redirect()->route('sales-invoices.show', $pi)->with('success',
                 'Cash Invoice deleted and conversion reversed. Its value and all linked receipts are back on '.$pi->invoice_number.'. Bank balances are unchanged.');
         }
-        $this->assertEditable($salesInvoice);
+        if ($salesInvoice->invoice_type === 'tax' && Schema::hasColumn('sales_invoices', 'converted_invoice_id')) {
+            $sourceId = (int) ($salesInvoice->source_proforma_id ?: SalesInvoice::where('converted_invoice_id', $salesInvoice->id)->value('id'));
+            if ($sourceId) {
+                $pi = app(TaxInvoiceConversionDeletion::class)->delete($salesInvoice, $sourceId);
+                return redirect()->route('sales-invoices.show', $pi)->with('success',
+                    'Tax conversion reversed. Its value and receipts returned to '.$pi->invoice_number.'; bank balances are unchanged.');
+            }
+        }
         app(SalesInvoiceAdjustment::class)->assertDeletable($salesInvoice);
         DB::transaction(function () use ($salesInvoice) {
             $expectedProjectId = (int) $salesInvoice->project_id;
@@ -1001,22 +1068,44 @@ class SalesInvoiceController extends Controller
             if ((int) $salesInvoice->project_id !== $expectedProjectId) {
                 throw ValidationException::withMessages(['invoice' => 'The invoice project changed. Reload before deleting.']);
             }
-            $this->assertEditable($salesInvoice);
             app(SalesInvoiceAdjustment::class)->assertDeletable($salesInvoice);
             $previousProjectId = (int) $salesInvoice->project_id;
-            foreach ($salesInvoice->attachments as $attachment) {
-                if ($attachment->file_path) {
-                    Storage::disk('public')->delete($attachment->file_path);
+            $audit = app(SalesInvoiceChangeAudit::class);
+            $snapshot = $audit->snapshot($salesInvoice);
+            if ($salesInvoice->invoice_type === 'proforma' && Schema::hasColumn('sales_invoices', 'source_proforma_id')) {
+                $children = SalesInvoice::where('source_proforma_id', $salesInvoice->id)->orderBy('id')->lockForUpdate()->get();
+                if ($salesInvoice->converted_invoice_id && ! $children->contains('id', $salesInvoice->converted_invoice_id)) {
+                    $forward = SalesInvoice::whereKey($salesInvoice->converted_invoice_id)->lockForUpdate()->first();
+                    if ($forward) $children->push($forward);
+                }
+                $snapshot['conversion_children'] = $children->map(fn ($child) => $child->only([
+                    'id', 'invoice_number', 'invoice_type', 'source_proforma_id', 'conversion_base_amount', 'conversion_total_amount', 'conversion_source_rate',
+                ]))->all();
+                foreach ($children as $child) {
+                    $child->source_proforma_id = null;
+                    $child->conversion_base_amount = 0;
+                    $child->conversion_total_amount = 0;
+                    if (Schema::hasColumn('sales_invoices', 'conversion_source_rate')) $child->conversion_source_rate = null;
+                    if (! $child->save()) throw new \RuntimeException('Conversion unlink failed.');
                 }
             }
-            if (Schema::hasTable('cashflow_allocations')) {
-                DB::table('cashflow_allocations')->where('sales_invoice_id', $salesInvoice->id)->update(['sales_invoice_id' => null]);
+            $snapshot['payment_reversals'] = app(SalesInvoicePaymentReversal::class)->reverse($salesInvoice);
+            $links = app(SalesInvoiceDependentLinks::class);
+            $snapshot['dependent_links'] = $links->detach($salesInvoice);
+            if ($salesInvoice->status !== 'draft' || $salesInvoice->sent_at || $snapshot['payment_reversals']
+                || $snapshot['notes'] || $snapshot['sends'] || $snapshot['reminders'] || $snapshot['attachments'] || $snapshot['e_invoice']
+                || ! empty($snapshot['conversion_children']) || collect($snapshot['dependent_links'])->contains(fn ($rows) => ! empty($rows))) {
+                $audit->record('sales-invoices.deleted', $salesInvoice, $snapshot);
             }
-            $salesInvoice->delete();
-            app(ProjectProducts::class)->refreshWorkflow($previousProjectId);
+            // Attachment bytes are retained as audit evidence; their metadata
+            // remains in the snapshot even after their database rows cascade.
+            if (! $salesInvoice->delete()) {
+                throw ValidationException::withMessages(['invoice' => 'The invoice could not be deleted. No reversal was saved.']);
+            }
+            $links->refresh($snapshot['dependent_links'], $previousProjectId);
         });
 
-        return redirect()->route('sales-invoices.index')->with('success', 'Sales invoice deleted successfully.');
+        return redirect()->route('sales-invoices.index')->with('success', 'Sales invoice deleted. Any linked payment offsets are ERP adjustments, not bank refunds.');
     }
 
     public function print(SalesInvoice $salesInvoice): View
@@ -1199,6 +1288,7 @@ class SalesInvoiceController extends Controller
             'valid_until' => ['nullable', 'date'],
             'currency' => ['required', 'in:INR,USD,RMB'],
             'exchange_rate' => ['nullable', 'numeric', 'min:0'],
+            'payment_reassignment_rate' => ['nullable', 'numeric', 'gt:0', 'decimal:0,9'],
             'gst_type' => ['required', Rule::in($request->input('invoice_type') === 'cash' ? ['none'] : ['intra_state', 'inter_state', 'export'])],
             'place_of_supply' => ['nullable', 'string', 'max:255'],
             'po_number' => ['nullable', 'string', 'max:255'],
@@ -1267,6 +1357,7 @@ class SalesInvoiceController extends Controller
             'show_client_portal' => ['nullable', 'boolean'],
 
             'items' => ['nullable', 'array'],
+            'items.*.id' => ['nullable', 'integer', 'distinct'],
             'items.*.product_id' => ['nullable', 'integer'],
             'items.*.project_product_id' => ['nullable', 'integer'],
             'items.*.product_name' => ['nullable', 'string', 'max:255'],
@@ -1342,7 +1433,13 @@ class SalesInvoiceController extends Controller
     private function syncItemsAndTotals(SalesInvoice $invoice, array $items): void
     {
         $precision = $invoice->invoice_type === 'tax' ? 2 : 3;
-        $invoice->items()->delete();
+        $existing = $invoice->items()->lockForUpdate()->get()->keyBy('id');
+        $kept = [];
+        $returned = Schema::hasTable('sales_invoice_notes')
+            ? $invoice->adjustments()->where('is_return', true)->where('status', 'issued')->get()
+                ->flatMap(fn ($note) => collect($note->lines ?? []))->groupBy('item_id')
+                ->map(fn ($lines) => (float) $lines->sum('quantity'))
+            : collect();
 
         $subtotal = 0;
         $taxableTotal = 0;
@@ -1377,7 +1474,14 @@ class SalesInvoiceController extends Controller
 
             $lineTotal = round($taxable + $cgst + $sgst + $igst, $precision);
 
-            $invoice->items()->create([
+            $id = (int) ($item['id'] ?? 0);
+            if ($id && (! $existing->has($id) || isset($kept[$id]))) {
+                throw ValidationException::withMessages(['items' => 'An invoice line is duplicated or does not belong to this invoice. Reload and try again.']);
+            }
+            if ($id && $qty + 0.0001 < (float) ($returned[$id] ?? 0)) {
+                throw ValidationException::withMessages(['items' => 'A line quantity cannot be less than the quantity already returned. Review the return first.']);
+            }
+            $attributes = [
                 'product_id' => $item['product_id'] ?? null,
                 'project_product_id' => $item['project_product_id'] ?? null,
                 'product_name' => $productName ?: 'Product',
@@ -1397,7 +1501,13 @@ class SalesInvoiceController extends Controller
                 'line_total' => $lineTotal,
                 'sort_order' => $sort,
                 'remarks' => $item['remarks'] ?? null,
-            ]);
+            ];
+            if ($id) {
+                $existing[$id]->update($attributes);
+                $kept[$id] = true;
+            } else {
+                $invoice->items()->create($attributes);
+            }
 
             $subtotal += $gross;
             $taxableTotal += $taxable;
@@ -1406,6 +1516,21 @@ class SalesInvoiceController extends Controller
             $igstTotal += $igst;
             $sort++;
         }
+
+        foreach ($existing as $id => $line) {
+            if (isset($kept[$id])) continue;
+            if ((float) ($returned[$id] ?? 0) > 0) {
+                throw ValidationException::withMessages(['items' => 'A line with an issued return must remain on the invoice. Review the return before removing the line.']);
+            }
+            // Keep the physical packing evidence when its source line is
+            // removed; never leave a polymorphic pointer to a deleted line.
+            if (Schema::hasTable('packaging_list_items') && Schema::hasColumn('packaging_list_items', 'source_item_id')) {
+                DB::table('packaging_list_items')->where('source_type', 'sales_invoice')->where('source_item_id', $id)
+                    ->update(['source_type' => null, 'source_item_id' => null]);
+            }
+            if (! $line->delete()) throw new \RuntimeException('Invoice line removal failed.');
+        }
+        $invoice->unsetRelation('items');
 
         $invoiceDiscountValue = (float) ($invoice->discount_value ?? 0);
         $invoiceDiscount = $invoice->discount_type === 'percent'
@@ -1427,7 +1552,9 @@ class SalesInvoiceController extends Controller
            before it was recorded in the ledger, plus every receipt filed against
            it. `PartyStatement` prints this column on a client's statement, so it
            has to agree with the list the client is chased from. */
-        $balance = max($total - round((float) $invoice->amount_paid + $invoice->ledgerReceived(), 3), 0);
+        $balance = round(max($total - (float) $invoice->cash_converted_total_amount - (float) $invoice->tax_converted_total_amount
+            - $invoice->creditedTotal() + $invoice->debitedTotal()
+            - round((float) $invoice->amount_paid + $invoice->ledgerReceived(), 3), 0), 3);
 
         $invoice->update([
             'subtotal' => round($subtotal, $precision),
@@ -1447,7 +1574,12 @@ class SalesInvoiceController extends Controller
            second entry the office has to keep in step. A row the office edits
            later is updated, never duplicated — the service matches the line to
            its product row before it writes. */
-        app(ProjectProducts::class)->fromSalesInvoice($invoice);
+        if ($invoice->isConvertedCash()) {
+            // A financial cash-conversion line is not a manufactured product.
+            app(ProjectProducts::class)->refreshWorkflow((int) $invoice->project_id);
+        } else {
+            app(ProjectProducts::class)->fromSalesInvoice($invoice);
+        }
     }
 
     private function storeAttachments(Request $request, SalesInvoice $invoice): void

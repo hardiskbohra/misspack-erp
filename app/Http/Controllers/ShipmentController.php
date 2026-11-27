@@ -203,6 +203,7 @@ class ShipmentController extends Controller
             // Planning lines are reservations used by dispatch quantity checks.
             // Serialize their creation with status changes for this project.
             $this->lockShipmentProjects([$data['project_id'] ?? null]);
+            app(\App\Services\SalesInvoiceLinkGuard::class)->lockInvoices([$data['sales_invoice_id'] ?? null]);
             $data['shipment_number'] = $data['shipment_number'] ?: $this->makeShipmentNumber();
             $data['show_client_portal'] = $request->boolean('show_client_portal');
             $data['public_token'] = Str::random(48);
@@ -347,6 +348,7 @@ class ShipmentController extends Controller
             // Lock both projects in deterministic order when a shipment is
             // reassigned, even if neither currently has a workflow.
             $projects = $this->lockShipmentProjects([$oldProjectId, $targetProjectId]);
+            app(\App\Services\SalesInvoiceLinkGuard::class)->lockInvoices([$data['sales_invoice_id'] ?? null]);
             $current = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
             if ($current->status !== $oldStatus || (int) $current->project_id !== $oldProjectId) {
                 throw ValidationException::withMessages(['status' => 'The shipment status or project changed. Refresh the shipment before saving again.']);

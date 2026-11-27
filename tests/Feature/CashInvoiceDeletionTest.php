@@ -231,7 +231,7 @@ class CashInvoiceDeletionTest extends TestCase
         $this->assertSame(8300.0, (float) $receipt->fresh()->credit_amount);
     }
 
-    public function test_a_tax_remainder_keeps_cash_deletion_blocked_without_changing_any_money(): void
+    public function test_a_tax_remainder_requires_the_reservation_migration_before_cash_deletion(): void
     {
         $pi = $this->pi(['amount_paid' => 30]);
         $cash = $this->convert($pi, 50, 10);
@@ -450,19 +450,20 @@ class CashInvoiceDeletionTest extends TestCase
         $this->assertSame(59.0, $pi->fresh()->receivableTotal());
     }
 
-    public function test_record_page_and_list_offer_the_safe_cash_delete_but_not_original_pi_deletion(): void
+    public function test_record_page_and_list_offer_distinct_cash_and_original_pi_deletion(): void
     {
         $pi = $this->pi();
         $cash = $this->convert($pi, 50);
         $user = User::create(['name' => 'Accounts', 'email' => 'views@example.test', 'password' => 'password', 'role' => 'admin']);
         $this->actingAs($user)->get(route('sales-invoices.show', $cash))->assertOk()
             ->assertSee('reverse its cash conversion')->assertSee('Bank balances will not change')
-            ->assertSee('Delete reverses this cash conversion');
+            ->assertSee('Deleting it returns that share and its receipts to the PI');
         $this->get(route('sales-invoices.show', $pi))->assertOk()
-            ->assertDontSee('action="'.route('sales-invoices.destroy', $pi).'"', false);
+            ->assertSee('action="'.route('sales-invoices.destroy', $pi).'"', false)
+            ->assertSee('Generated invoices remain and will be detached');
         $this->get(route('sales-invoices.index'))->assertOk()
             ->assertSee('reverse its cash conversion')
-            ->assertDontSee('action="'.route('sales-invoices.destroy', $pi).'"', false);
+            ->assertSee('action="'.route('sales-invoices.destroy', $pi).'"', false);
     }
 
     public function test_confirmation_explains_that_the_cash_conversion_and_receipts_are_reversed(): void
@@ -471,6 +472,6 @@ class CashInvoiceDeletionTest extends TestCase
         $cash = $this->convert($pi, 50);
         $this->assertStringContainsString('reverse its cash conversion', $cash->deleteConfirmation());
         $this->assertStringContainsString('Bank balances will not change', $cash->deleteConfirmation());
-        $this->assertSame('Delete '.$pi->invoice_number.'?', $pi->deleteConfirmation());
+        $this->assertStringContainsString('Generated invoices remain and will be detached', $pi->fresh()->deleteConfirmation());
     }
 }

@@ -20,12 +20,14 @@ class SalesInvoiceNote extends Model
         'sales_invoice_id', 'number', 'kind', 'is_return', 'restock', 'lines',
         'note_date', 'reason', 'subtotal', 'cgst_amount', 'sgst_amount', 'igst_amount',
         'total', 'created_by', 'status', 'cancelled_at', 'cancel_reason',
+        'invoice_snapshot', 'applied_amount',
     ];
 
     protected $casts = [
         'is_return' => 'boolean',
         'restock' => 'boolean',
         'lines' => 'array',
+        'invoice_snapshot' => 'array',
         'note_date' => 'date',
         'cancelled_at' => 'datetime',
     ];
@@ -51,6 +53,23 @@ class SalesInvoiceNote extends Model
         return $this->status === self::STATUS_ISSUED;
     }
 
+    /** The issued amount remains immutable; this is its current invoice-currency application. */
+    public function appliedAmount(): float
+    {
+        return (float) ($this->applied_amount ?? $this->total);
+    }
+
+    /** The non-secret invoice facts printed on a note when it was issued. */
+    public static function invoiceSnapshot(SalesInvoice $invoice): array
+    {
+        return \Illuminate\Support\Arr::only($invoice->getAttributes(), [
+            'invoice_number', 'invoice_date', 'currency', 'seller_company_name', 'seller_address',
+            'seller_city', 'seller_state', 'seller_country', 'seller_pincode', 'seller_gstin', 'seller_pan',
+            'client_company_name', 'billing_address', 'billing_city', 'billing_state', 'billing_country',
+            'billing_pincode', 'client_gstin', 'client_pan',
+        ]);
+    }
+
     /** A credit subtracts from what the client owes; a debit adds to it. */
     public function payableDelta(): float
     {
@@ -58,7 +77,7 @@ class SalesInvoiceNote extends Model
             return 0.0;
         }
 
-        return $this->kind === self::KIND_CREDIT ? -(float) $this->total : (float) $this->total;
+        return $this->kind === self::KIND_CREDIT ? -$this->appliedAmount() : $this->appliedAmount();
     }
 
     public function kindLabel(): string

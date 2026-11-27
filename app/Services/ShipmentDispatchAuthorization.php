@@ -149,6 +149,8 @@ class ShipmentDispatchAuthorization
             $productName = data_get(collect($lineEvidence)->firstWhere('project_product_id', $productId), 'product_name', 'shipment product');
             if ($linkedLists->isNotEmpty() && $productId > 0 && $linkedPackedQuantity + 0.0001 < $currentQuantity) {
                 $addIssue(($productName ?: 'Shipment product').' has '.number_format($linkedPackedQuantity, 3).' confirmed packed of '.number_format($currentQuantity, 3).' required. Check that the linked Packaging List uses the same project product and quantity, then confirm it.');
+            } elseif ($linkedLists->isNotEmpty() && $productId > 0 && $linkedPackedQuantity > $currentQuantity + 0.0001) {
+                $addIssue(($productName ?: 'Shipment product').' has '.number_format($linkedPackedQuantity, 3).' confirmed packed, exceeding the shipment quantity of '.number_format($currentQuantity, 3).'. Review the linked Packaging List and shipment quantities.');
             }
             if ($productId <= 0) continue;
             $product = ProjectProduct::query()->when($lockSources, fn ($query) => $query->lockForUpdate())->whereKey($productId)->first();
@@ -189,11 +191,11 @@ class ShipmentDispatchAuthorization
                     ? 'Recorded QC authorization is insufficient for this shipment quantity.'
                     : 'A current passing QC sample inspection is required for this shipment product.');
             }
-            // Do not turn missing QC into permission to exceed the project's
-            // ordered quantity: that remains a separate quantity safeguard.
+            // Keep the excess visible in the factual dispatch evaluation, but
+            // let tracking reflect the shipment's real status while it is reviewed.
             if ($reservedElsewhere + $currentQuantity > $projectQuantity + 0.0001) {
                 $addIssue(($productName ?: 'Shipment product').' has '.number_format($reservedElsewhere + $currentQuantity, 3)
-                    .' allocated across shipments, exceeding its project product quantity of '.number_format($projectQuantity, 3).'.', true);
+                    .' allocated across shipments, exceeding its project product quantity of '.number_format($projectQuantity, 3).'.');
             }
             if ($salesItem && ! $approvalsReady) $addIssue('Artwork and PPS approvals are not complete for a shipment product.');
             $productEvidence[] = [

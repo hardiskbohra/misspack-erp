@@ -4254,6 +4254,32 @@
             ]
         },
         {
+            "name": "sales-invoices.einvoice.confirm-no-irn",
+            "methods": [
+                "POST"
+            ],
+            "uri": "sales-invoices/{salesInvoice}/e-invoice/confirm-no-irn",
+            "action": "App\\Http\\Controllers\\SalesInvoiceEInvoiceController@confirmNoIrn",
+            "middleware": [
+                "web",
+                "auth",
+                "office"
+            ]
+        },
+        {
+            "name": "sales-invoices.einvoice.confirmed-cancellation",
+            "methods": [
+                "POST"
+            ],
+            "uri": "sales-invoices/{salesInvoice}/e-invoice/confirmed-cancellation",
+            "action": "App\\Http\\Controllers\\SalesInvoiceEInvoiceController@recordConfirmedCancellation",
+            "middleware": [
+                "web",
+                "auth",
+                "office"
+            ]
+        },
+        {
             "name": "sales-invoices.email",
             "methods": [
                 "POST"

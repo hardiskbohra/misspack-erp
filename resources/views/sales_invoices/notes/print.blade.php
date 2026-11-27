@@ -33,7 +33,7 @@
 </head>
 
 @php
-    $invoice = $note->invoice;
+    // The controller supplies the issued-note snapshot, not today's edited invoice.
     $currency = (string) ($invoice->currency ?: 'INR');
     $money = fn ($amount) => \App\Helpers\CommonHelper::amount((float) $amount, $currency);
     $sellerLocation = collect([$invoice->seller_city, $invoice->seller_state])->filter()->implode(', ');

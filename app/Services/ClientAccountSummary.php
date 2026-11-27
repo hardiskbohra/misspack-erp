@@ -47,6 +47,7 @@ class ClientAccountSummary
             $code = $this->currency($invoice->currency);
             $rows[$code] ??= $this->emptyRow($code);
             $rows[$code]['invoice_total'] += $invoice->receivableTotal();
+            $rows[$code]['adjustments'] += $invoice->payableTotal() - $invoice->receivableTotal();
             $rows[$code]['payments'] += $invoice->receivedAmount();
             $rows[$code]['invoice_balance'] += $invoice->balanceDue();
             $rows[$code]['unapplied_credit'] += $invoice->advanceAmount();
@@ -62,7 +63,7 @@ class ClientAccountSummary
                 if ($hasInvoices) $relations[] = 'allocations.salesInvoice';
                 if ($hasProjects) $relations['allocations.project'] = fn ($project) => $project->withTrashed();
             }
-            $entries = CashflowEntry::with($relations)->where(function ($query) use ($client, $hasInvoices, $hasProjects, $hasAllocations) {
+            $entries = CashflowEntry::with($relations)->customerMoney()->where(function ($query) use ($client, $hasInvoices, $hasProjects, $hasAllocations) {
                 $query->where('client_id', $client->id);
                 if ($hasInvoices) $query->orWhereHas('salesInvoice', fn ($invoice) => $invoice->where('client_id', $client->id));
                 if ($hasProjects) $query->orWhere(fn ($receipt) => $receipt
@@ -74,6 +75,10 @@ class ClientAccountSummary
                     ->whereHas('allocations.project', fn ($project) => $project->withTrashed()->where('client_id', $client->id)));
             })->get();
             foreach ($entries as $entry) {
+                // The offset is already represented by quarantining the
+                // matching part of its original cashflow below. Counting both
+                // here would turn a deleted receipt into a phantom debit.
+                if ($entry->isInvoiceReversal()) continue;
                 $directInvoice = $hasInvoices ? $entry->salesInvoice : null;
                 // Its entire receipt/refund is already in receivedAmount(), including FX.
                 if ($this->counts($directInvoice)) continue;
@@ -96,7 +101,7 @@ class ClientAccountSummary
                 ) : 0;
                 // Applied portions are already counted in document currency above. Only
                 // the remainder stays in bank currency; project-only advances stay here.
-                $remainder = max($entry->amountMoved() - $appliedCash, 0);
+                $remainder = max($entry->amountMoved() - $appliedCash - $entry->invoiceReversedAmount(), 0);
                 $signed = $entry->isMoneyOut() ? -$remainder : $remainder;
                 if (abs($signed) < 0.0005) continue;
                 $code = $this->currency($entry->currency);
@@ -109,7 +114,7 @@ class ClientAccountSummary
         if (! $rows) $rows[$preferred] = $this->emptyRow($preferred);
         foreach ($rows as &$row) {
             $row['unapplied_credit'] = max($row['unapplied_credit'], 0);
-            $net = round($row['invoice_total'] - $row['payments'], 3);
+            $net = round($row['invoice_total'] + $row['adjustments'] - $row['payments'], 3);
             $row['balance_due'] = max($net, 0);
             $row['net_credit'] = max(-$net, 0);
             foreach ($row as $key => $value) if ($key !== 'currency') $row[$key] = round($value, 3);
@@ -136,7 +141,7 @@ class ClientAccountSummary
 
     private function emptyRow(string $code): array
     {
-        return ['currency' => $code, 'invoice_total' => 0.0, 'payments' => 0.0,
+        return ['currency' => $code, 'invoice_total' => 0.0, 'adjustments' => 0.0, 'payments' => 0.0,
             'invoice_balance' => 0.0, 'unapplied_credit' => 0.0];
     }
 }

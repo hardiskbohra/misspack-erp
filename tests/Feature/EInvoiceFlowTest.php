@@ -36,6 +36,7 @@ class EInvoiceFlowTest extends TestCase
             '2026_08_26_010000_create_sales_invoices_table',
             '2026_08_26_010100_create_sales_invoice_items_table',
             '2026_10_26_010100_create_sales_invoice_e_invoices_table',
+            '2026_11_05_123000_track_einvoice_gateway_completion',
         ] as $migration) {
             (require database_path('migrations/' . $migration . '.php'))->up();
         }
@@ -174,14 +175,14 @@ class EInvoiceFlowTest extends TestCase
             'ack_date' => now()->subHours(30), 'registered_by' => 1,
         ]);
 
-        $this->post(route('sales-invoices.einvoice.cancel', $invoice), ['cancel_reason' => '2'])
+        $this->post(route('sales-invoices.einvoice.cancel', $invoice), ['cancel_reason' => '2', 'portal_cancel_confirmed' => 1])
             ->assertRedirect();
         $this->assertStringContainsString('24 hours', (string) session('error'));
         $this->assertNull($record->fresh()->cancelled_at);
 
         // Inside the window the manual gateway accepts the portal-side cancel.
         $record->update(['ack_date' => now()->subHours(2)]);
-        $this->post(route('sales-invoices.einvoice.cancel', $invoice), ['cancel_reason' => '2', 'cancel_remark' => 'Typo'])
+        $this->post(route('sales-invoices.einvoice.cancel', $invoice), ['cancel_reason' => '2', 'cancel_remark' => 'Typo', 'portal_cancel_confirmed' => 1])
             ->assertRedirect();
         $this->assertSame(SalesInvoiceEInvoice::STATUS_CANCELLED, $record->fresh()->status);
     }
@@ -218,4 +219,260 @@ class EInvoiceFlowTest extends TestCase
                 && $request['TranDtls']['SupTyp'] === 'B2B';
         });
     }
+
+    public function test_ambiguous_gateway_timeout_does_not_allow_invoice_mutation_or_silent_retry(): void
+    {
+        $this->office();
+        $invoice = $this->invoice();
+        config(['services.einvoice.provider' => 'http', 'services.einvoice.endpoint' => 'https://example.test/irn']);
+        $attempts = 0;
+        Http::fake(function () use (&$attempts) {
+            $attempts++;
+            throw new \Illuminate\Http\Client\ConnectionException('timeout after send');
+        });
+        $this->post(route('sales-invoices.einvoice.generate', $invoice))->assertRedirect()->assertSessionHas('error');
+        $record = $invoice->fresh()->eInvoice;
+        $this->assertSame('submitting', $record->status);
+        $this->assertStringContainsString('portal', strtolower((string) $record->error));
+        $this->assertTrue(app(\App\Services\SalesInvoiceAdjustment::class)->isLocked($invoice->fresh()));
+        $this->post(route('sales-invoices.einvoice.generate', $invoice))->assertRedirect()->assertSessionHas('error');
+        $this->assertSame(1, $attempts);
+    }
+
+
+    public function test_manual_cancellation_requires_confirmation_of_the_external_portal_action(): void
+    {
+        $this->office();
+        $invoice = $this->invoice();
+        $this->post(route('sales-invoices.einvoice.generate', $invoice));
+        $record = $invoice->fresh()->eInvoice;
+        $record->update(['status' => 'registered', 'irn' => str_repeat('A', 64), 'ack_date' => now()]);
+        $this->post(route('sales-invoices.einvoice.cancel', $invoice), ['cancel_reason' => '2'])
+            ->assertSessionHasErrors('portal_cancel_confirmed');
+        $this->assertTrue($record->fresh()->isRegistered());
+        $this->post(route('sales-invoices.einvoice.cancel', $invoice), [
+            'cancel_reason' => '2', 'portal_cancel_confirmed' => 1,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('cancelled', $record->fresh()->status);
+    }
+
+
+    public function test_unconfirmed_http_submission_needs_a_wait_and_an_audited_portal_lookup_to_unlock(): void
+    {
+        $operator = $this->office();
+        $invoice = $this->invoice();
+        config(['services.einvoice.provider' => 'http', 'services.einvoice.endpoint' => 'https://example.test/irn']);
+        Http::fake(fn () => throw new \Illuminate\Http\Client\ConnectionException('timeout after send'));
+        $this->post(route('sales-invoices.einvoice.generate', $invoice))->assertSessionHas('error');
+        $record = $invoice->fresh()->eInvoice;
+        $url = '/sales-invoices/'.$invoice->id.'/e-invoice/confirm-no-irn';
+        $this->post($url, [])->assertSessionHasErrors(['portal_no_irn_confirmed', 'lookup_reference']);
+        $this->post($url, ['portal_no_irn_confirmed' => 1, 'lookup_reference' => 'Portal and GSP lookup 123'])
+            ->assertSessionHas('error');
+        $this->assertSame('submitting', $record->fresh()->status);
+        $this->travel(6)->minutes();
+        $this->post($url, ['portal_no_irn_confirmed' => 1, 'lookup_reference' => 'Portal and GSP lookup 123'])
+            ->assertSessionHasNoErrors()->assertSessionHas('status');
+        $this->assertSame('failed', $record->fresh()->status);
+        $this->assertFalse(app(\App\Services\SalesInvoiceAdjustment::class)->isLocked($invoice->fresh()));
+        $audit = \App\Models\AuditLog::where('event', 'sales_invoice.einvoice.no_irn_confirmed')->firstOrFail();
+        $this->assertSame($operator->id, $audit->actor_id);
+        $this->assertSame('Portal and GSP lookup 123', $audit->context['lookup_reference']);
+        $this->assertSame($invoice->id, $audit->auditable_id);
+        $this->travelBack();
+    }
+
+    public function test_no_irn_confirmation_cannot_clear_a_recorded_irn(): void
+    {
+        $this->office();
+        $invoice = $this->invoice();
+        $this->post(route('sales-invoices.einvoice.generate', $invoice));
+        $record = $invoice->fresh()->eInvoice;
+        $record->update(['status' => 'registered', 'irn' => str_repeat('B', 64), 'ack_date' => now()]);
+        $this->travel(6)->minutes();
+        $this->post('/sales-invoices/'.$invoice->id.'/e-invoice/confirm-no-irn', [
+            'portal_no_irn_confirmed' => 1, 'lookup_reference' => 'Portal lookup 456',
+        ])->assertSessionHas('error');
+        $this->assertTrue($record->fresh()->isRegistered());
+        $this->travelBack();
+    }
+
+
+    public function test_gateway_response_with_invalid_irn_remains_unconfirmed(): void
+    {
+        $this->office();
+        $invoice = $this->invoice();
+        config(['services.einvoice.provider' => 'http', 'services.einvoice.endpoint' => 'https://example.test/irn']);
+        Http::fake(['example.test/*' => Http::response(['Irn' => 'invalid'], 200)]);
+        $this->post(route('sales-invoices.einvoice.generate', $invoice))->assertSessionHas('error');
+        $this->assertSame('submitting', $invoice->fresh()->eInvoice->status);
+        $this->assertTrue(app(\App\Services\SalesInvoiceAdjustment::class)->isLocked($invoice->fresh()));
+    }
+
+
+    public function test_http_cancellation_requires_positive_gateway_confirmation(): void
+    {
+        $this->office();
+        $invoice = $this->invoice();
+        $this->post(route('sales-invoices.einvoice.generate', $invoice));
+        $record = $invoice->fresh()->eInvoice;
+        $record->update(['status' => 'registered', 'irn' => str_repeat('E', 64), 'ack_date' => now()]);
+        config(['services.einvoice.provider' => 'http', 'services.einvoice.endpoint' => 'https://example.test/irn']);
+        $confirmed = false;
+        Http::fake(function () use (&$confirmed) {
+            return Http::response($confirmed
+                ? ['status' => 'cancelled', 'irn' => str_repeat('E', 64)]
+                : ['error' => 'Not cancelled'], 200);
+        });
+        $this->post(route('sales-invoices.einvoice.cancel', $invoice), ['cancel_reason' => '2'])
+            ->assertSessionHas('error');
+        $this->assertTrue($record->fresh()->isRegistered());
+        $confirmed = true;
+        $this->post(route('sales-invoices.einvoice.cancel', $invoice), ['cancel_reason' => '2'])->assertSessionHasNoErrors();
+        $this->assertSame('cancelled', $record->fresh()->status);
+    }
+
+    public function test_already_cancelled_irn_can_be_reconciled_after_window_without_calling_gateway(): void
+    {
+        $this->office();
+        $invoice = $this->invoice();
+        $this->post(route('sales-invoices.einvoice.generate', $invoice));
+        $record = $invoice->fresh()->eInvoice;
+        $record->update(['status' => 'registered', 'irn' => str_repeat('F', 64), 'ack_date' => now()->subHours(30)]);
+        config(['services.einvoice.provider' => 'http', 'services.einvoice.endpoint' => 'https://example.test/irn']);
+        Http::fake();
+        $data = ['portal_cancel_confirmed' => 1, 'lookup_reference' => 'GST portal cancellation 555',
+            'portal_cancelled_at' => now()->subHours(28)->format('Y-m-d H:i:s'), 'cancel_reason' => '2'];
+        $url = '/sales-invoices/'.$invoice->id.'/e-invoice/confirmed-cancellation';
+        $this->post($url, [])->assertSessionHasErrors(['portal_cancel_confirmed', 'lookup_reference', 'portal_cancelled_at', 'cancel_reason']);
+        $this->post($url, $data)->assertSessionHasNoErrors()->assertSessionHas('status');
+        $this->assertSame('cancelled', $record->fresh()->status);
+        $this->assertFalse(app(\App\Services\SalesInvoiceAdjustment::class)->isLocked($invoice->fresh()));
+        $audit = \App\Models\AuditLog::where('event', 'sales_invoice.einvoice.cancellation_confirmed')->firstOrFail();
+        $this->assertSame($data['lookup_reference'], $audit->context['lookup_reference']);
+        Http::assertNothingSent();
+    }
+
+    public function test_inflight_gateway_cannot_be_cleared_by_a_late_no_irn_assertion(): void
+    {
+        $actor = $this->office();
+        $invoice = $this->invoice();
+        config(['services.einvoice.provider' => 'http', 'services.einvoice.endpoint' => 'https://example.test/irn']);
+        $blocked = false;
+        Http::fake(function () use ($actor, $invoice, &$blocked) {
+            // Simulate a worker paused inside the provider call, longer than the
+            // configured timeout and the old five-minute reconciliation wait.
+            $this->travel(6)->minutes();
+            try {
+                app(\App\Services\EInvoice\EInvoiceRegistration::class)->confirmNoIrn(
+                    $invoice->fresh()->eInvoice, 'Checked portal and provider 123', true, $actor);
+            } catch (\DomainException $error) {
+                $blocked = true;
+            }
+            return Http::response(['Irn' => str_repeat('A', 64)]);
+        });
+        $this->post(route('sales-invoices.einvoice.generate', $invoice))->assertRedirect();
+        $this->assertTrue($blocked, 'A still-running gateway call must not be cleared as no IRN.');
+        $this->assertTrue($invoice->fresh()->eInvoice->isRegistered());
+        $this->assertTrue(app(\App\Services\SalesInvoiceAdjustment::class)->isLocked($invoice->fresh()));
+        $this->travelBack();
+    }
+
+    public function test_inflight_gateway_cannot_accept_off_band_acknowledgement_before_its_response(): void
+    {
+        $actor = $this->office();
+        $invoice = $this->invoice();
+        config(['services.einvoice.provider' => 'http', 'services.einvoice.endpoint' => 'https://example.test/irn']);
+        $blocked = false;
+        Http::fake(function () use ($actor, $invoice, &$blocked) {
+            $this->travel(6)->minutes();
+            try {
+                app(\App\Services\EInvoice\EInvoiceRegistration::class)->recordPortalAcknowledgement(
+                    $invoice->fresh()->eInvoice, ['irn' => str_repeat('B', 64)], $actor);
+            } catch (\DomainException $error) {
+                $blocked = true;
+            }
+            return Http::response(['Irn' => str_repeat('C', 64)]);
+        });
+        $this->post(route('sales-invoices.einvoice.generate', $invoice))->assertRedirect();
+        $this->assertTrue($blocked, 'A concurrent acknowledgement could hide a different late gateway IRN.');
+        $this->assertSame(str_repeat('C', 64), $invoice->fresh()->eInvoice->irn);
+        $this->assertTrue(app(\App\Services\SalesInvoiceAdjustment::class)->isLocked($invoice->fresh()));
+        $this->travelBack();
+    }
+
+    public function test_gateway_result_and_completion_marker_roll_back_together_if_the_audit_write_fails(): void
+    {
+        $actor = $this->office();
+        $invoice = $this->invoice();
+        config(['services.einvoice.provider' => 'http', 'services.einvoice.endpoint' => 'https://example.test/irn']);
+        Http::fake(['example.test/*' => Http::response(['error' => 'uncertain'], 200)]);
+        \App\Models\AuditLog::creating(function ($log) {
+            if ($log->event === 'sales_invoice.einvoice.gateway_result') throw new \RuntimeException('Simulated audit failure');
+        });
+        try {
+            try {
+                app(\App\Services\EInvoice\EInvoiceRegistration::class)->generate($invoice, $actor);
+                $this->fail('The audit failure must abort the result transaction.');
+            } catch (\RuntimeException $error) {
+                $this->assertSame('Simulated audit failure', $error->getMessage());
+            }
+            $record = $invoice->fresh()->eInvoice;
+            $this->assertSame('submitting', $record->status);
+            $this->assertNull($record->gateway_finished_at);
+            $this->assertTrue(app(\App\Services\SalesInvoiceAdjustment::class)->isLocked($invoice->fresh()));
+            $this->travel(6)->minutes();
+            try {
+                app(\App\Services\EInvoice\EInvoiceRegistration::class)->confirmNoIrn($record, 'Portal lookup 456', true, $actor);
+                $this->fail('An uncommitted gateway result must not be treated as finished.');
+            } catch (\DomainException $error) {
+                $this->assertStringContainsString('not recorded', $error->getMessage());
+            }
+        } finally {
+            \App\Models\AuditLog::flushEventListeners();
+            $this->travelBack();
+        }
+    }
+
+    public function test_missing_audit_register_prevents_any_http_registration_or_cancellation_attempt(): void
+    {
+        $this->office();
+        $invoice = $this->invoice();
+        config(['services.einvoice.provider' => 'http', 'services.einvoice.endpoint' => 'https://example.test/irn']);
+        Http::fake();
+        \Illuminate\Support\Facades\Schema::drop('audit_logs');
+        $this->post(route('sales-invoices.einvoice.generate', $invoice))->assertSessionHas('error');
+        $this->assertNull($invoice->fresh()->eInvoice);
+        Http::assertNothingSent();
+        $record = SalesInvoiceEInvoice::create(['sales_invoice_id' => $invoice->id, 'status' => 'registered',
+            'provider' => 'http', 'irn' => str_repeat('F', 64), 'ack_date' => now()]);
+        $this->post(route('sales-invoices.einvoice.cancel', $invoice), ['cancel_reason' => '2'])->assertSessionHas('error');
+        $this->assertTrue($record->fresh()->isRegistered());
+        Http::assertNothingSent();
+    }
+
+    public function test_rejected_audit_insert_rolls_back_the_gateway_completion_marker(): void
+    {
+        $actor = $this->office();
+        $invoice = $this->invoice();
+        config(['services.einvoice.provider' => 'http', 'services.einvoice.endpoint' => 'https://example.test/irn']);
+        Http::fake(['example.test/*' => Http::response(['error' => 'uncertain'], 200)]);
+        \App\Models\AuditLog::creating(fn ($log) => $log->event === 'sales_invoice.einvoice.gateway_result' ? false : null);
+        try {
+            $failure = null;
+            try {
+                app(\App\Services\EInvoice\EInvoiceRegistration::class)->generate($invoice, $actor);
+            } catch (\RuntimeException $error) {
+                $failure = $error;
+            }
+            $this->assertNotNull($failure, 'A rejected audit insert must abort the result transaction.');
+            $this->assertStringContainsString('audit', strtolower($failure->getMessage()));
+            $record = $invoice->fresh()->eInvoice;
+            $this->assertSame('submitting', $record->status);
+            $this->assertNull($record->gateway_finished_at);
+        } finally {
+            \App\Models\AuditLog::flushEventListeners();
+        }
+    }
+
 }

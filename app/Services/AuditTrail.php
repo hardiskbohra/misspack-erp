@@ -47,6 +47,16 @@ class AuditTrail
         $this->write(array_merge(['event' => $event, 'outcome' => 'success', 'method' => 'SYSTEM', 'occurred_at' => now()], $data));
     }
 
+    /** For actions whose audit evidence must commit with their state transition. */
+    public function requiredEvent(string $event, array $data = []): void
+    {
+        if (! Schema::hasTable('audit_logs')) {
+            throw new \DomainException('The audit register is required before changing e-invoice registration.');
+        }
+        $log = AuditLog::create(array_merge(['event' => $event, 'outcome' => 'success', 'method' => 'SYSTEM', 'occurred_at' => now()], $data));
+        if (! $log->exists) throw new \RuntimeException('The required audit event could not be saved.');
+    }
+
     private function write(array $data): void
     {
         if (! Schema::hasTable('audit_logs')) return;

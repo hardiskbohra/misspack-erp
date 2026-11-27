@@ -334,6 +334,7 @@
                 '<tr>',
                 '    <td>',
                 '        ' + productSelect('items[' + i + '][product_id]', val(item.product_id, '')),
+                '        <input type="hidden" name="items[' + i + '][id]" value="' + esc(val(item.id, '')) + '">',
                 '        <input type="hidden" name="items[' + i + '][project_product_id]" value="' + esc(val(item.project_product_id, '')) + '">',
                 '        <input class="master-input" name="items[' + i + '][product_name]" value="' + esc(val(item.product_name, '')) + '" placeholder="Product name">',
                 '        <textarea class="master-textarea" rows="3" name="items[' + i + '][description]" placeholder="Description">' + esc(val(item.description, '')) + '</textarea>',

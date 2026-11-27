@@ -22,6 +22,9 @@ class CashflowAllocations
         if (! Schema::hasTable('cashflow_allocations')) {
             return [];
         }
+        if ($entry->isInvoiceReversal()) {
+            throw ValidationException::withMessages(['allocations' => 'An invoice deletion reversal cannot be allocated as a new payment.']);
+        }
 
         $rows = array_values(array_filter($rows, fn ($row) => is_array($row) && (
             filled($row['amount'] ?? null)
@@ -31,7 +34,11 @@ class CashflowAllocations
         )));
 
         $projects = Project::query()->whereIn('id', array_filter(array_column($rows, 'project_id')))->get()->keyBy('id');
-        $sales = SalesInvoice::query()->whereIn('id', array_filter(array_column($rows, 'sales_invoice_id')))->get()->keyBy('id');
+        // Allocation links have no database FK. A current locking read must
+        // serialize creation with invoice deletion; a repeatable-read snapshot
+        // alone can otherwise resurrect a dangling link after deletion commits.
+        $sales = SalesInvoice::query()->whereIn('id', array_filter(array_column($rows, 'sales_invoice_id')))
+            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $purchases = PurchaseInvoice::query()->whereIn('id', array_filter(array_column($rows, 'purchase_invoice_id')))->get()->keyBy('id');
         $errors = [];
         $prepared = [];
@@ -111,9 +118,10 @@ class CashflowAllocations
             ];
         }
 
-        if (round($total, 3) > $entry->amountMoved()) {
+        $available = round(max($entry->amountMoved() - $entry->invoiceReversedAmount(), 0), 3);
+        if (round($total, 3) > $available) {
             $errors['allocations'] = 'Allocated amount '.number_format($total, 3)
-                .' exceeds the cashflow entry amount '.number_format($entry->amountMoved(), 3).'.';
+                .' exceeds the remaining cashflow amount '.number_format($available, 3).' after invoice reversals.';
         }
 
         /* A vendor payment and its cashflow mirror are the same money. The

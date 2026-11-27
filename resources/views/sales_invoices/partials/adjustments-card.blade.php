@@ -1,6 +1,5 @@
-{{-- Adjustments & returns — the record of every correction posted against a
-     tax invoice. An issued tax invoice never changes its money by edit: the
-     trail here is what changed instead, why, and who signed it. --}}
+{{-- Issued note documents keep their original facts; their active applications
+     remain attached to the invoice and can be translated on a currency edit. --}}
 @php
     /** @var \App\Models\SalesInvoice $invoice — like the send log beside it,
         the card appears only once the record asked for its corrections. */
@@ -23,7 +22,7 @@
                 <h2 class="master-section-title">Adjustments &amp; returns</h2>
                 <p class="master-sub">
                     @if ($notes->isEmpty())
-                        Corrections go here — the invoice itself stays untouched
+                        Issued notes keep their own original details when the invoice is edited.
                     @else
                         {{ $credited > 0 ? 'Credited '.\App\Helpers\CommonHelper::amount($credited, $invoice->currency) : '' }}
                         {{ $debited > 0 ? ' · Debited '.\App\Helpers\CommonHelper::amount($debited, $invoice->currency) : '' }}
@@ -57,9 +56,7 @@
                     @elseif ($invoice->status === 'cancelled')
                         A cancelled invoice takes no corrections; its trail ends at the cancellation.
                     @else
-                        Nothing corrected yet. When money must move after issue — a price dispute, damaged
-                        goods, a return — issue a credit or debit note here; the invoice stays as it was
-                        issued, and the note carries the change with its reason.
+                        Nothing corrected yet. Record a price dispute, damaged goods or return as a credit or debit note with its reason. The note retains its issued details if the invoice is later edited.
                     @endif
                 </p>
             </div>
@@ -83,7 +80,10 @@
                                  negative money on the client's side, a debit
                                  positive — formatted, not hand-assembled. --}}
                             <strong class="{{ $note->kind === 'credit' ? 'si-clear' : 'si-due' }}">
-                                {{ \App\Helpers\CommonHelper::amount($note->kind === 'credit' ? -(float) $note->total : (float) $note->total, $invoice->currency) }}
+                                {{ \App\Helpers\CommonHelper::amount($note->kind === 'credit' ? -(float) $note->total : (float) $note->total, $note->invoice_snapshot['currency'] ?? $invoice->currency) }}
+                                @if ($note->applied_amount !== null && (abs((float) $note->applied_amount - (float) $note->total) >= 0.0005 || strtoupper((string) ($note->invoice_snapshot['currency'] ?? $invoice->currency)) !== strtoupper((string) $invoice->currency)))
+                                    <small>· applied as {{ \App\Helpers\CommonHelper::amount($note->appliedAmount(), $invoice->currency) }}</small>
+                                @endif
                                 @if ($note->restock) · restocked @endif
                             </strong>
                             <span class="master-sub">

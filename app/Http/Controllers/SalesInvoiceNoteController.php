@@ -52,10 +52,14 @@ class SalesInvoiceNoteController extends Controller
     public function print(SalesInvoiceNote $note): View
     {
         $note->load(['invoice.items', 'creator']);
+        // Preserve what the issued note actually identified, even if its
+        // parent invoice was edited later. Keep the id for the Back link.
+        $invoice = clone $note->invoice;
+        if ($note->invoice_snapshot) $invoice->forceFill($note->invoice_snapshot);
 
         return view('sales_invoices.notes.print', [
             'note' => $note,
-            'invoice' => $note->invoice,
+            'invoice' => $invoice,
         ]);
     }
 }

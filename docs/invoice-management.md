@@ -17,14 +17,16 @@ opening received  +  direct net receipts  +  allocated document-currency receipt
 - `sales_invoices.amount_paid` is the **opening** figure — money that arrived before
   (or outside) the ledger, typed on the invoice form. The form labels it *Opening
   received* and says what it is.
-- `cashflow_entries` rows carrying `sales_invoice_id` are the **receipts**: the bank
-  line, the payment mode, the date. This is where a receipt is reconciled.
-- `SalesInvoice::RECEIVED_SQL` is the SQL expression of the same sum, for the queries
+- Customer `cashflow_entries` linked directly or by allocation supply the receipts
+  and refunds. Shipment-cost and vendor-payment mirrors are operational money, not
+  customer receipts, even when older rows retain invoice or client links. They stay
+  on the bank/vendor ledger and are excluded from customer financial views.
+- `SalesInvoice::receivedSql()` is the SQL expression of the same sum, for the queries
   that must not hydrate a row per invoice (the figures, the chips, the CSV, the
   payment filter).
 - `SalesInvoice::receivedAmount()` computes it on a loaded model;
   `scopeWithReceived()` adds it as `received_credit` / `received_debit` for a list;
-  `balanceDue()` is `receivableTotal() − receivedAmount()`, floored at zero.
+  `balanceDue()` is `payableTotal() − receivedAmount()`, floored at zero.
 - `balance_amount` is **written from** `receivedAmount()` (`refreshInvoiceMoney()`),
   never the other way round. Statement ageing reads `balanceDue()` too, so a later
   allocation change cannot leave it reading an obsolete stored balance.
@@ -54,8 +56,9 @@ legacy records and their manual adjustments do not change. An older caller that
 creates an invoice with a non-zero `round_off` and no mode is treated as manual;
 an explicit mode takes precedence. Cash invoices and USD/RMB invoices never auto
 round. On a type or currency change, a computed INR adjustment is not carried
-into the newly ineligible invoice as a manual adjustment. Issued tax invoices
-lock both the adjustment and the mode along with the other monetary fields.
+into the newly ineligible invoice as a manual adjustment. An active or unconfirmed
+GST registration protects monetary fields until confirmed cancellation or reconciliation;
+sent status alone does not lock them.
 
 Converting a proforma to tax or cash continues the existing claim and never
 re-rounds: the exact amount and outstanding balance, including paise, survive.
@@ -435,23 +438,27 @@ the figure.
   their descriptions, units, HSN, GST rates, discounts, remarks and product references. Unit
   rates and monetary amounts are prorated by `remaining GST-exclusive value / original
   GST-exclusive value`; they are not replaced by a single “remaining amount” line. Unit rates
-  display two decimals while proportional line amounts carry rounding cents across rows;
-  the print explains this distinction. Invoice discounts and charges reduce proportionately,
-  and round-off preserves the exact uninvoiced claim. Project quantities/rates are not rewritten.
+  allow three decimals and tax-invoice line amounts carry cents across rows. When the exact
+  remaining claim cannot be represented consistently with the original quantities and
+  three-decimal rates, conversion is refused for Accounts review rather than issuing an
+  inconsistent invoice. Invoice discounts and charges reduce proportionately, and round-off
+  preserves the exact uninvoiced claim. Project quantities/rates are not rewritten.
   GST stays on the tax remainder only: for a GST-inclusive ₹3,00,000 PI at 18%, a ₹1,00,000
   cash conversion consumes ₹1,18,000 of the original gross claim, leaving ₹1,82,000 to tax-invoice.
 - Existing invoices/allocations are **not rewritten automatically** by this fix. If an older
   Cash Invoice received too much, use its audited Delete/reversal and recreate the conversion
-  with the correct transfer **before issuing a tax remainder**. If a tax remainder already
-  exists, the deletion guard still applies; Accounts needs a separately authorised correction.
+  with the correct transfer. Each sibling's reserved value and receipts remain independent,
+  including when a tax remainder already exists.
 - Untransferred money stays against the PI, including when its remaining invoice value is
   zero: it is then a retained client advance. Such a PI remains in credit/statement queries.
   Fully cash-invoiced PIs without retained credit are superseded. Neither can be invoiced again.
-- Linked source/child financial documents remain locked against financial editing and
-  cancellation. The original PI and linked tax invoices cannot be deleted while their
-  conversions exist. Bulk deletion does not reverse conversions. Receipts, portal visibility
-  and reminders remain available. A draft duplicate is unlinked; amount-summary children
-  are detached from the project so they cannot create fictitious physical products.
+- Source and child documents may be edited or individually deleted subject to the conversion
+  reservations, ordinary validation, audit and active-IRN protections. Deleting a child
+  returns its reserved value and receipts; deleting the PI detaches surviving children.
+  Bulk deletion remains a draft-only operation and does not reverse conversions. Receipts,
+  portal visibility and reminders remain available. A draft duplicate is unlinked;
+  amount-summary children are detached from the project so they cannot create fictitious
+  physical products. See [sent invoice edit and delete](testing/sent-invoice-edit-delete.md).
 
 - Workflow advance/dispatch gates aggregate the complete PI settlement family, not only the
   last child, so an unpaid earlier cash invoice cannot disappear from the dispatch check.
@@ -459,8 +466,8 @@ the figure.
 ### Delete a converted Cash Invoice
 
 Use **Delete** on the Cash Invoice or its invoice-list row, then confirm the reversal.
-This is an individual, permission-checked action, not a general financial-edit unlock.
-After deletion the ERP opens the original PI so Accounts can check the restored balance.
+This is an individual, permission-checked and audited action. After deletion the ERP
+opens the original PI so Accounts can check the restored balance.
 
 - The PI regains this conversion's original base and gross value, **including its original
   GST**. A fully converted PI reopens. Other Cash Invoices and their consumed values stay
@@ -472,17 +479,19 @@ After deletion the ERP opens the original PI so Accounts can check the restored 
 - A workflow using this Cash Invoice as its commercial baseline returns to the original
   PI. Payment gates are re-evaluated against the restored settlement family; dispatch may
   become blocked if the restored GST-inclusive claim is no longer fully paid.
-- **A linked tax invoice for the PI remainder blocks cash deletion.** Deleting only the
-  cash portion would otherwise restore value already represented by that tax invoice.
-  Tax-conversion reversal is not implemented by this action; no money changes on rejection.
+- A linked tax invoice for the PI remainder remains in place when a cash sibling is
+  deleted: only the deleted cash invoice's reservation is restored. Deleting the tax child
+  separately reverses its own reservation and returns its receipts. Unsafe or unknown
+  legacy conversion rates require Accounts reconciliation before reversal.
 - The invoice, item and attachment metadata and returned financial links are captured in
   the immutable audit register. Public-access tokens are excluded. Attachment files remain
   as audit evidence even though the document and its dependent rows are removed. Deleted
   Cash Invoice numbers stay reserved, including against manually entered replacements.
 - PI and child locks, receipt reassignment, cached balances, workflow updates, audit and
   document deletion are one transaction. Missing audit schema, inconsistent conversion
-  totals, or a failed delete aborts the entire reversal. No new migration is required if
-  the existing cash-conversion and audit migrations are already installed.
+  totals, or a failed delete aborts the entire reversal. The later sales-conversion
+  reservation and invoice-audit migrations are also required; coordinate migrations with
+  a backup and stopped writers.
 
 ### Deployment and verification
 
@@ -493,13 +502,13 @@ receivables. Use a consistent pre-feature backup for rollback after use.
 
 `php artisan test --filter='CashInvoice(Conversion|Deletion)Test'` covers direct GST-free creation,
 partial/full/percentage conversion, chosen retained credit, native/FX receipts, refunds,
-atomic rollback, rounding, tax remainder, immutable links, statement reconciliation,
+atomic rollback, rounding, tax remainder, conversion links, statement reconciliation,
 project product/value isolation, itemised/prorated tax remainders (including mixed GST,
 discounts and rounding), cash-first capped transfers, and family-wide workflow gates.
 `node tools/checks/cash-conversion-check.cjs` audits the form and optionally exercises the
 amount/percentage defaults, manual choices and caps in Chromium. Deletion coverage adds
 partial/full/sibling reversal, restored receipts/FX/refunds, reserved numbers, tax-remainder
-protection, audit/delete rollback, permissions/CSRF, rendered controls and workflow restoration.
+preservation, audit/delete rollback, permissions/CSRF, rendered controls and workflow restoration.
 The SQLite module fixtures run the relevant real migrations; they deliberately avoid the
 unrelated legacy quote-removal migration, which currently fails on an indexed column during a fresh SQLite installation.
 

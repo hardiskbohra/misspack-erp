@@ -95,6 +95,8 @@ class ProjectReceipts
             ->get()
             ->map(function (CashflowAllocation $allocation) {
                 $receipt = clone $allocation->cashflowEntry;
+                $receipt->projectReceiptAllocationId = (int) $allocation->id;
+                $receipt->projectReceiptSalesInvoiceId = $allocation->sales_invoice_id ? (int) $allocation->sales_invoice_id : null;
                 $receipt->credit_amount = $allocation->amount;
                 $receipt->debit_amount = 0;
                 $receipt->particular = $allocation->note ?: $receipt->particular;

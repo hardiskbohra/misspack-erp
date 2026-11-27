@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class SalesInvoiceEInvoice extends Model
 {
     public const STATUS_PENDING = 'pending';
+    public const STATUS_SUBMITTING = 'submitting';
     public const STATUS_REGISTERED = 'registered';
     public const STATUS_CANCELLED = 'cancelled';
     public const STATUS_FAILED = 'failed';
@@ -32,7 +33,7 @@ class SalesInvoiceEInvoice extends Model
     protected $fillable = [
         'sales_invoice_id', 'status', 'provider',
         'irn', 'ack_no', 'ack_date', 'signed_invoice', 'signed_qr_code',
-        'request_payload', 'response_payload', 'error',
+        'request_payload', 'response_payload', 'error', 'gateway_finished_at',
         'registered_by', 'cancelled_at', 'cancel_reason', 'cancel_remark',
     ];
 
@@ -40,6 +41,7 @@ class SalesInvoiceEInvoice extends Model
         'ack_date' => 'datetime',
         'request_payload' => 'array',
         'response_payload' => 'array',
+        'gateway_finished_at' => 'datetime',
         'cancelled_at' => 'datetime',
     ];
 

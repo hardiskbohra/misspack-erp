@@ -54,8 +54,11 @@ class CashInvoiceConversion
             throw ValidationException::withMessages(['transfer_received' => 'Transfer no more than the Cash Invoice value. The remaining receipts must stay against the PI.']);
         }
         $left = round($amount, 3);
-        $allocations = CashflowAllocation::where('sales_invoice_id', $pi->id)->with('cashflowEntry.account')->orderBy('id')->lockForUpdate()->get();
-        $entries = CashflowEntry::where('sales_invoice_id', $pi->id)->with('account')->orderBy('id')->lockForUpdate()->get();
+        $allocations = CashflowAllocation::where('sales_invoice_id', $pi->id)
+            ->whereHas('cashflowEntry', fn ($entry) => $entry->customerMoney())
+            ->with('cashflowEntry.account')->orderBy('id')->lockForUpdate()->get();
+        $entries = CashflowEntry::where('sales_invoice_id', $pi->id)->customerMoney()
+            ->with('account')->orderBy('id')->lockForUpdate()->get();
         // Cash receipts fund the Cash Invoice first, even if the bank receipt was
         // entered earlier. Then opening credit, then other existing receipts.
         // Keep the same row-lock order; only the application order changes.

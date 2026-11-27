@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Schema;
  * that was marked paid a year ago still carries after its receipt was deleted.
  *
  * So the money questions are asked of the money. The rule is
- * `SalesInvoice::RECEIVED_SQL` — the invoice's opening figure plus the receipts
+ * `SalesInvoice::receivedSql()` — the invoice's opening figure plus the receipts
  * filed against it — which is the same rule `SalesInvoice::receivedAmount()`
  * applies to a single invoice, and `ageingBuckets()` is the same list of buckets
  * the rows are grouped by. One spelling of each rule, used by the query, the
@@ -276,13 +276,13 @@ class SalesInvoiceFilters
            the model spells for lists (`payableSql()`) and rows (`payableTotal()`). */
         $open = fn (Builder $q) => $q
             ->whereNotIn('status', ['draft', 'cancelled'])
-            ->whereRaw(SalesInvoice::RECEIVED_SQL.' < '.SalesInvoice::payableSql().' - 0.0005');
+            ->whereRaw(SalesInvoice::receivedSql().' < '.SalesInvoice::payableSql().' - 0.0005');
 
         return $query
             ->when($set('portal'), fn (Builder $q) => $q->where('show_client_portal', $value('portal') === 'visible'))
             /* the money filter: the ledger's receipts plus the opening figure */
             ->when(in_array((string) $value('payment'), self::PAYMENT_KEYS, true), function (Builder $q) use ($value) {
-                $received = SalesInvoice::RECEIVED_SQL;
+                $received = SalesInvoice::receivedSql();
 
                 /* Unpaid/partial/paid are measured against the note-adjusted
                    payable — a credited invoice nobody owes on must not show up
@@ -301,7 +301,7 @@ class SalesInvoiceFilters
                     'paid' => $q->where(fn (Builder $paid) => $paid
                         ->where(fn (Builder $zero) => $zero
                             ->whereRaw("{$payable} < 0.001")
-                            ->whereRaw(SalesInvoice::RECEIVABLE_TOTAL_SQL.' > 0'))
+                            ->whereRaw(SalesInvoice::receivableSql().' > 0'))
                         ->orWhere(fn (Builder $covered) => $covered
                             ->whereRaw("{$payable} >= 0.001")
                             ->whereRaw("{$received} >= {$payable} - 0.0005"))),

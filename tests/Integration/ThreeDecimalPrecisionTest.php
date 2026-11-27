@@ -333,9 +333,11 @@ class ThreeDecimalPrecisionTest extends TestCase
         $this->assertStringContainsString('tax rate', implode(' ', (new EInvoicePayload($tax->fresh()))->issues()));
     }
 
-    public function test_issued_tax_invoice_rejects_a_one_thousandth_rate_change(): void
+    public function test_registered_tax_invoice_rejects_a_one_thousandth_rate_change(): void
     {
         $invoice = $this->createSales($this->salesData('tax', '0.571', ['status' => 'sent']));
+        \App\Models\SalesInvoiceEInvoice::create(['sales_invoice_id' => $invoice->id, 'status' => 'registered',
+            'irn' => str_repeat('B', 64), 'provider' => 'manual', 'ack_date' => now()]);
         $this->put(route('sales-invoices.update', $invoice), $this->salesData('tax', '0.572', [
             'invoice_number' => $invoice->invoice_number, 'status' => 'sent',
         ]))->assertRedirect()->assertSessionHasErrors(['invoice']);

@@ -421,13 +421,14 @@ class ProjectAdminControlsTest extends TestCase
     {
         $shipment = Shipment::create(['shipment_number' => 'ADMIN-SHIPMENT', 'identity_name' => 'Project cartons', 'project_id' => $this->project->id,
             'client_id' => $this->project->client_id, 'status' => 'planning', 'shipment_type' => 'domestic', 'shipment_mode' => 'courier', 'currency' => 'INR']);
-        $item = $shipment->items()->create(['project_product_id' => $this->product->id, 'product_name' => 'Carton', 'quantity' => 11, 'unit' => 'pcs']);
+        $item = $shipment->items()->create(['project_product_id' => $this->product->id, 'product_name' => 'Carton', 'quantity' => 0, 'unit' => 'pcs']);
         $history = route('shipments.history.store', $shipment);
         $data = ['status' => 'picked_up', 'remarks' => 'Pickup for the project', 'notify_client' => false];
         $this->from('/shipments/'.$shipment->id)->post($history, $data)->assertSessionHasErrors('status');
-        $this->assertStringContainsString('project product quantity', session('errors')->first('status'));
+        $this->assertStringContainsString('positive shipment quantity', session('errors')->first('status'));
         $this->bypass($this->step('dispatch_approved'))->assertRedirect()->assertSessionHasNoErrors();
-        $item->update(['quantity' => 12]);
+        // A changed line invalidates the override while the non-positive quantity remains a control.
+        $item->update(['product_name' => 'Revised carton']);
         $this->post($history, $data)->assertSessionHasErrors('status');
         $this->assertSame('planning', $shipment->fresh()->status);
         $this->bypass($this->step('dispatch_approved'))->assertRedirect()->assertSessionHasNoErrors();

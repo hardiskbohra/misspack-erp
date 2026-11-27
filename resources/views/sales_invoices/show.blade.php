@@ -118,11 +118,9 @@
                 <a href="{{ route('sales-invoices.index') }}" class="master-btn master-btn-light">
                     <i class="fas fa-arrow-left" aria-hidden="true"></i> Back
                 </a>
-                @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
+                <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
                     <i class="fas fa-pen" aria-hidden="true"></i> Edit
                 </a>
-@endif
 
                 @if ($balanceAmount > 0)
                     <button type="button" class="master-btn master-btn-soft" data-open-payment
@@ -191,7 +189,7 @@
                                 {{ $invoice->show_client_portal ? 'Hide from portal' : 'Show in portal' }}
                             </button>
                         </form>
-                        @if ($invoice->invoice_type === 'proforma' && ! $invoice->isSuperseded() && $invoice->cashConvertibleRemaining() > 0)
+                        @if ($invoice->invoice_type === 'proforma' && ! $invoice->converted_invoice_id && ! $invoice->isSuperseded() && $invoice->cashConvertibleRemaining() > 0)
                             <form method="POST" action="{{ route('sales-invoices.convert', $invoice) }}"
                                 data-confirm="Create a tax invoice from {{ $invoice->invoice_number }}? The advance and every receipt on it will move to the new tax invoice."
                                 data-confirm-text="Yes" data-confirm-danger="false">
@@ -207,7 +205,6 @@
                                 <i class="fas fa-copy" aria-hidden="true"></i> Duplicate as draft
                             </button>
                         </form>
-                        @if (!$invoice->hasMonetaryConversions() || $invoice->isConvertedCash())
                         <form method="POST" action="{{ route('sales-invoices.destroy', $invoice) }}"
                             data-confirm="{{ $invoice->deleteConfirmation() }}">
                             @csrf
@@ -216,14 +213,13 @@
                                 <i class="fas fa-trash" aria-hidden="true"></i> Delete
                             </button>
                         </form>
-                        @endif
                     </div>
                 </div>
             </div>
         </header>
 
         @if ($invoice->source_proforma_id)
-            <div class="master-alert"><strong>From proforma</strong> <a href="{{ route('sales-invoices.show', $invoice->source_proforma_id) }}">{{ $invoice->conversionSource?->invoice_number }}</a>. @if ($invoice->isConvertedCash()) Financial edits are locked. Delete reverses this cash conversion and returns its value and receipts to the PI, unless the remainder already has a tax invoice. @else This conversion is locked against editing/deletion. Unit rates are rounded; line amounts preserve the proportional PI remainder. @endif Receipts can still be recorded.</div>
+            <div class="master-alert"><strong>From proforma</strong> <a href="{{ route('sales-invoices.show', $invoice->source_proforma_id) }}">{{ $invoice->conversionSource?->invoice_number }}</a>. Editing changes this invoice, not the original converted share. Deleting it returns that share and its receipts to the PI; other converted invoices remain. Registered IRNs must be cancelled on the GST portal first.</div>
         @endif
         @if ($invoice->invoice_type === 'proforma')
             <section class="master-card master-section" id="cashInvoiceConversion" data-convertible="{{ $invoice->cashConvertibleRemaining() }}" data-received="{{ max($receivedAmount, 0) }}" data-currency="{{ $invoice->currency }}">
@@ -361,9 +357,7 @@
                 <div class="master-empty-state">
                     <i class="fas fa-box-open"></i>
                     <p>No line items on this invoice yet. They are entered on <strong>Edit</strong>.</p>
-                    @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add items</a>
-@endif
+                    <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add items</a>
                 </div>
             @else
                 <div class="master-table-wrap">
@@ -861,11 +855,9 @@
                             <p class="master-sub">What the client is told, and what stays in the office</p>
                         </div>
                         <div class="master-section-meta">
-                            @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
+                            <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
                                 <i class="fas fa-pen" aria-hidden="true"></i> Edit
                             </a>
-@endif
                         </div>
                     </div>
 
@@ -935,9 +927,7 @@
                         <div class="master-empty-state">
                             <i class="fas fa-note-sticky"></i>
                             <p>No terms and no notes on this invoice. The office fills them in on <strong>Edit</strong> — they are what prints on the copy the client keeps.</p>
-                            @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add terms</a>
-@endif
+                            <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add terms</a>
                         </div>
                     @endif
                 </div>
@@ -954,21 +944,17 @@
                             <p class="master-sub">{{ $invoice->attachments->count() }} {{ \Illuminate\Support\Str::plural('file', $invoice->attachments->count()) }} filed with this invoice</p>
                         </div>
                         <div class="master-section-meta">
-                            @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
+                            <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
                                 <i class="fas fa-paperclip" aria-hidden="true"></i> Manage files
                             </a>
-@endif
                         </div>
                     </div>
 
                     @if ($invoice->attachments->isEmpty())
                         <div class="master-empty-state">
                             <i class="fas fa-folder-open"></i>
-                            <p>No files filed with this invoice.@if (!$invoice->hasMonetaryConversions()) Attach the signed copy or payment advice from <strong>Edit</strong>.@endif</p>
-                            @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add a file</a>
-@endif
+                            <p>No files filed with this invoice. Attach the signed copy or payment advice from <strong>Edit</strong>.</p>
+                            <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add a file</a>
                         </div>
                     @else
                         <div class="si-file-list">
