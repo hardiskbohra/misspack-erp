@@ -97,30 +97,23 @@ class NotesRulesTest extends TestCase
         $this->assertSame('title', $filters['sort']);
     }
 
-    /** A chip's count answers "what would I get if I clicked it". */
-    public function test_lifting_the_state_chip_lifts_that_one_key_and_no_other(): void
+    public function test_drawer_criteria_and_search_appear_as_removable_applied_filters(): void
     {
-        $filters = $this->filters(['q' => 'ply', 'state' => 'filed', 'colour' => 'pink', 'period' => 'month']);
+        $applied = (new NoteFilters())->applied($this->filters([
+            'q' => 'ply', 'state' => 'filed', 'colour' => 'pink', 'period' => 'month', 'sort' => 'title',
+        ]));
 
-        $lifted = (new NoteFilters())->withoutState($filters);
-
-        $this->assertSame('everything', $lifted['state']);
-        $this->assertSame('ply', $lifted['q']);
-        $this->assertSame('pink', $lifted['colour']);
-        $this->assertSame('month', $lifted['period']);
+        $this->assertSame(['q', 'state', 'colour', 'period', 'sort'], array_column($applied, 'key'));
+        $this->assertSame([['q'], ['state'], ['colour'], ['period'], ['sort']], array_column($applied, 'query'));
+        $this->assertSame('Filed away', $applied[1]['value']);
+        $this->assertSame('Pink', $applied[2]['value']);
+        $this->assertSame('This month', $applied[3]['value']);
+        $this->assertSame('Title A–Z', $applied[4]['value']);
     }
 
-    /** The strip names the drawer's criteria only — the chips are already on screen. */
-    public function test_the_applied_strip_never_repeats_a_chip(): void
+    public function test_the_applied_summary_omits_default_criteria(): void
     {
-        $filters = (new NoteFilters());
-
-        $this->assertSame([], $filters->applied($this->filters(['state' => 'filed', 'colour' => 'grey', 'q' => 'rajesh'])));
-
-        $applied = $filters->applied($this->filters(['period' => 'today', 'sort' => 'created']));
-
-        $this->assertCount(2, $applied);
-        $this->assertSame(['period', 'sort'], array_column($applied, 'key'));
+        $this->assertSame([], (new NoteFilters())->applied($this->filters()));
     }
 
     /** The default view's URL is `/notes`, not `?state=desk&colour=all&period=any`. */
@@ -135,7 +128,7 @@ class NotesRulesTest extends TestCase
 
     /* --------------------------------------------------- the query it builds */
 
-    public function test_the_state_chip_is_the_desk_or_the_drawer(): void
+    public function test_the_state_filter_is_the_desk_or_the_drawer(): void
     {
         $filters = new NoteFilters();
 

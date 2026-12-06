@@ -28,14 +28,6 @@
     };
     $baseFilters = collect(request()->except(['page', 'saved_view']))
         ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-    $statusUrl = function ($value) use ($baseFilters) {
-        $query = $baseFilters->except(['status'])->all();
-        if ($value !== 'all') {
-            $query['status'] = $value;
-        }
-
-        return route('vendors.index', $query);
-    };
     $vendorCount = $vendors->total();
     $firstVendor = $vendors->firstItem() ?? 0;
     $lastVendor = $vendors->lastItem() ?? 0;
@@ -93,29 +85,6 @@
 
     <section class="master-card master-card--flat" aria-label="Search and filter vendors">
         <div class="master-list-bar">
-            <nav class="master-list-chips" aria-label="Quick vendor filters">
-                <a class="master-list-chip {{ $status === 'all' ? 'is-active' : '' }}" href="{{ $statusUrl('all') }}">
-                    All vendors <span class="master-list-chip-count">{{ $stats['total'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'active' ? 'is-active' : '' }}" href="{{ $statusUrl('active') }}">
-                    Active <span class="master-list-chip-count">{{ $stats['active'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'inactive' ? 'is-active' : '' }}" href="{{ $statusUrl('inactive') }}">
-                    Inactive <span class="master-list-chip-count">{{ $stats['inactive'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'on_hold' ? 'is-active' : '' }}" href="{{ $statusUrl('on_hold') }}">
-                    On hold <span class="master-list-chip-count">{{ $stats['on_hold'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'blacklisted' ? 'is-active' : '' }}" href="{{ $statusUrl('blacklisted') }}">
-                    Blacklisted <span class="master-list-chip-count">{{ $stats['blacklisted'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $overdue === '1' ? 'is-active' : '' }}"
-                    href="{{ route('vendors.index', $baseFilters->except(['overdue', 'page'])->all() + ($overdue === '1' ? [] : ['overdue' => '1'])) }}"
-                    @if ($overdue === '1') aria-current="true" @endif>
-                    Owing &amp; overdue <span class="master-list-chip-count">{{ $stats['overdue_vendors'] }}</span>
-                </a>
-            </nav>
-
             <div class="master-list-saved" aria-label="Saved vendor views">
                 @foreach ($savedViews as $view)
                     <span class="master-list-saved-chip">
@@ -142,11 +111,6 @@
         </div>
 
         <form method="GET" action="{{ route('vendors.index') }}">
-            {{-- The chip and the drawer drive the same filter; carrying it in
-                 the form keeps a search or a filter change from dropping it. --}}
-            @if ($overdue === '1')
-                <input type="hidden" name="overdue" value="1">
-            @endif
             <div class="master-filter-row core-filter-toolbar">
                 <label class="master-search">
                     <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>

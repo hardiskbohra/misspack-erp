@@ -129,9 +129,8 @@ class VendorController extends Controller
             ->paginate(25)
             ->withQueryString();
 
-        /* The status chips count the module, not the page — a chip that shows
-           the number of rows it happens to be sitting above is a chip you
-           cannot use to decide where to go. */
+        /* The status breakdown feeds the module-wide overview tiles, not filter
+           options; keep those figures independent of the current page and filters. */
         $statusCounts = Vendor::query()
             ->selectRaw('status, COUNT(*) as aggregate')
             ->groupBy('status')
@@ -156,7 +155,6 @@ class VendorController extends Controller
         return view('vendors.index', [
             'vendors' => $vendors,
             'stats' => $stats,
-            'statusCounts' => $statusCounts,
             'countries' => $countries,
             'search' => $search,
             'status' => $status,

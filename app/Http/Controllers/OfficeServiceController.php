@@ -41,13 +41,7 @@ class OfficeServiceController extends Controller
             ->paginate(40)
             ->withQueryString();
 
-        $classCounts = ['all' => OfficeService::query()->count()];
-        foreach (array_keys(OfficeService::classOptions()) as $key) {
-            $classCounts[$key] = 0;
-        }
-        foreach (OfficeService::query()->selectRaw('service_class, COUNT(*) as aggregate')->groupBy('service_class')->get() as $row) {
-            $classCounts[$row->service_class] = (int) $row->aggregate;
-        }
+        $serviceCount = OfficeService::query()->count();
 
         $paidThisMonth = 0.0;
         if (Schema::hasTable('cashflow_entries') && Schema::hasColumn('cashflow_entries', 'office_service_id')) {
@@ -69,7 +63,7 @@ class OfficeServiceController extends Controller
             ->count();
 
         $stats = [
-            'total' => $classCounts['all'],
+            'total' => $serviceCount,
             'active' => OfficeService::query()->where('status', OfficeService::STATUS_ACTIVE)->count(),
             'classes' => OfficeService::query()->whereNotNull('service_class')->distinct()->count('service_class'),
             'retainers' => (float) OfficeService::query()
@@ -101,7 +95,6 @@ class OfficeServiceController extends Controller
             'classOptions' => OfficeService::classOptions(),
             'statusOptions' => OfficeService::statusOptions(),
             'cycleOptions' => OfficeService::cycleOptions(),
-            'classCounts' => $classCounts,
             'filterChips' => $filterChips,
             'filtersActive' => $filterChips !== [],
         ]);

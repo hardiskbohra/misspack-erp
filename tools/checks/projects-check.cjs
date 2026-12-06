@@ -11,12 +11,10 @@
    exists. What has to stay true now:
 
      - the page is the shared master-list: the figures, then two flat cards —
-       the chips, search and the filter drawer in the first, the records in
-       the second — with the gap between them coming from master-list.css and
-       never from the module's sheet;
-     - the figures, the chip tallies and the drawer are one aggregate: two
-       grouped queries, not four COUNT(*) round trips, and the tiles are
-       derived from the grouped rows;
+       search and the filter drawer in the first, the records in the second —
+       with the gap between them coming from master-list.css, not the module;
+     - the status figures come from one grouped query; there is no second
+       grouped health-count query just to decorate removed quick-filter links;
      - a row asks for what it draws: the relations the row reads are eager
        loaded, and paymentTotals() reuses that load instead of querying the
        ledger once per project;
@@ -133,20 +131,16 @@ check('the four figures are the shared flat tile',
 
 /* ------------------------------------------------- 2. the filter card */
 
-const chipAnchors = [...view.matchAll(/<a class="master-list-chip[^"]*"[\s\S]*?<\/a>/g)].map(m => m[0]);
-check('the reduced quick filters use shared chips and carry their own tallies',
-    chipAnchors.length === 3
-    && chipAnchors.every(chip => /master-list-chip-count/.test(chip))
-    && /aria-label="Quick project filters"/.test(view)
-    && /\$quickStatusOptions = \[[\s\S]*?'in_progress'[\s\S]*?'waiting'[\s\S]*?'on_hold'/.test(view)
-    && /only\(\['amber', 'red'\]\)/.test(view));
+check('status, health, client and search are offered in the drawer, not as quick links',
+    ['search', 'status', 'health', 'client_id'].every(key => view.includes(`name="${key}"`))
+    && /<x-drawer id="projectFiltersDrawer"/.test(view)
+    && !/class="master-list-chips"/.test(view)
+    && !/class="master-list-chip\s/.test(view));
 
-check('a chip changes what it owns and carries the rest of the search with it',
-    /\$statusUrl = function \(\$value\) use \(\$keep\)/.test(view)
-    && /\$healthUrl = function \(\$value\) use \(\$keep\)/.test(view)
-    && /\$keep\(\['status'\]\)/.test(view)
-    && /\$keep\(\['health'\]\)/.test(view)
-    && /\$chipUrl = fn \(string \$key\) => route\('projects\.index', \$keep\(\[\$key\]\)->all\(\)\)/.test(view));
+check('each active project filter has its own removable applied summary',
+    /\$chipUrl = fn \(string \$key\) => route\('projects\.index', \$keep\(\[\$key\]\)->all\(\)\)/.test(view)
+    && ['search', 'status', 'client_id', 'health'].every(key => view.includes(`$chipUrl('${key}')`))
+    && /class="master-list-applied-clear"/.test(view));
 
 check('the search sits in the GET form and the rest of the criteria in the drawer',
     /<form method="GET" action="\{\{ route\('projects\.index'\) \}\}">/.test(view)
@@ -203,16 +197,17 @@ check('the empty state keeps a way out and names the real one',
 
 /* ------------------------------------------------- 4. one number, one query */
 
-check('the tiles, the chip tallies and the drawer read the same grouped rows',
-    (index.match(/selectRaw\('[a-z]+, COUNT\(\*\) as aggregate'\)/g) || []).length === 2
-    && (index.match(/groupBy\('[a-z]+'\)/g) || []).length === 2
+check('the status tiles come from one grouped query, not per-option filter counts',
+    (index.match(/selectRaw\('[a-z]+, COUNT\(\*\) as aggregate'\)/g) || []).length === 1
+    && (index.match(/groupBy\('[a-z]+'\)/g) || []).length === 1
     && /->pluck\('aggregate', 'status'\)/.test(index)
-    && /->pluck\('aggregate', 'health'\)/.test(index));
+    && !/healthCounts|groupBy\('health'\)/.test(index));
 
 check('the four figures are derived, not counted again',
     /'total' => \(int\) \$statusCounts->sum\(\)/.test(index)
     && /'waiting' => \(int\) \(\$statusCounts\['waiting_client'\] \?\? 0\) \+ \(int\) \(\$statusCounts\['waiting_vendor'\] \?\? 0\)/.test(index)
-    && /compact\(\s*'projects', 'stats', 'statusCounts', 'healthCounts'/.test(index)
+    && /compact\(\s*'projects', 'stats', 'search', 'status', 'clientId', 'health'/.test(index)
+    && !/healthCounts/.test(index)
     && !/Project::(where|query\(\)->where)\(/.test(index));
 
 check('the list is a page of rows, and the module agreed on the size',

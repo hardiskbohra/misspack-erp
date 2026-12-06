@@ -38,7 +38,7 @@ final class AssetVocabulary
         self::STATUS_DISPOSED => 'neutral',
     ];
 
-    /** The chips, in the order the register reads them: everything, then the states. */
+    /** The register status options in drawer order: everything, then each state. */
     public const STATE_LABELS = [
         'everything' => 'Everything',
         self::STATUS_IN_USE => 'In use',

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Helpers\DateRanges;
 use App\Models\CashflowAccount;
 use App\Models\CashflowEntry;
 use App\Models\Product;
@@ -111,11 +110,7 @@ class PurchaseInvoiceController extends Controller
             'invoices' => $invoices,
             'stats' => $this->statCards($totals),
             'pageTotals' => $totals,
-            'chipCounts' => $this->chipCounts($filters, $invoices->total()),
             'appliedChips' => $this->appliedChips($filters),
-            'dateRanges' => DateRanges::presets(),
-            'dateRangeLabels' => DateRanges::LABELS,
-            'activeRange' => DateRanges::keyOf($filters['dateFrom'] ?? null, $filters['dateTo'] ?? null),
             'paymentLabels' => self::PAYMENT_LABELS,
             'bulkActions' => self::BULK_ACTIONS,
             ...$filters,
@@ -240,24 +235,6 @@ class PurchaseInvoiceController extends Controller
         }
 
         return $chips;
-    }
-
-    /** How many rows each status chip would show, over the rest of the filters. */
-    private function chipCounts(array $filters, int $all): array
-    {
-        $counts = ['all' => $all];
-
-        foreach (['order', 'bill'] as $type) {
-            $counts[$type] = $this->filteredQuery(array_merge($filters, ['type' => $type, 'status' => 'all']))->count();
-        }
-
-        foreach (array_keys(PurchaseInvoice::statusOptions()) as $status) {
-            $counts[$status] = $this->filteredQuery(array_merge($filters, ['status' => $status]))->count();
-        }
-
-        $counts['overdue'] = $this->filteredQuery(array_merge($filters, ['status' => 'overdue']))->count();
-
-        return $counts;
     }
 
     /** The header tiles: the same shape for both documents, in their own words. */

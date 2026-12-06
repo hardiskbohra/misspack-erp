@@ -22,16 +22,6 @@
     $activeFilterCount = (filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($type !== 'all' ? 1 : 0);
     $baseFilters = collect(request()->except(['page', 'saved_view']))
         ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-    $chipBase = collect(request()->except(['status', 'page', 'saved_view']))
-        ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-    $statusUrl = function ($value) use ($chipBase) {
-        $query = $chipBase->all();
-        if ($value !== 'all') {
-            $query['status'] = $value;
-        }
-
-        return route('clients.index', $query);
-    };
     $chipUrl = function (string $key) {
         $keep = collect(request()->except([$key, 'page', 'saved_view']))
             ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
@@ -69,27 +59,6 @@
 
     <section class="master-card master-card--flat" aria-label="Search and filter clients">
         <div class="master-list-bar">
-            <nav class="master-list-chips" aria-label="Quick client filters">
-                <a class="master-list-chip {{ $status === 'all' ? 'is-active' : '' }}" href="{{ $statusUrl('all') }}">
-                    All clients <span class="master-list-chip-count">{{ $stats['total'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'draft' ? 'is-active' : '' }}" href="{{ $statusUrl('draft') }}">
-                    Draft <span class="master-list-chip-count">{{ $stats['draft'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'under_review' ? 'is-active' : '' }}" href="{{ $statusUrl('under_review') }}">
-                    Under review <span class="master-list-chip-count">{{ $stats['under_review'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'approved' ? 'is-active' : '' }}" href="{{ $statusUrl('approved') }}">
-                    Approved <span class="master-list-chip-count">{{ $stats['approved'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'revision' ? 'is-active' : '' }}" href="{{ $statusUrl('revision') }}">
-                    Revision <span class="master-list-chip-count">{{ $stats['revision'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'rejected' ? 'is-active' : '' }}" href="{{ $statusUrl('rejected') }}">
-                    Rejected <span class="master-list-chip-count">{{ $stats['rejected'] }}</span>
-                </a>
-            </nav>
-
             <div class="master-list-saved" aria-label="Saved client views">
                 @foreach ($savedViews as $view)
                     <span class="master-list-saved-chip">

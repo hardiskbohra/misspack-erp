@@ -315,23 +315,25 @@ check('the form wears the shared components and invents no shape of its own',
     && !/\.fb-submit \{[^}]*background/.test(sheet)
     && /assets\/css\/core\.css/.test(viewText['resources/views/feedback/public.blade.php'] ?? ''));
 
-/* The list is the other half of the module's surface, and it is a list like the
-   ERP's other lists: the same chrome in the same places. The toolbar declares
-   its own right-hand group — the export link — and nothing else: the density
-   switch and the column chooser were removed ERP-wide, so a list that declared
-   one would be a control nothing reads. The counts wear the shared pill, the
-   figures wear the module's own icon vocabulary rather than an emoji per tile,
-   and the last column says what it is. */
+/* The list is the other half of the module's surface. Its filter controls live
+   in the shared drawer, active criteria are removable, and the table toolbar
+   keeps the export link without reintroducing quick-filter counts. */
 const indexView = viewText['resources/views/feedback/index.blade.php'] ?? '';
 const headerCells = [...indexView.matchAll(/<th\b[^>]*>/g)].map(match => match[0]);
 const statIcons = [...indexView.matchAll(/<span class="icon"[^>]*>([\s\S]*?)<\/span>/g)].map(match => match[1]);
 
-check('the office list wears the shared list chrome in the shared places',
+check('the office list uses drawer filters, removable summaries and shared table chrome',
     /class="master-list-toolbar"[\s\S]{0,240}class="master-list-hint"/.test(indexView)
     && /class="master-list-toolbar-actions"/.test(indexView)
     && /class="master-list-toolbar-actions"[\s\S]{0,500}feedback\.export/.test(indexView)
-    && !/master-list-density|data-density|data-table-settings/.test(indexView)
-    && /class="master-list-chip-count"/.test(indexView)
+    && /<x-drawer id="feedbackFiltersDrawer"/.test(indexView)
+    && /name="state"/.test(indexView)
+    && /name="q"/.test(indexView)
+    && /master-list-applied-chip/.test(indexView)
+    && !/class="master-list-chips"|class="master-list-chip\s/.test(indexView)
+    && !/stateCounts/.test(controller)
+    && /href="\{\{ \$chipUrl\(\['band' => 'attention'\]\) \}\}">See all<\/a>/.test(indexView)
+    && /array_merge\(request\(\)->except\(\['page'\]\), \$overrides\)/.test(indexView)
     && headerCells.length > 0 && headerCells.every(cell => /scope="col"/.test(cell))
     && /<th scope="col" class="fb-col-actions">Action<\/th>/.test(indexView)
     && statIcons.length >= 4 && statIcons.every(icon => /<i class="fa-solid fa-/.test(icon)),
@@ -348,7 +350,7 @@ check('the search card and the records card are two blocks, in that order',
     cardSections.length === 2
     && cardSections[0] === '<section class="master-card master-card--flat"'
     && cardSections[1] === '<section class="master-card master-table-card master-card--flat"'
-    && /master-list-bar[\s\S]*?core-filter-toolbar[\s\S]*?<\/x-drawer>[\s\S]*?<\/section>/.test(indexView)
+    && /core-filter-toolbar[\s\S]*?<x-drawer id="feedbackFiltersDrawer"[\s\S]*?<\/x-drawer>/.test(indexView)
     && /master-list-toolbar[\s\S]*?master-table-wrap[\s\S]*?x-pagination[\s\S]*?<\/section>/.test(indexView)
     && !/master-table-card[\s\S]*?(master-list-bar|core-filter-toolbar)/.test(indexView)
     && !/master-table-card/.test(sheet),

@@ -103,7 +103,12 @@ The previous overview retention is superseded: executive reporting and its links
 - Native CI is independently verified after push; no SQL or concurrency change/certification is claimed. See [dashboard-consolidation.md](dashboard-consolidation.md).
 
 
-## Statement All time and currency quick-filter follow-up (25 October 2026)
+## Statement All time and currency drawer-filter follow-up (25 October 2026)
+
+This evidence predates the later quick-filter cleanup on the statement list. The
+updated drawer-only UI and browser script are documented in
+[statement-list-filters.md](statement-list-filters.md); this historical browser
+run does not verify the revised interactions.
 
 Current catalogue:218 designs (95 unit,123 integration),63 method-linked designs
 and48 PHPUnit files. These design counts are not measured coverage.

@@ -187,8 +187,8 @@ class Shipment extends Model
     }
 
     /**
-     * Filter used by the list's "needs attention" chips. Kept as a scope so
-     * every screen that surfaces problem shipments agrees on the definition.
+     * Filter used by the list's "needs attention" drawer criterion. Kept as a
+     * scope so every screen that surfaces problem shipments agrees on the definition.
      */
     public function scopeAttention(Builder $query, ?string $type, int $staleDays = 7): Builder
     {

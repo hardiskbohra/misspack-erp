@@ -128,10 +128,10 @@ check('the running balance starts from the opening balance',
     /\$running = \$opening;/.test(service) && /\$running \+= \$sign \* \(\$row\['debit'\] - \$row\['credit'\]\)/.test(service));
 check('the sign is decided once, by party type',
     /\$sign = \$type === 'vendor' \? -1 : 1;/.test(service));
-check('a client statement pairs invoices with receipts',
+check('a client statement pairs invoices with receipts and distinguishes reversals',
     /private function clientStatementRows/.test(service)
     && /SalesInvoice::query\(\)[\s\S]{0,260}?->notSuperseded\(\)/.test(service)
-    && /'particular' => \$credit > 0 \? 'Receipt' : 'Refund/.test(service));
+    && /'particular' => in_array\(\(int\) \$entry->id, \$reversalIds, true\)[\s\S]{0,240}\(\$credit > 0 \? 'Receipt' : 'Refund \/ payment out'\)/.test(service));
 check('a vendor statement is the vendor currency ledger',
     /VendorPaymentEntry::query\(\)[\s\S]{0,200}where\('vendor_id'/.test(service)
     && /vendor currency ledger: bills raised and payments made/.test(service));
@@ -384,11 +384,19 @@ check('the portal controller answers to the portal base',
 check('a statement can never be built for another client in the portal',
     /build\('client', \$client->id/.test(read('app/Http/Controllers/ClientPortalStatementController.php')));
 
-check('All time survives generic chip filtering as an explicit period',
-    surface.includes("($value !== 'all' || $key === 'period')") && surface.includes('name="period" value="{{ $periodKey }}"'));
-check('all currencies are visible quick filters with separate monetary summaries',
-    surface.includes('aria-label="Statement currencies"') && surface.includes('All currencies')
-    && read('app/Http/Controllers/PartyStatementController.php').includes("'totalsByCurrency' => $totalsByCurrency")
+check('period, party type, currency and dates are selected in the drawer',
+    ['party_type', 'period', 'currency', 'date_from', 'date_to'].every(key =>
+        new RegExp(`name="${key}"`).test(surface))
+    && /<x-drawer id="statementListFiltersDrawer"/.test(surface)
+    && !/class="master-list-chips"|class="master-list-chip\s/.test(surface));
+check('All time stays explicit and removable without dropping other criteria',
+    surface.includes("($value !== 'all' || $key === 'period')")
+    && surface.includes('name="period"')
+    && /\$chipUrl\(\['period' => 'this_month', 'date_from' => null, 'date_to' => null\]\)/.test(surface)
+    && /class="master-list-applied-chip"/.test(surface));
+check('currency filtering remains in the drawer with separate monetary summaries',
+    /aria-label="Statement currency"/.test(surface) && surface.includes('All currencies')
+    && /'totalsByCurrency' => \$totalsByCurrency/.test(read('app/Http/Controllers/PartyStatementController.php'))
     && service.includes("$totals['debit'] = $totals['credit'] = $totals['closing'] = null"));
 
 /* ---------------------------------------------------------------- report */

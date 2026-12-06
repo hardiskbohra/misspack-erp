@@ -70,18 +70,11 @@ class ProjectController extends Controller
             ->paginate(25)
             ->withQueryString();
 
-        /* One grouped query answers the chips, the figures and the drawer. The
-           four figures used to be four separate COUNT(*) round trips, and a chip
-           with a count beside it needs the same numbers per status anyway. */
+        /* One grouped query supplies the status figures in the header. */
         $statusCounts = Project::query()
             ->selectRaw('status, COUNT(*) as aggregate')
             ->groupBy('status')
             ->pluck('aggregate', 'status');
-        $healthCounts = Project::query()
-            ->selectRaw('health, COUNT(*) as aggregate')
-            ->groupBy('health')
-            ->pluck('aggregate', 'health');
-
         $stats = [
             'total' => (int) $statusCounts->sum(),
             'in_progress' => (int) ($statusCounts['in_progress'] ?? 0),
@@ -92,7 +85,7 @@ class ProjectController extends Controller
         ];
 
         return view('projects.index', array_merge($this->sharedData(), compact(
-            'projects', 'stats', 'statusCounts', 'healthCounts', 'search', 'status', 'clientId', 'health'
+            'projects', 'stats', 'search', 'status', 'clientId', 'health'
         )));
     }
 

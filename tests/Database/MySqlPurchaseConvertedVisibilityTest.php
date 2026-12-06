@@ -95,7 +95,6 @@ class MySqlPurchaseConvertedVisibilityTest extends TestCase
         $default = $this->get(route('purchase-invoices.index'))->assertOk();
         $names = $default->viewData('invoices')->pluck('invoice_number')->sort()->values()->all();
         $this->assertSame(['MYSQL-B-DONE', 'MYSQL-B-LEGACY', 'MYSQL-PO-PARTIAL', 'MYSQL-PO-ZERO'], $names);
-        $this->assertSame(2, $default->viewData('chipCounts')['order']);
         $this->assertEqualsWithDelta(200.334, $default->viewData('pageTotals')['byCurrency']['INR']['billed'], 0.0000001);
         $this->assertEqualsWithDelta(0.001, $default->viewData('pageTotals')['byCurrency']['INR']['open'], 0.0000001);
         $include = $this->get(route('purchase-invoices.index', ['converted' => 'include']))->assertOk();

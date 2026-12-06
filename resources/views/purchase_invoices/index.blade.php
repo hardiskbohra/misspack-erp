@@ -14,14 +14,6 @@
 @endpush
 
 @php
-    $chipBase = collect(request()->except(['invoice_type', 'status', 'payment', 'date_from', 'date_to', 'page']))
-        ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-    $chipActive = [
-        'all' => $type === 'all' && $status === 'all' && $payment === 'all' && blank($dateFrom) && blank($dateTo),
-        'order' => $type === 'order',
-        'bill' => $type === 'bill',
-        'draft' => $status === 'draft',
-    ];
     $filtersActive = $appliedChips !== [];
     $chipUrl = function (array $keys) {
         $keep = collect(request()->except(array_merge($keys, ['page'])))
@@ -55,31 +47,6 @@
     </div>
 
     <div class="master-card master-card--flat">
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $chipActive['all'] ? 'is-active' : '' }}"
-                    href="{{ route('purchase-invoices.index', $chipBase->all()) }}">All purchases</a>
-                <a class="master-list-chip {{ $chipActive['order'] ? 'is-active' : '' }}"
-                    href="{{ route('purchase-invoices.index', $chipBase->all() + ['invoice_type' => 'order']) }}">
-                    Orders <span class="master-list-chip-count">{{ $chipCounts['order'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['bill'] ? 'is-active' : '' }}"
-                    href="{{ route('purchase-invoices.index', $chipBase->all() + ['invoice_type' => 'bill']) }}">
-                    Bills <span class="master-list-chip-count">{{ $chipCounts['bill'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['draft'] ? 'is-active' : '' }}"
-                    href="{{ route('purchase-invoices.index', $chipBase->all() + ['status' => 'draft']) }}">
-                    Drafts <span class="master-list-chip-count">{{ $chipCounts['draft'] ?? 0 }}</span>
-                </a>
-                @foreach ($dateRanges as $rangeKey => $range)
-                    <a class="master-list-chip {{ $activeRange === $rangeKey ? 'is-active' : '' }}"
-                        href="{{ route('purchase-invoices.index', $chipBase->all() + ['date_from' => $range['from'], 'date_to' => $range['to']]) }}">
-                        {{ $dateRangeLabels[$rangeKey] }}
-                    </a>
-                @endforeach
-            </div>
-        </div>
-
         <form method="GET" action="{{ route('purchase-invoices.index') }}">
             <div class="si-filter-toolbar" role="search">
                 <div class="master-search si-filter-search">

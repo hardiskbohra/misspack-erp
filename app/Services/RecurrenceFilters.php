@@ -11,16 +11,13 @@ use Illuminate\Support\Carbon;
 /**
  * Everything the recurring-rules page can be narrowed by, in one place.
  *
- * The four figures, the chip counts and the table are one query read four ways,
- * so "Running" has to mean the same thing to all of them; a filter is exactly
+ * The figures and the table share one query, so "Running" has to mean the same
+ * thing to both; a filter is exactly
  * where that agreement breaks. The keys, the words and the defaults live here,
  * the SQL is asked of the model's own scopes, and there is one `apply()`.
  *
- * The chips carry the **state of the rule** (a draft nobody has picked up, a
- * draft waiting on an answer, what runs, what is paused, what has ended) and the
- * drawer carries the slower questions: how often it pays, and whether its plan
- * asks for anything in the next month. Nothing is asked twice — a criterion with
- * a chip of its own is not printed again in the strip.
+ * Every list criterion lives in the drawer. Applied criteria are repeated in
+ * the removable summary below it; search remains in its visible search field.
  */
 class RecurrenceFilters
 {
@@ -62,6 +59,8 @@ class RecurrenceFilters
 
     /** The words the "Filtered by" strip wears. */
     public const LABELS = [
+        'q' => 'Search',
+        'state' => 'State',
         'frequency' => 'Rhythm',
         'window' => 'Plan',
         'sort' => 'Order',
@@ -124,27 +123,32 @@ class RecurrenceFilters
     }
 
     /**
-     * The same filters read as if no state chip were selected.
-     *
-     * The chips print what each one *would* give you, so a chip's own filter is
-     * the one filter its count must not carry — otherwise "Waiting for approval"
-     * reads 0 while you stand on it, and "Running" reads the running rules that
-     * are also waiting on an answer, which is not a number anybody asked for.
-     */
-    public function withoutState(array $filters): array
-    {
-        return array_merge($filters, ['state' => 'everything']);
-    }
-
-    /**
-     * The chips the "Filtered by" strip wears: the drawer's criteria only. The
-     * state is on the chip bar already and the search term is in its box.
+     * Every active criterion the "Filtered by" strip can remove, including
+     * state now that it is selected in the drawer.
      *
      * @return array<int, array{key: string, label: string, value: string, query: array<int, string>}>
      */
     public function applied(array $filters): array
     {
         $applied = [];
+
+        if (filled($filters['q'] ?? null)) {
+            $applied[] = [
+                'key' => 'q',
+                'label' => self::LABELS['q'],
+                'value' => (string) $filters['q'],
+                'query' => ['q'],
+            ];
+        }
+
+        if (($filters['state'] ?? 'everything') !== 'everything') {
+            $applied[] = [
+                'key' => 'state',
+                'label' => self::LABELS['state'],
+                'value' => RecurrenceVocabulary::STATE_LABELS[$filters['state']] ?? $filters['state'],
+                'query' => ['state'],
+            ];
+        }
 
         if (($filters['frequency'] ?? 'all') !== 'all') {
             $applied[] = [
@@ -204,8 +208,8 @@ class RecurrenceFilters
      * page's other reads borrow.
      *
      * `paginate()` writes its LIMIT on the builder it is called on, and this
-     * builder is the one the figures, the chip counts and the day's asks are
-     * read from. A page taken in place hands every later read a
+     * builder is the one the figures and the day's asks are read from. A page
+     * taken in place hands every later read a
      * `limit 20 offset 0` — and MySQL refuses a LIMIT inside an IN subquery
      * (error 1235, "This version of MySQL doesn't yet support 'LIMIT &
      * IN/ALL/ANY/SOME subquery'"), which is a 500 the SQLite tests cannot see,

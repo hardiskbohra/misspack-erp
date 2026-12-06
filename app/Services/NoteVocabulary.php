@@ -25,7 +25,7 @@ class NoteVocabulary
     /**
      * The colours a note may wear: key => label.
      *
-     * Key order is the order of the chips and the select. The keys are also the
+     * Key order is shared by the applied-filter labels and drawer select. The keys are also the
      * CSS class suffixes, so they stay lowercase and single words.
      */
     public const COLOURS = [

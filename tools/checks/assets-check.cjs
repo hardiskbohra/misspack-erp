@@ -17,7 +17,7 @@
      C. the curve        — 1 April – 31 March, pro-rated by days, the last year
                            lands on the residual, a disposal stops the curve,
                            and the two formulas are proved by porting them
-     D. the page         — figures, chips, table, export and tabs read the same
+     D. the page         — figures, drawer filters, table, export and tabs read the same
                            query; the dialogs are shared and the shell owns them,
                            with the lists both screens render them from passed by
                            both; and every name, method, key, class, tone and font
@@ -384,15 +384,16 @@ check('a disposal stops the curve the day it leaves',
 
 /* ══════════════════════════════════════════════ D. the page ═══════════════ */
 
-/* One query: the totals above the table, the chips, the table and the export are
-   the same builder, so "In use in Ahmedabad" means one thing on one screen. */
+/* One query: the totals above the table, the filters, the table and the export
+   read the same builder, so "In use in Ahmedabad" means one thing on one screen. */
 check('the register\'s figures, table and export are one query',
     has(src.filters, 'public function apply(')
     && has(src.filters, 'public function page(')
     && has(code.controller, '$this->figures->summary($query)')
     && has(code.controller, '$this->filters->page($query, $filters)')
     && has(src.routes, "name('assets.export')")
-    && times(code.controller, '->apply(') >= 3,
+    && times(code.controller, '->apply(') >= 2
+    && /public function export\(Request \$request\): StreamedResponse[\s\S]{0,300}?->apply\(/.test(code.controller),
     'the register and the file that leaves it must not be two different lists');
 
 check('a page is taken from a clone, never from the builder the figures borrowed',
@@ -401,18 +402,16 @@ check('a page is taken from a clone, never from the builder the figures borrowed
     && has(src.figures, '(clone $query)'),
     'paginate() writes a LIMIT onto the builder it is called on, and MySQL refuses that inside an IN subquery');
 
-check('the chip counts lift the state chip, or each one would count itself',
-    has(src.filters, 'public function withoutStatus(')
-    && has(code.controller, 'withoutStatus')
-    && has(src.figures, 'public function stateCounts(')
-    && has(src.index, 'stateCounts[$key]'));
-
-check('the count beside an attention link is the same query the link opens',
-    has(code.figures, 'serviceDue(60)')
-    && has(code.filters, 'serviceDue(')
-    && has(src.asset, 'public function scopeServiceDue(')
-    && has(src.index, "'service' => 'due'"),
-    'a number that opens a different list than it counted is a number nobody trusts twice');
+check('status and search are available in the drawer/form and removable summary',
+    has(src.index, 'name="status"')
+    && has(src.index, '@foreach ($stateOptions as $key => $label)')
+    && has(src.index, 'name="q"')
+    && has(src.index, "collect(request()->query())->except([...$chip['query'], 'page'])")
+    && has(src.index, 'master-list-applied-chip')
+    && has(src.filters, "'q' => 'Search'")
+    && has(src.filters, "'status' => 'Status'")
+    && has(src.filters, "'status' => 'everything'")
+    && !/class="master-list-chip\s/.test(src.index));
 
 check('the register offers what SQL can order, and says why the fifth order is missing',
     has(src.filters, 'public const SORT_LABELS')
@@ -423,10 +422,10 @@ check('the register offers what SQL can order, and says why the fifth order is m
     && has(src.asset, 'deliberately no'),
     'a sort that has to compute every asset to order a page dies at a thousand assets');
 
-check('the register carries the shared drawer, chips, pagination and empty state',
+check('the register carries the shared drawer, applied filters, pagination and empty state',
     has(src.index, '<x-filter-trigger')
     && has(src.index, '<x-drawer')
-    && has(src.index, 'master-list-chip')
+    && has(src.index, 'master-list-applied-chip')
     && has(src.index, '<x-pagination')
     && has(src.index, 'master-list-empty'),
     'the shared list furniture is the list — a module-local copy drifts the day the shared one is fixed');
@@ -450,39 +449,30 @@ check('each of these screens wears one strip of five, not a strip with a card le
     `index: ${stripCount(src.index)} strip(s) of ${cardCount(src.index)} · `
     + `report: ${stripCount(src.report)} strip(s) of ${cardCount(src.report)}`);
 
-/* The four readings answer themselves, each in the same block as its own count:
-   a count in one place and its filter in another is how a number stops opening
-   the list it counted. Three of the four have a door; the insurance reading has
-   none, because no insurance filter exists, and says so by not being a link. */
-const readingBlocks = src.index.split(/<(?:a|span) class="master-list-chip ast-reading/)
+/* Compliance figures are display-only readings now. Their labels and values
+   stay together, but no reading masquerades as a link or a quick filter. */
+const readingBlocks = src.index.split(/<div class="ast-reading /)
     .slice(1)
-    .map((chunk) => chunk.slice(0, chunk.indexOf('</')));
-
-/* The count is read off the chip's own number, not off the block: the opening
-   tag already carries the figure in the tone it decides, so a block-wide search
-   would let the tone answer for the number. */
+    .map((chunk) => chunk.slice(0, chunk.indexOf('</div>')));
 const countIn = (block) => (block.match(
-    /master-list-chip-count">\s*\{\{ number_format\(\$figures\['([a-z_]+)'\]\)/) || [])[1];
-
+    /ast-reading-count">\s*\{\{ number_format\(\$figures\['([a-z_]+)'\]\)/) || [])[1];
 const readingFaults = [
-    ['Warranty running out', 'warranty_soon', "'warranty' => 'expiring'"],
-    ['Insurance expiring', 'insurance_soon', null],
-    ['Verification overdue', 'verify_due', "'verification' => 'overdue'"],
-    ['Service due', 'service_due', "'service' => 'due'"],
-].flatMap(([label, count, door]) => {
+    ['Warranty running out', 'warranty_soon'],
+    ['Insurance expiring', 'insurance_soon'],
+    ['Verification overdue', 'verify_due'],
+    ['Service due', 'service_due'],
+].flatMap(([label, count]) => {
     const block = readingBlocks.find((chunk) => chunk.includes(`>\n                ${label}`));
-
     if (!block) return [`${label}: missing`];
     if (countIn(block) !== count) return [`${label}: counts ${countIn(block) || 'nothing'}`];
-    if (door && !block.includes(door)) return [`${label}: opens something else`];
-    if (!door && block.includes('href=')) return [`${label}: links to a filter that does not exist`];
-
+    if (/\bhref=/.test(block)) return [`${label}: reading became a link`];
     return [];
 });
 
-check('the four compliance readings are one line of chips, each beside the door it counts',
+check('the four compliance readings remain display-only and keep their counts',
     has(src.index, 'class="ast-readings"') && readingBlocks.length === 4
     && readingFaults.length === 0
+    && !/master-list-chip/.test(src.index)
     && !/master-stat-title">(?:Warranty running out|Insurance expiring|Verification overdue|Service due)</.test(src.index),
     readingFaults.join(', '));
 

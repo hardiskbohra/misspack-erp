@@ -55,7 +55,6 @@ class FeedbackController extends Controller
             'trend' => $this->figures->monthlyTrend($filters),
             'attention' => $this->figures->needsAttention(),
             'quotable' => $this->figures->quotable(),
-            'stateCounts' => $this->stateCounts(),
             'clients' => $this->clientChoices(),
             'projects' => $this->projectChoices(),
             'applied' => $this->filters->applied($filters),
@@ -433,19 +432,6 @@ class FeedbackController extends Controller
     }
 
     /* --------------------------------------------------------------- pickers */
-
-    /** How many asks sit in each state, for the chips. */
-    private function stateCounts(): array
-    {
-        return [
-            'all' => FeedbackRequest::query()->count(),
-            FeedbackRequest::STATE_ANSWERED => FeedbackRequest::query()->state(FeedbackRequest::STATE_ANSWERED)->count(),
-            FeedbackRequest::STATE_OPENED => FeedbackRequest::query()->state(FeedbackRequest::STATE_OPENED)->count(),
-            FeedbackRequest::STATE_LIVE => FeedbackRequest::query()->state(FeedbackRequest::STATE_LIVE)->count(),
-            FeedbackRequest::STATE_EXPIRED => FeedbackRequest::query()->state(FeedbackRequest::STATE_EXPIRED)->count(),
-            FeedbackRequest::STATE_REVOKED => FeedbackRequest::query()->state(FeedbackRequest::STATE_REVOKED)->count(),
-        ];
-    }
 
     private function clientChoices()
     {

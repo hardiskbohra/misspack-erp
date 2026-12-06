@@ -1605,8 +1605,8 @@
    The list is the page an operator keeps open all day, so it is built for
    scanning rather than for decoration:
 
-     - one toolbar: the filter chips and the filter form share one card and
-       one 16px inset, so the columns of controls line up
+     - one toolbar: saved views and the search/filter form share one card and
+       one inset, so the controls line up
      - dense rows: 50 rows a page should read as a table, not a brochure
      - the record number is the link and the product is the second line.
        The number is what people search by; it used to be the muted line

@@ -3949,20 +3949,20 @@
     },
     {
       "id": "IT-STATEMENT-004",
-      "title": "All-time and currency quick filters survive rendered navigation and search",
+      "title": "All-time and currency drawer filters survive Apply and search",
       "preconditions": "Disposable financial migrations; finance-only office reader; historical client/vendor activity in USD/RMB/GBP and current INR invoice",
       "test_data": "USD200 invoice in2025; RMB70 vendor bill in2024; GBP30 receipt in2023; INR100 current month",
       "steps": [
-        "Follow the actual rendered All time href",
-        "Select currency and party quick filters, then search",
-        "Open list with no currency filter and inspect per-currency rows and totals",
+        "Open the filter drawer, choose All time and apply",
+        "Choose currency and party type in the drawer and apply, then enter a search term",
+        "Return to all currencies and inspect per-currency rows and totals",
         "Reject malformed/unsupported currency without changing single-statement default"
       ],
       "expected": "All time retains period=all and includes historical movement for both party types. Default all currencies; explicit currency narrows only that dimension. Other query context survives. Cashflow-only currency codes are selectable. Currency totals stay separate; cross-currency monetary totals are null, not a fabricated sum.",
       "automation": [
-        "tests/Integration/StatementListFiltersTest.php#test_rendered_all_time_link_keeps_the_explicit_preset_and_fetches_both_party_types",
+        "tests/Integration/StatementListFiltersTest.php#test_all_time_drawer_option_keeps_the_explicit_preset_and_fetches_both_party_types",
         "tests/Integration/StatementListFiltersTest.php#test_default_currency_lists_all_accounts_and_totals_are_not_mixed",
-        "tests/Integration/StatementListFiltersTest.php#test_currency_quick_filters_preserve_all_time_party_type_and_search",
+        "tests/Integration/StatementListFiltersTest.php#test_currency_drawer_filter_preserves_all_time_party_type_and_search",
         "tests/Integration/StatementListFiltersTest.php#test_bad_currency_is_validated_without_changing_single_statement_currency_defaults"
       ],
       "notes": "Real browser drawer/date input coverage and native MySQL reporting evidence are separate; see statement-list-filters.md.",
@@ -4841,7 +4841,7 @@
       "steps": [
         "Open /office-alerts/centre"
       ],
-      "expected": "200 with both items, critical sorted first, tray/desk/severity chips present.",
+      "expected": "200 with both items, critical sorted first, the shared filter drawer offers tray/desk/severity, and no list-header quick-filter rows remain.",
       "automation": [
         "tests/Feature/OfficeAlertCentreTest.php#test_the_centre_is_locked_to_guests_and_the_payroll",
         "tests/Feature/OfficeAlertCentreTest.php#test_the_centre_lists_open_briefings_with_their_actions"
@@ -4857,11 +4857,12 @@
       "preconditions": "Alerts on two desks and severities",
       "test_data": "OPS-CASE critical, SALES-CASE info",
       "steps": [
-        "Filter team=sales",
-        "then severity=critical",
-        "submit nonsense state value"
+        "Open the centre filter drawer and choose a desk and severity",
+        "Apply the selections and inspect the removable summary",
+        "Remove Desk and verify Severity remains; remove Severity and verify Desk remains",
+        "Submit a nonsense tray value"
       ],
-      "expected": "Only matching desks/severities show; invalid values 422; reader state untouched; chips preserve sibling filters.",
+      "expected": "Only matching desks/severities show; invalid tray values are rejected; reader state is untouched; each applied-filter removal preserves its sibling criteria.",
       "automation": [
         "tests/Feature/OfficeAlertCentreTest.php#test_filters_narrow_the_tray_and_keep_the_other_filters"
       ]
@@ -5958,7 +5959,8 @@
       "preconditions": "Full disposable schema; approved PO, cash and tax bills, legacy conversion and genuine payment",
       "test_data": "PO 10000 → 2500 cash + 7500 bill; unconverted zero; legacy linked bill; multiple pages",
       "steps": [
-        "Inspect default, include and only-converted listing, combined filters, counts and totals",
+        "Inspect default, include and only-converted listing, drawer filters and totals",
+        "Remove the converted-order filter and verify sibling filters remain",
         "Reverse a linked bill and delete a legacy bill individually and in bulk",
         "Compare the result on pre-conversion SQLite schema and native three-decimal MySQL",
         "Attempt deletion with a carried opening advance"
@@ -5967,7 +5969,7 @@
       "automation": [
         "tests/Integration/PurchaseConvertedVisibilityTest.php#test_listing_filters_legacy_and_exhausted_orders_without_duplicate_totals",
         "tests/Integration/PurchaseConvertedVisibilityTest.php#test_conversion_and_reversal_change_visibility_without_losing_payments",
-        "tests/Integration/PurchaseConvertedVisibilityTest.php#test_listing_pagination_and_chips_preserve_the_conversion_filter",
+        "tests/Integration/PurchaseConvertedVisibilityTest.php#test_listing_pagination_and_drawer_filters_preserve_the_conversion_filter",
         "tests/Integration/PurchaseConvertedVisibilityTest.php#test_legacy_bill_deletion_reopens_the_order_and_its_statement_credit",
         "tests/Integration/PurchaseConvertedVisibilityTest.php#test_bulk_deleting_a_legacy_draft_bill_reposts_the_reopened_order",
         "tests/Integration/PurchaseVisibilityLegacySchemaTest.php#test_legacy_links_hide_without_requiring_partial_conversion_columns",
@@ -6607,6 +6609,27 @@
       ],
       "evidence_scope": "partial",
       "notes": "Execution results are recorded in docs/testing/stock-register-edit-delete.md; selected ordered interleavings are not an exhaustive proof of concurrency."
+    },
+    {
+      "id": "IT-STOCK-010",
+      "module": "STOCK",
+      "level": "integration",
+      "priority": "P1",
+      "requirement": "REQ-STOCK",
+      "title": "Stock register and count-history filters use shared drawers",
+      "preconditions": "Disposable stock schema; operations manager; active and archived batches with distinct balances; one draft physical count",
+      "test_data": "Search, archive status, stock balance/expiry state, and draft/submitted count status",
+      "steps": [
+        "Open the stock register with search, archive-status and zero-balance criteria",
+        "Remove archive status and verify search and stock-state criteria remain while pagination resets",
+        "Apply drawer selections and remove search without losing the stock-state filter",
+        "Open count history, inspect the status drawer and remove its applied status"
+      ],
+      "expected": "Register criteria are available in the shared drawer, applied criteria are visible/removable, sibling criteria survive one-filter removal, and count history offers the same drawer pattern for status.",
+      "automation": [
+        "tests/Integration/StockReconciliationTest.php#test_stock_list_filters_use_drawers_and_removal_preserves_sibling_criteria"
+      ],
+      "notes": "The guarded Chromium script also exercises both drawers and query-preserving removal in tools/checks/stock-reconciliation-browser.cjs; runtime execution is recorded separately."
     },
     {
       "id": "IT-SALES-039",

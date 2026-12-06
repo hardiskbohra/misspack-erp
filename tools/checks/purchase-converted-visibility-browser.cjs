@@ -85,8 +85,12 @@ async function main() {
         assert.equal(await page.locator('.master-list-applied-chip').filter({ hasText: 'Include fully converted orders' }).count(), 1);
         await page.screenshot({ path: `.work/purchase-converted-${width}.png` });
 
-        const orders = page.locator('.master-list-chip').filter({ hasText: /^\s*Orders\s/ }).first();
-        await Promise.all([page.waitForURL(url => url.searchParams.get('invoice_type') === 'order'), orders.click()]);
+        await page.locator('[data-drawer-open="purchaseFiltersDrawer"]').click();
+        await page.locator('#piFilterType').selectOption('order');
+        await Promise.all([
+            page.waitForURL(url => url.searchParams.get('invoice_type') === 'order'),
+            page.getByRole('button', { name: 'Apply filters' }).click(),
+        ]);
         assert.equal(new URL(page.url()).searchParams.get('converted'), 'include');
         assert.equal(new URL(page.url()).searchParams.get('search'), 'VIS');
         assert.deepEqual((await rowNames(page)).sort(), ['VIS-PO-DONE', 'VIS-PO-LEGACY', 'VIS-PO-OPEN', 'VIS-PO-PARTIAL']);
@@ -109,7 +113,7 @@ async function main() {
         assert.equal(new URL(page.url()).searchParams.get('converted'), 'only');
         assert.equal(new URL(page.url()).searchParams.get('search'), 'PAGE-PO-DONE');
         assert.equal((await rowNames(page)).length, 2);
-        console.log(`PASS ${width}px: default/include/only, Select2 drawer, chips, figures and pagination`);
+        console.log(`PASS ${width}px: default/include/only, drawer filters, removable summaries, figures and pagination`);
     }
     assert.deepEqual(errors, [], 'No uncaught browser JavaScript errors');
     await browser.close();

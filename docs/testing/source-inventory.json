@@ -777,7 +777,7 @@
       "file": "tests/Integration/PurchaseConvertedVisibilityTest.php",
       "methods": [
         "test_listing_filters_legacy_and_exhausted_orders_without_duplicate_totals",
-        "test_listing_pagination_and_chips_preserve_the_conversion_filter",
+        "test_listing_pagination_and_drawer_filters_preserve_the_conversion_filter",
         "test_conversion_and_reversal_change_visibility_without_losing_payments",
         "test_legacy_bill_deletion_reopens_the_order_and_its_statement_credit",
         "test_legacy_bill_with_a_carried_opening_advance_cannot_be_deleted",
@@ -986,9 +986,9 @@
     {
       "file": "tests/Integration/StatementListFiltersTest.php",
       "methods": [
-        "test_rendered_all_time_link_keeps_the_explicit_preset_and_fetches_both_party_types",
+        "test_all_time_drawer_option_keeps_the_explicit_preset_and_fetches_both_party_types",
         "test_default_currency_lists_all_accounts_and_totals_are_not_mixed",
-        "test_currency_quick_filters_preserve_all_time_party_type_and_search",
+        "test_currency_drawer_filter_preserves_all_time_party_type_and_search",
         "test_bad_currency_is_validated_without_changing_single_statement_currency_defaults",
         "test_vendor_debit_credit_labels_match_the_vendor_ledger_not_the_client_ledger",
         "test_calendar_month_includes_last_day_and_exposes_a_displayable_last_activity_date"
@@ -1024,6 +1024,7 @@
     {
       "file": "tests/Integration/StockReconciliationTest.php",
       "methods": [
+        "test_stock_list_filters_use_drawers_and_removal_preserves_sibling_criteria",
         "test_opening_batch_identity_and_fixed_point_manual_ledger",
         "test_binary_float_quantity_from_json_is_rejected_without_posting",
         "test_blank_is_not_zero_and_independent_reviewer_posts_audited_variance_once",
@@ -1291,10 +1292,10 @@
         "test_nothing_typed_is_the_default_view",
         "test_a_hand_typed_filter_is_the_default_rather_than_an_empty_list",
         "test_a_real_filter_survives_the_read",
-        "test_lifting_the_state_chip_lifts_that_one_key_and_no_other",
-        "test_the_applied_strip_never_repeats_a_chip",
+        "test_drawer_criteria_and_search_appear_as_removable_applied_filters",
+        "test_the_applied_summary_omits_default_criteria",
         "test_the_query_string_the_module_writes_back_carries_only_what_narrows",
-        "test_the_state_chip_is_the_desk_or_the_drawer",
+        "test_the_state_filter_is_the_desk_or_the_drawer",
         "test_a_colour_that_is_not_a_colour_narrows_nothing",
         "test_every_order_a_reader_can_choose_is_a_scope_the_model_has",
         "test_the_board_puts_pinned_first",

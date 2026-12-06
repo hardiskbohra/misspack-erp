@@ -54,6 +54,57 @@ async function createCount(page, itemId, name) {
     assert.match(path, /^\/stock\/counts\/\d+$/);
     return path;
 }
+async function testListFilters(page) {
+    await visit(page, '/stock?search=Fictional&status=archived&filter=zero');
+    const registerTrigger = page.locator('[data-drawer-open="stockFiltersDrawer"]');
+    assert.equal(await registerTrigger.getAttribute('aria-label'), 'Open filters, 3 active filters');
+    await registerTrigger.click();
+    assert.equal(await page.locator('#stockArchiveStatus').inputValue(), 'archived');
+    assert.equal(await page.locator('#stockFilter').inputValue(), 'zero');
+    await page.locator('#stockFiltersDrawer [data-drawer-close]').last().click();
+    await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        page.getByRole('link', { name: 'Remove the archive status filter' }).click()]);
+    let query = new URL(page.url()).searchParams;
+    assert.equal(query.get('search'), 'Fictional');
+    assert.equal(query.get('filter'), 'zero');
+    assert.equal(query.has('status'), false);
+
+    await page.locator('[data-drawer-open="stockFiltersDrawer"]').click();
+    await select(page, '#stockArchiveStatus', 'All items');
+    await select(page, '#stockFilter', 'In stock');
+    await submit(page, '#stockFiltersDrawer button:has-text("Apply filters")');
+    query = new URL(page.url()).searchParams;
+    assert.equal(query.get('search'), 'Fictional');
+    assert.equal(query.get('filter'), 'in_stock');
+    assert.equal(query.get('status'), 'all');
+    assert.equal(await page.locator('.master-list-applied-chip').count(), 3,
+        'search, explicit All items status, and stock state each appear in the summary');
+
+    await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        page.getByRole('link', { name: 'Remove the search filter' }).click()]);
+    query = new URL(page.url()).searchParams;
+    assert.equal(query.has('search'), false);
+    assert.equal(query.get('status'), 'all', 'removing search keeps the explicit All items scope');
+    assert.equal(query.get('filter'), 'in_stock');
+    assert.equal(await page.locator('.master-list-applied-chip').count(), 2);
+
+    await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        page.getByRole('link', { name: 'Remove the stock status filter' }).click()]);
+    query = new URL(page.url()).searchParams;
+    assert.equal(query.get('status'), 'all', 'removing stock state keeps the archive-status scope');
+    assert.equal(query.has('filter'), false);
+
+    await visit(page, '/stock/counts?status=draft');
+    const countTrigger = page.locator('[data-drawer-open="stockCountFiltersDrawer"]');
+    assert.equal(await countTrigger.getAttribute('aria-label'), 'Open filters, 1 active filter');
+    await countTrigger.click();
+    assert.equal(await page.locator('#stockCountStatus').inputValue(), 'draft');
+    await page.locator('#stockCountFiltersDrawer [data-drawer-close]').last().click();
+    await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        page.getByRole('link', { name: 'Remove the count status filter' }).click()]);
+    assert.equal(new URL(page.url()).searchParams.has('status'), false);
+    console.log('PASS register/count drawers and applied-filter removal with sibling criteria preserved');
+}
 async function enterCount(page, qty, reason) {
     await page.locator('.stock-count-input').fill(qty);
     await page.locator('.stock-count-reason').fill(reason);
@@ -78,6 +129,7 @@ async function main() {
             console.log(`PASS ${width}px: register, opening and count creation layouts`);
         }
         await page.setViewportSize({ width: 1440, height: 900 });
+        await testListFilters(page);
         await visit(page, '/stock/items/create');
         await select(page, '#stockProduct', 'Fictional stock bottle');
         assert.equal(await page.locator('#stockProduct').inputValue(), String(fixture.product_id));

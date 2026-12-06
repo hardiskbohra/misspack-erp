@@ -241,7 +241,7 @@ const viewKeyNames = [...viewKeysBlock.matchAll(/^\s*'([a-zA-Z]+)' => '([a-z_]+)
 const viewKeySet = new Set(viewKeyNames.map(([camel]) => camel));
 const rangeKeyNames = [...constBlock('RANGE_LABELS').matchAll(/^\s*'([a-zA-Z]+)' =>/gm)].map(m => m[1]);
 
-/* the chase worklist's own vocabulary, held to the chips the view draws */
+/* the chase worklist's vocabulary, held to the filters and applied summary */
 const chaseKeyNames = [...constBlock('CHASE_KEYS').matchAll(/'([a-z0-9_]+)'/g)].map(m => m[1]);
 const chaseLabelNames = [...constBlock('CHASE_LABELS').matchAll(/^\s*'([a-z0-9_]+)' =>/gm)].map(m => m[1]);
 
@@ -276,9 +276,8 @@ check('the chase worklist is one vocabulary too',
     chaseKeyNames.length === 3
     && chaseKeyNames.every(key => chaseLabelNames.includes(key))
     /* one loop draws the chase filter, from the labels the controller passes —
-       it is a select in the filter row now; the chips that used to carry it
-       were removed from the strip at the office's request, and with them the
-       counts they asked for */
+       it is a select in the drawer; no quick-view links or per-chip count
+       queries remain */
     && /@foreach\s*\(\$chaseLabels as \$chaseKey => \$chaseLabel\)/.test(view)
     && /<option value="\{\{ \$chaseKey \}\}" @selected\(\$chase === \$chaseKey\)>/.test(view)
     && /'chaseLabels' => SalesInvoiceFilters::CHASE_LABELS/.test(controller)
@@ -291,7 +290,7 @@ check('the chase worklist is one vocabulary too',
     && /withCount\('reminders'\)/.test(model)
     && /withMax\('reminders as last_reminded_at', 'reminded_at'\)/.test(model)
     && /->withReminders\(\)/.test(controller),
-    'a chip that says "not nudged in a week" has to ask the reminder log — and the '
+    'a filter that says "not nudged in a week" has to ask the reminder log — and the '
     + 'list has to read that log without a query per row');
 
 check('a value the module does not know widens the list',
@@ -314,8 +313,8 @@ const chrome = [
     'class="si-index master-list"',
     'class="master-stats"',
     'class="master-list-bar"',
-    'class="master-list-chips"',
     'class="si-filter-toolbar"',
+    'class="master-list-applied-chip"',
     'class="master-list-applied"',
     'class="master-card master-table-card master-card--flat"',
     'class="master-list-toolbar"',
@@ -326,6 +325,7 @@ const chrome = [
 check('the list wears the chrome every other listing wears',
     chrome.every(needle => view.includes(needle))
     && /<x-pagination :items="\$invoices" \/>/.test(view)
+    && !/class="master-list-chips"|class="master-list-chip\s/.test(view)
     && (view.match(/data-label="/g) || []).length >= 9,
     'the module does not draw its own list; it fills the shared one');
 
@@ -342,8 +342,11 @@ check('invoice filters move into the shared right drawer while search stays visi
         .every(name => filterDrawer.includes('name="' + name + '"'))
     && /Apply filters/.test(filterDrawer)
     && /Reset/.test(filterDrawer)
-    && /count\(\$appliedChips\)/.test(view),
-    'the drawer keeps all server filters, a visible search, and the active-filter count');
+    && /count\(\$appliedChips\)/.test(view)
+    && /'search' => 'Search'/.test(service)
+    && /'query' => \[\$queryKey\]/.test(service)
+    && /master-list-applied-chip/.test(view),
+    'the drawer keeps all server filters, while search and each applied criterion remain visible and removable');
 
 check('the page rhythm belongs to the shell, not to an inline style',
     /\.master-list > \.master-card \+ \.master-card/.test(listCss)

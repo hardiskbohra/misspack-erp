@@ -59,7 +59,7 @@ class CashflowEntry extends Model
 
     /**
      * The bills and slips filed against this entry. An entry with none is
-     * what the ledger's "Missing documents" chip counts.
+     * what the ledger's "Missing documents" indicator counts.
      */
     public function attachments()
     {

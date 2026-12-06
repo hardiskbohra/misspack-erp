@@ -16,8 +16,8 @@
     <link rel="stylesheet" href="{{ $assetVer('assets/css/notes.css') }}">
 @endpush
 @php
-    /* Every chip is one URL away from the others, so a chip keeps what it does
-       not own: the search, the period and the order travel with it. */
+    /* Removing one applied criterion keeps the other query values and restarts
+       the list at its first page. */
     $chipUrl = function (array $overrides) {
         $keep = array_merge(request()->except(['page']), $overrides);
 
@@ -78,40 +78,7 @@
 
     {{-- ─────────────────────────────────────────────── search and filter --}}
     <section class="master-card master-card--flat" aria-label="Search and filter notes">
-        <div class="master-list-bar">
-            <nav class="master-list-chips" aria-label="Filter notes by state">
-                @foreach ($stateOptions as $key => $label)
-                    <a class="master-list-chip {{ $state === $key ? 'is-active' : '' }}"
-                        href="{{ $chipUrl(['state' => $key]) }}">
-                        {{ $label }}
-                        <span class="master-list-chip-count">{{ number_format($stateCounts[$key] ?? 0) }}</span>
-                    </a>
-                @endforeach
-            </nav>
-
-            <div class="master-list-chips" aria-label="Filter notes by colour">
-                <a class="master-list-chip {{ $colour === 'all' ? 'is-active' : '' }}"
-                    href="{{ $chipUrl(['colour' => 'all']) }}">Every colour</a>
-                @foreach ($colourOptions as $key => $label)
-                    <a class="master-list-chip {{ $colour === $key ? 'is-active' : '' }}"
-                        href="{{ $chipUrl(['colour' => $key]) }}">
-                        <span class="nt-dot nt-dot--{{ $key }}" aria-hidden="true"></span> {{ $label }}
-                    </a>
-                @endforeach
-            </div>
-        </div>
-
         <form method="GET" action="{{ route('notes.index') }}">
-            {{-- The chips are links, so they are not part of this form. Carrying
-                 them as hidden fields is what keeps a search from quietly
-                 dropping the state and the colour the reader had chosen. --}}
-            @if ($state !== 'desk')
-                <input type="hidden" name="state" value="{{ $state }}">
-            @endif
-            @if ($colour !== 'all')
-                <input type="hidden" name="colour" value="{{ $colour }}">
-            @endif
-
             <div class="master-filter-row core-filter-toolbar">
                 <label class="master-search">
                     <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
@@ -123,7 +90,30 @@
             </div>
 
             <x-drawer id="notesFiltersDrawer" title="Filter notes" eyebrow="Note filters"
-                subtitle="The chips carry the state and the colour; this carries the period and the order." size="medium">
+                subtitle="Choose which notes to show, when they were edited, and how to order them." size="medium">
+                <section class="core-drawer-section">
+                    <h3 class="core-drawer-section-title">Note details</h3>
+                    <div class="core-drawer-fields">
+                        <label class="master-field">
+                            <span class="master-label">State</span>
+                            <select class="master-select" name="state">
+                                @foreach ($stateOptions as $key => $label)
+                                    <option value="{{ $key }}" @selected($state === $key)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <label class="master-field">
+                            <span class="master-label">Colour</span>
+                            <select class="master-select" name="colour">
+                                <option value="all" @selected($colour === 'all')>Every colour</option>
+                                @foreach ($colourOptions as $key => $label)
+                                    <option value="{{ $key }}" @selected($colour === $key)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                    </div>
+                </section>
+
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Last touched</h3>
                     <div class="core-drawer-fields">
@@ -208,7 +198,7 @@
                 </h3>
                 <p class="master-list-empty-text">
                     @if ($filtered)
-                        Nothing left after the chips and filters above. Widen them, or start a fresh note.
+                        Nothing left with these filters. Widen them, or start a fresh note.
                     @else
                         Everything you would have written on a sticky note lives here instead — private to this
                         login, searchable, and it never falls behind the keyboard.

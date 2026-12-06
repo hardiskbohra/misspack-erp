@@ -51,9 +51,9 @@ node tools/checks/feedback-check.cjs  # the feedback module: the link is the who
                                       # end, consent is checked where the words are used, a score
                                       # gates nothing, and the screen and the CSV are one query
 node tools/checks/projects-check.cjs  # the projects list is the shared master-list: two flat
-                                      # cards with the shell's own gap, chips and a drawer for
-                                      # the criteria, one grouped query behind the figures and
-                                      # the chip tallies, the row's relations eager-loaded, and
+                                      # cards with the shell's own gap, drawer criteria and
+                                      # removable applied filters, one grouped status query behind
+                                      # the figures and no quick-filter count queries, the row's relations eager-loaded, and
                                       # the module sheet owning colour and columns — not the
                                       # shell — while the client portal's classes stay put — and
                                       # the record page: the shared shell and tab links, one list
@@ -80,9 +80,9 @@ node tools/checks/notes-check.cjs     # the notes module: a note is private to t
                                       # it — one owner scope and one row door (a 404 for anybody
                                       # else), one writer, one colour vocabulary with a rule and
                                       # a dark-theme value per colour, one query read twice (the
-                                      # board and the table), chip counts with the chip lifted,
-                                      # a capped board that says it is capped, and the module
-                                      # sheet owning no shared class
+                                      # board and the table), drawer-only state and colour criteria
+                                      # with removable applied filters, a capped board that says it
+                                      # is capped, and the module sheet owning no shared class
 node tools/checks/recurring-check.cjs # standing cashflow rules: a rule is not a payment — one
                                       # calculator with the anchor carried, a window planned as a
                                       # reconciliation, approval asked for on the effective date and
@@ -112,10 +112,10 @@ node tools/checks/assets-check.cjs    # the fixed asset register: the asset stor
                                       # calculator), one writer for the asset, its
                                       # hand-overs and its repairs, the financial year
                                       # and the two formulas ported out of PHP and
-                                      # executed, the register's figures/chips/drawer/
+                                      # executed, the register's figures/drawer/applied summary/
                                       # tabs/dialogs/exports, one strip of five on
-                                      # each list page with the readings as chips
-                                      # beside their own doors, the columns each table
+                                      # each list page with read-only compliance readings,
+                                      # the columns each table
                                       # actually draws, the record's panels drawing
                                       # every block as a card, every view's names,
                                       # methods and array keys resolving against the
@@ -319,8 +319,9 @@ CHROMIUM_EXECUTABLE_PATH=/path/to/chromium \
 ```
 
 Uses real Blade with fictional financial records in testing-only SQLite :memory:
-and requires `playwright-core`. Verifies All time, visible currency quick filters,
-party/search context preservation, currency removal and drawer date editing at
-1440/900/390px. Generated artifacts remain ignored. Real HTTP integration and
+and requires `playwright-core`. Verifies All time, currency and party-type drawer
+filters, search context preservation, sibling-preserving currency removal and
+drawer date editing at 1440/900/390px; it also asserts no list-header quick-filter
+chips remain. Generated artifacts remain ignored. Real HTTP integration and
 native MySQL tests establish backend results separately; see
 [statement-list-filters.md](../../docs/testing/statement-list-filters.md).

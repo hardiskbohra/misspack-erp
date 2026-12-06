@@ -103,13 +103,11 @@ class CashflowController extends Controller
             'entries' => $entries,
             'stats' => $stats,
             'pageTotals' => $pageTotals,
-            'chipCounts' => $this->chipCounts($filters, $today),
             /* The applied strip is drawn from the same list of dimensions that
                filtered the query, so a filter that arrives by link — a report
                cell, a saved view — is always visible and always removable. */
             'appliedFilters' => app(CashflowFilters::class)->applied($filters),
             'appliedFilterLabels' => app(CashflowFilters::class)->labels($filters),
-            'dateRanges' => DateRanges::presets($today),
             'dateRangeLabels' => DateRanges::LABELS,
             'dateGroups' => new CashflowDateGroups($today),
             'activeRange' => DateRanges::keyOf($filters['dateFrom'] ?? null, $filters['dateTo'] ?? null, $today),
@@ -712,49 +710,6 @@ class CashflowController extends Controller
     }
 
     /**
-     * What each quick-view chip would show: the current filters plus that
-     * chip's own dimension, so the number on a chip is the number of rows you
-     * would actually get by clicking it.
-     *
-     * @return array<string, int>
-     */
-    private function chipCounts(array $filters, Carbon $today): array
-    {
-        $base = array_merge($filters, [
-            'transactionType' => 'all',
-            'accountingStatus' => 'all',
-            'dateFrom' => null,
-            'dateTo' => null,
-            'documents' => 'all',
-        ]);
-
-        $count = function (array $overrides) use ($base) {
-            return $this->baseEntryQuery(array_merge($base, $overrides), false)->count();
-        };
-
-        $counts = [
-            'all' => $count([]),
-            'credit' => $count(['transactionType' => 'credit']),
-            'debit' => $count(['transactionType' => 'debit']),
-            'pending' => $count(['accountingStatus' => 'pending']),
-            // the month-end to-do list: entries with no bill on file
-            'missing_documents' => $count(['documents' => 'missing']),
-        ];
-
-        /* The period chips. The ranges come from the shared helper, so the
-           number on "Last month" is the number of rows that chip would show —
-           in the same month the chip is labelled with. */
-        foreach (DateRanges::presets($today) as $key => $range) {
-            $counts[$key] = $count([
-                'dateFrom' => $range['from'],
-                'dateTo' => $range['to'],
-            ]);
-        }
-
-        return $counts;
-    }
-
-    /**
      * When the request carries ?saved_view=ID, the saved query is what should
      * be rendered — this turns it back into the URL the list already speaks.
      *
@@ -1012,7 +967,7 @@ class CashflowController extends Controller
             ->when($withRelations, fn ($q) => $q->with($with), fn ($q) => $q->with(['account', 'category']))
             /* The paperclip on a row is this count, fetched with the page
                instead of one query per row. Only the list asks for relations,
-               so the reports and the chip counts never pay for it. */
+               so report reads never load attachment counts they do not use. */
             ->when($withRelations, fn ($q) => $q->withCount('attachments'))
             ->when($withRelations && Schema::hasTable('cashflow_allocations'), fn ($q) => $q
                 ->withCount('allocations')
@@ -1075,9 +1030,6 @@ class CashflowController extends Controller
             'dateTo' => Carbon::parse($report['to']),
             'appliedFilters' => app(CashflowFilters::class)->applied($filters),
             'appliedFilterLabels' => app(CashflowFilters::class)->labels($filters),
-            'dateRanges' => DateRanges::presets(),
-            'dateRangeLabels' => DateRanges::LABELS,
-            'activeRange' => DateRanges::keyOf($report['from'], $report['to']),
             'savedViews' => app(SavedViews::class)->forUser(Auth::id(), self::REPORT_VIEW_MODULE),
         ];
     }

@@ -18,8 +18,8 @@
 @endpush
 
 @php
-    /* Every chip is one URL away from the others: a chip changes what it owns
-       and carries the search, the client and the health with it. */
+    /* Removing one applied criterion keeps the other query values and restarts
+       the list at its first page. */
     $clientFilter = (string) $clientId;
     $filtersActive = filled($search) || $status !== 'all' || $clientFilter !== 'all' || $health !== 'all';
     $activeFilterCount = (filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0)
@@ -28,35 +28,7 @@
     $keep = fn (array $drop) => collect(request()->except(array_merge($drop, ['page'])))
         ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
 
-    $statusUrl = function ($value) use ($keep) {
-        $query = $keep(['status'])->all();
-        if ($value !== 'all') {
-            $query['status'] = $value;
-        }
-
-        return route('projects.index', $query);
-    };
-    $healthUrl = function ($value) use ($keep) {
-        $query = $keep(['health'])->all();
-        if ($value !== 'all') {
-            $query['health'] = $value;
-        }
-
-        return route('projects.index', $query);
-    };
     $chipUrl = fn (string $key) => route('projects.index', $keep([$key])->all());
-
-    /* Keep only everyday operational states in the quick row. The complete
-       status and health lists remain available in the filter drawer. */
-    $quickStatusOptions = [
-        'in_progress' => 'In Progress',
-        'waiting' => 'Waiting',
-        'on_hold' => 'On Hold',
-    ];
-    $quickHealthOptions = collect($healthOptions)->only(['amber', 'red']);
-    $quickStatusCount = fn (string $key) => $key === 'waiting'
-        ? (int) ($statusCounts['waiting_client'] ?? 0) + (int) ($statusCounts['waiting_vendor'] ?? 0)
-        : (int) ($statusCounts[$key] ?? 0);
 
     $projectCount = $projects->total();
     $firstProject = $projects->firstItem() ?? 0;
@@ -102,32 +74,9 @@
         </div>
     </div>
 
-    {{-- Search and filter: the chips are the quick filter, the drawer keeps the
-         rest of the criteria in the same GET form. --}}
+    {{-- Search and filter stay together in one GET form so every criterion
+         remains available without adding controls to the list header. --}}
     <section class="master-card master-card--flat" aria-label="Search and filter projects">
-        <div class="master-list-bar">
-            <nav class="master-list-chips" aria-label="Quick project filters">
-                <a class="master-list-chip {{ $status === 'all' && $health === 'all' ? 'is-active' : '' }}"
-                    href="{{ route('projects.index', $keep(['status', 'health'])->all()) }}">All projects
-                    <span class="master-list-chip-count">{{ number_format($stats['total']) }}</span></a>
-                @foreach ($quickStatusOptions as $key => $label)
-                    <a class="master-list-chip {{ $status === $key ? 'is-active' : '' }}"
-                        href="{{ $statusUrl($key) }}">
-                        {{ $label }}
-                        <span class="master-list-chip-count">{{ number_format($quickStatusCount($key)) }}</span>
-                    </a>
-                @endforeach
-                @foreach ($quickHealthOptions as $key => $label)
-                    <a class="master-list-chip {{ $health === $key ? 'is-active' : '' }}"
-                        href="{{ $healthUrl($key) }}">
-                        <i class="fa-solid fa-circle project-health-dot project-health-dot--{{ $key }}" aria-hidden="true"></i>
-                        {{ \Illuminate\Support\Str::before($label, ' /') }}
-                        <span class="master-list-chip-count">{{ number_format($healthCounts[$key] ?? 0) }}</span>
-                    </a>
-                @endforeach
-            </nav>
-        </div>
-
         <form method="GET" action="{{ route('projects.index') }}">
             <div class="master-filter-row core-filter-toolbar">
                 <label class="master-search">
@@ -140,7 +89,7 @@
             </div>
 
             <x-drawer id="projectFiltersDrawer" title="Filter projects" eyebrow="Project filters"
-                subtitle="Narrow the list by status, client or health — the chips carry the search." size="medium">
+                subtitle="Narrow the list by status, client or health." size="medium">
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">The project</h3>
                     <div class="core-drawer-fields">

@@ -24,16 +24,26 @@
     $scope = ($dimensions[$dimension]['label'] ?? '') . ' × ' . strtolower($units[$unit] ?? '')
         . ' · ' . $measures[$measure];
 
-    /* Chips keep every choice on the page except the one they own: picking a
-       period must not silently drop the grouping, and picking a grouping must
-       not reset the dates. */
-    $baseQuery = collect($reportQuery)->except(['date_from', 'date_to'])->all();
-
-    $with = fn (array $overrides) => route('cashflows.reports', array_merge($baseQuery, $overrides));
+    /* The derived default window is already shown in the report heading. Count
+       dates as active only when a valid modern or legacy date window was asked
+       for, not just because the report always has an effective range. */
+    $reportDatesActive = \App\Helpers\DateRanges::normalise(request()->query('date_from')) !== null
+        || \App\Helpers\DateRanges::normalise(request()->query('date_to')) !== null
+        || \App\Helpers\DateRanges::normalise(request()->query('date')) !== null
+        || in_array(request()->query('period'), ['day', 'week', 'month', 'quarter', 'year'], true);
+    $dateFilterUrl = route('cashflows.reports', collect($reportQuery)
+        ->except(['date_from', 'date_to', 'date', 'period', 'page', 'saved_view'])
+        ->all());
 
     $filterCount = collect($appliedFilters)
         ->reject(fn ($chip) => in_array($chip['query'], ['date_from', 'date_to'], true))
-        ->count();
+        ->count() + (int) $reportDatesActive;
+
+    $removeAppliedUrl = function (array $chip) use ($reportQuery) {
+        $query = collect($reportQuery)->except([$chip['query'], 'page', 'saved_view']);
+
+        return route('cashflows.reports', $query->all());
+    };
 
     $multiCurrency = count($report['currencies']) > 1;
 
@@ -47,18 +57,9 @@
 
 <div class="cf cashflow-reports master-list">
 
-    {{-- ── the surface's controls: period chips, saved views, the builder ── --}}
+    {{-- ── the surface's controls: saved views and the report builder ── --}}
     <div class="master-card master-card--flat">
         <div class="master-list-bar">
-            <div class="master-list-chips">
-                @foreach ($dateRanges as $rangeKey => $range)
-                    <a class="master-list-chip {{ $activeRange === $rangeKey ? 'is-active' : '' }}"
-                        href="{{ $with(['date_from' => $range['from'], 'date_to' => $range['to']]) }}">
-                        {{ $dateRangeLabels[$rangeKey] }}
-                    </a>
-                @endforeach
-            </div>
-
             <div class="master-list-saved">
                 @foreach ($savedViews as $view)
                     <span class="master-list-saved-chip">
@@ -225,13 +226,21 @@
             @if ($filterCount > 0)
                 <div class="master-list-applied">
                     <span class="master-list-applied-title">Filtered by</span>
+                    @if ($reportDatesActive)
+                        <span class="master-list-applied-chip">
+                            <span class="master-list-applied-key">Dates</span>
+                            <span class="master-list-applied-value">{{ $dateFrom->format('d M Y') }} → {{ $dateTo->format('d M Y') }}</span>
+                            <a class="master-list-applied-x" href="{{ $dateFilterUrl }}"
+                                aria-label="Remove the report date range" title="Remove the report date range">&times;</a>
+                        </span>
+                    @endif
                     @foreach ($appliedFilters as $chip)
                         @continue(in_array($chip['query'], ['date_from', 'date_to'], true))
                         <span class="master-list-applied-chip">
                             <span class="master-list-applied-key">{{ $chip['label'] }}</span>
                             <span class="master-list-applied-value">{{ $appliedFilterLabels[$chip['key']] ?? $chip['value'] }}</span>
                             <a class="master-list-applied-x"
-                                href="{{ route('cashflows.reports', array_merge($reportQuery, [$chip['query'] => 'all', 'dimension' => $dimension])) }}"
+                                href="{{ $removeAppliedUrl($chip) }}"
                                 aria-label="Remove the {{ strtolower($chip['label']) }} filter"
                                 title="Remove the {{ strtolower($chip['label']) }} filter">&times;</a>
                         </span>

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Helpers\DateRanges;
 use App\Models\CashflowAccount;
 use App\Models\CashflowCategory;
 use App\Models\CashflowEntry;
@@ -126,9 +125,8 @@ class SalesInvoiceController extends Controller
             'received' => (float) ($figures->received ?? 0),
             'outstanding' => (float) ($figures->outstanding ?? 0),
             'overdue' => (float) ($figures->overdue ?? 0),
-            /* How many are still drafts — across the module, not the filtered
-               set, because the chip that asks for drafts is the one that makes
-               them the filtered set. */
+            /* How many drafts exist across the module, independent of the
+               current filter set; this is a module-wide summary figure. */
             'drafts' => SalesInvoice::query()->where('status', 'draft')->count(),
         ];
 
@@ -162,11 +160,7 @@ class SalesInvoiceController extends Controller
             'invoices' => $invoices,
             'stats' => $stats,
             'pageTotals' => $pageTotals,
-            'chipCounts' => $this->chipCounts($filters, $invoices->total()),
             'appliedChips' => app(SalesInvoiceFilters::class)->applied($filters),
-            'dateRanges' => DateRanges::presets(),
-            'dateRangeLabels' => DateRanges::LABELS,
-            'activeRange' => DateRanges::keyOf($filters['dateFrom'] ?? null, $filters['dateTo'] ?? null),
             'savedViews' => app(SavedViews::class)->forUser(Auth::id(), self::VIEW_MODULE),
             'ageingBuckets' => SalesInvoice::ageingBuckets(),
             'paymentLabels' => SalesInvoiceFilters::PAYMENT_LABELS,
@@ -744,48 +738,6 @@ class SalesInvoiceController extends Controller
             ->find($id);
 
         return $view ? app(SavedViews::class)->queryFor($view) : [];
-    }
-
-    /**
-     * How many rows each chip would show — asked of the same query the rows
-     * come from, with that chip's own dimension reset.
-     *
-     * @param  array<string, mixed>  $filters
-     * @return array<string, int>
-     */
-    /**
-     * The number each chip in the strip carries.
-     *
-     * A chip's count is the number of rows that chip would show, asked with the
-     * rest of the view kept: "Proforma 12" on a month view is twelve proformas
-     * in that month. Only the dimension the chip itself replaces is reset, so
-     * the counts and the click agree. The strip is four chips plus the periods,
-     * so this is four count queries — the payment, ageing and chase chips were
-     * removed from the strip, and the thirteen counts behind them with them.
-     *
-     * @param  array<string, mixed>  $filters
-     */
-    private function chipCounts(array $filters, int $all): array
-    {
-        $count = fn (array $overrides) => $this->filteredQuery(array_merge($filters, $overrides))->count();
-
-        $counts = [
-            'all' => $all,
-            'proforma' => $count(['type' => 'proforma']),
-            'cash' => $count(['type' => 'cash']),
-            'tax' => $count(['type' => 'tax']),
-            'draft' => $count(['status' => 'draft']),
-        ];
-
-        /* The period chips replace the dates they own, and keep everything else. */
-        foreach (DateRanges::presets() as $key => $range) {
-            $counts[$key] = $count([
-                'dateFrom' => $range['from'],
-                'dateTo' => $range['to'],
-            ]);
-        }
-
-        return $counts;
     }
 
     /** The accounts a receipt can land in. */

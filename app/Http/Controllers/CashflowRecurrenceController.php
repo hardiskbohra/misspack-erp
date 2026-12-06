@@ -60,8 +60,8 @@ class CashflowRecurrenceController extends Controller
 
         $filters = $this->filters->fromRequest($request);
 
-        /* **One query.** The figures, the chip counts and the rules table are
-           this builder or a clone of it; the to-do list below is the same
+        /* **One query.** The figures and the rules table are this builder or a
+           clone of it; the to-do list below is the same
            *filter object* applied to the rule each ask belongs to. One
            definition of the filters, four readouts, and a builder that is
            never a page — the page is taken by the filters themselves. */
@@ -72,17 +72,10 @@ class CashflowRecurrenceController extends Controller
 
         $figures = $this->figures->summary($query);
 
-        /* The chip counts are the one reading that needs its own builder: they
-           are counted with the state chip lifted, or each chip would report on
-           the state it is standing in rather than the state it offers. */
-        $stateCounts = $this->figures->stateCounts(
-            $this->filters->apply(CashflowRecurrenceRule::query(), $this->filters->withoutState($filters))
-        );
-
         $rules = $this->filters->page($query, $filters);
 
         /* The day's asks. These are the same rules the filters leave — a to-do
-           list that ignored the chips would be a second page inside this one —
+           list that ignored these filters would be a second page inside this one —
            read from their plans rather than from the rules table, with the
            filters applied to the rule each ask belongs to.
            Not as `rule_id in (select … from the rules query)`: the rules query
@@ -105,7 +98,6 @@ class CashflowRecurrenceController extends Controller
             'rules' => $rules,
             'due' => $due,
             'figures' => $figures,
-            'stateCounts' => $stateCounts,
             'stateOptions' => RecurrenceVocabulary::STATE_LABELS,
             'applied' => $applied,
             'filtered' => $applied !== [],

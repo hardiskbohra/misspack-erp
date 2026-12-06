@@ -674,7 +674,7 @@
 
 /* ==========================================================================
    PROJECT LIST — resources/views/projects/index.blade.php
-   The list is the shared master-list: the chips and the filter drawer in the
+   The list is the shared master-list: search and the filter drawer in the
    first card, the records in the second, the shell's own rhythm between them,
    and the shared table (density, column chooser, stacked cards on a phone).
    Everything here is composition and status colour — surfaces, borders, type

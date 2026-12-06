@@ -19,30 +19,13 @@
 @endpush
 
 @php
-    /* Which chips are lit, and what each one would show. The counts come from
-       the controller, asked of the same query the rows come from — a chip that
-       claims a number has to be showing it. */
-    $chipBase = collect(request()->except([
-        'invoice_type', 'status', 'payment', 'ageing', 'date_from', 'date_to', 'page', 'saved_view',
-    ]))->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-
-    $chipActive = [
-        'all' => $type === 'all' && $status === 'all' && $payment === 'all' && $ageing === 'all'
-            && blank($dateFrom) && blank($dateTo),
-        'proforma' => $type === 'proforma',
-        'tax' => $type === 'tax',
-        'cash' => $type === 'cash',
-        'draft' => $status === 'draft',
-    ];
-
     /* The applied strip is built from the same list of dimensions that filtered
        the query, so a filter that arrived by link — a saved view, a client
        record — is always visible and always removable. */
     $filtersActive = $appliedChips !== [];
 
-    /* Removing a chip drops the query keys it owns — one for a filter, both ends
-       for a period. The service says which, so the strip and the CSV's own
-       "Filtered by" line list the same filters in the same words. */
+    /* Removing an applied filter drops its query keys — one for a filter, both
+       ends for a period. The service owns that mapping for the list and CSV. */
     $chipUrl = function (array $keys) {
         $keep = collect(request()->except(array_merge($keys, ['page', 'saved_view'])))
             ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
@@ -95,46 +78,13 @@
                 <p class="master-stat-title">Drafts</p>
                 <p class="master-stat-value">{{ $stats['drafts'] }}</p>
                 <p class="master-sub">{{ \Illuminate\Support\Str::plural('invoice', $stats['drafts']) }} not sent yet</p>
-                <span class="tooltip-text">Across the module, not the filtered set — the chip that asks for drafts is the one that makes them the filtered set.</span>
+                <span class="tooltip-text">Across the module, not just this filtered set. Use the Status filter to narrow the list to drafts.</span>
             </div>
         </div>
     </div>
 
     <div class="master-card master-card--flat">
         <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $chipActive['all'] ? 'is-active' : '' }}"
-                    href="{{ route('sales-invoices.index', $chipBase->all()) }}">All invoices</a>
-                <a class="master-list-chip {{ $chipActive['proforma'] ? 'is-active' : '' }}"
-                    href="{{ route('sales-invoices.index', $chipBase->all() + ['invoice_type' => 'proforma']) }}">
-                    Proforma <span class="master-list-chip-count">{{ $chipCounts['proforma'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['tax'] ? 'is-active' : '' }}"
-                    href="{{ route('sales-invoices.index', $chipBase->all() + ['invoice_type' => 'tax']) }}">
-                    Tax <span class="master-list-chip-count">{{ $chipCounts['tax'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['cash'] ? 'is-active' : '' }}" href="{{ route('sales-invoices.index', $chipBase->all() + ['invoice_type' => 'cash']) }}">Cash <span class="master-list-chip-count">{{ $chipCounts['cash'] }}</span></a>
-                <a class="master-list-chip {{ $chipActive['draft'] ? 'is-active' : '' }}"
-                    href="{{ route('sales-invoices.index', $chipBase->all() + ['status' => 'draft']) }}">
-                    Drafts <span class="master-list-chip-count">{{ $chipCounts['draft'] }}</span>
-                </a>
-                {{-- Four chips, and nothing that repeats a filter the strip
-                     below already offers: the money questions (nothing
-                     received / partly paid / paid), how late it is, and who to
-                     chase are all in the filter row, where the ageing buckets
-                     read as the list they are. --}}
-
-                {{-- The periods read left to right, nearest first — the same four
-                     ranges every list gets from App\Helpers\DateRanges. --}}
-                @foreach ($dateRanges as $rangeKey => $range)
-                    <a class="master-list-chip {{ $activeRange === $rangeKey ? 'is-active' : '' }}"
-                        href="{{ route('sales-invoices.index', $chipBase->all() + ['date_from' => $range['from'], 'date_to' => $range['to']]) }}">
-                        {{ $dateRangeLabels[$rangeKey] }}
-                        <span class="master-list-chip-count">{{ $chipCounts[$rangeKey] ?? 0 }}</span>
-                    </a>
-                @endforeach
-            </div>
-
             <div class="master-list-saved">
                 @foreach ($savedViews as $view)
                     <span class="master-list-saved-chip">
@@ -572,7 +522,7 @@
                                     </p>
                                     <p class="master-list-empty-text">
                                         {{ $filtersActive
-                                            ? 'Adjust the search or the filters above — the counts on each chip show what is available.'
+                                            ? 'Adjust the search or filters above to widen the list.'
                                             : 'Raise a proforma to ask for the money, or a tax invoice once it is agreed.' }}
                                     </p>
                                     <div class="master-list-empty-actions">

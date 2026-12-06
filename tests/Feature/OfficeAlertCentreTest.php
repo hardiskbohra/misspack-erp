@@ -102,8 +102,11 @@ class OfficeAlertCentreTest extends TestCase
         $cards = $this->centreCards($response->getContent());
         $this->assertStringContainsString('SHP-1012 is on custom hold', $cards)
             && $this->assertStringContainsString('Client KYC waiting', $cards);
-        $response->assertSee('Open', false)             // tray chip
-            ->assertSee('settings/briefings', false);
+        $response->assertSee('name="state"', false)
+            ->assertSee('value="open" selected', false)
+            ->assertSee('settings/briefings', false)
+            ->assertDontSee('class="master-list-chips"', false)
+            ->assertDontSee('class="master-list-chip ', false);
 
         /* critical sorts above attention even though it was raised first */
         $critical = strpos($cards, 'SHP-1012');
@@ -128,21 +131,25 @@ class OfficeAlertCentreTest extends TestCase
         /* a nonsense filter value is refused, not silently dropped */
         $this->get(route('office-alerts.centre', ['state' => 'purple']))->assertSessionHasErrors(['state']);
 
-        /* the filter chips carry the SIBLING filters across: changing the
-           desk never drops the severity, and changing the tray never drops
-           the desk (the desk row's own chips legitimately re-target desk) */
-        $response = $this->get(route('office-alerts.centre', ['team' => 'operations', 'severity' => 'critical']));
-        preg_match_all('/href="([^"]+)"/', $response->getContent(), $href);
-        $deskRow = array_filter($href[1], fn ($u) => str_contains($u, 'team=sales'));
-        $this->assertNotEmpty($deskRow);
-        foreach ($deskRow as $u) {
-            $this->assertStringContainsString('severity=critical', $u);
+        /* The drawer submits all three dimensions together. The applied summary
+           removes one selection at a time while keeping its sibling filters. */
+        $response = $this->get(route('office-alerts.centre', ['team' => 'operations', 'severity' => 'critical']))->assertOk();
+        $content = $response->getContent();
+        foreach (['name="state"', 'name="team"', 'name="severity"', '2 active filters'] as $needle) {
+            $this->assertStringContainsString($needle, $content);
         }
-        $trayRow = array_filter($href[1], fn ($u) => str_contains($u, 'state=resolved'));
-        $this->assertNotEmpty($trayRow);
-        foreach ($trayRow as $u) {
-            $this->assertStringContainsString('team=operations', $u);
-        }
+        $this->assertStringContainsString('value="operations" selected', $content);
+        $this->assertStringContainsString('value="critical" selected', $content);
+        preg_match('~<div class="master-list-applied">(.*?)</div>~s', $content, $summary);
+        $this->assertNotEmpty($summary, 'The active tray filters have a removable summary.');
+        preg_match_all('/<a class="master-list-applied-x" href="([^"]+)"/', $summary[1], $matches);
+        $this->assertCount(2, $matches[1]);
+        $queries = array_map(function (string $url): array {
+            parse_str(parse_url(html_entity_decode($url), PHP_URL_QUERY) ?: '', $query);
+            return $query;
+        }, $matches[1]);
+        $this->assertContains(['severity' => 'critical'], $queries, 'Removing Desk keeps Severity.');
+        $this->assertContains(['team' => 'operations'], $queries, 'Removing Severity keeps Desk.');
         $this->assertDatabaseCount('office_alert_states', 0); // a filter never mutates reader state
     }
 

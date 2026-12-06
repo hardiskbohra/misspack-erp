@@ -3,6 +3,25 @@
 @section('page-title', 'Stock reconciliation')
 @push('styles')<link rel="stylesheet" href="{{ $assetVer('assets/css/stock.css') }}">@endpush
 @section('content')
+@php
+    $archiveStatusOptions = ['active' => 'Active items', 'archived' => 'Archived items', 'all' => 'All items'];
+    $stockFilterOptions = [
+        'all' => 'All stock states',
+        'in_stock' => 'In stock',
+        'zero' => 'Zero balance',
+        'expired' => 'Expired with stock',
+        'expiring' => 'Expires within 30 days',
+    ];
+    $filtersActive = $search !== '' || $status !== 'active' || $filter !== 'all';
+    $filterUrl = function (string $key) {
+        $query = collect(request()->query())->except([$key, 'page'])
+            ->reject(fn ($value, $name) => $value === null || $value === ''
+                || ($name === 'filter' && $value === 'all')
+                || ($name === 'status' && $value === 'active'));
+
+        return route('stock.index', $query->all());
+    };
+@endphp
 <div class="stock master-list">
     <header class="master-card master-header stock-header">
         <div><p class="stock-eyebrow">Operations · single location</p><h1>Stock reconciliation</h1><p class="master-sub">Track company-owned stock by product, variant and batch. All movements are entered manually.</p></div>
@@ -22,15 +41,47 @@
     @include('stock.partials.errors')
     <section class="master-card master-card--flat stock-section">
         <div class="stock-section-heading"><div><h2 class="master-section-title">Stock register</h2><p class="master-sub">One row per product, variant and batch. Archived items retain their balances and history.</p></div></div>
-        <nav class="master-list-chips" aria-label="Filter items by archive status">@foreach(['active' => 'Active', 'archived' => 'Archived', 'all' => 'All items'] as $key => $label)<a class="master-list-chip {{ $status === $key ? 'is-active' : '' }}" href="{{ route('stock.index', ['status' => $key, 'filter' => $filter, 'search' => $search]) }}" @if($status === $key) aria-current="page" @endif>{{ $label }}</a>@endforeach</nav>
         <form method="GET" action="{{ route('stock.index') }}" class="stock-filter">
-            <input type="hidden" name="status" value="{{ $status }}">
-            <div class="master-field"><label class="master-label" for="stockSearch">Search</label><input class="master-input" id="stockSearch" name="search" value="{{ $search }}" placeholder="Product, SKU, variant or batch"></div>
-            <div class="master-field"><label class="master-label" for="stockFilter">Stock status</label><select class="master-select" id="stockFilter" name="filter">
-                @foreach(['all' => 'All items', 'in_stock' => 'In stock', 'zero' => 'Zero balance', 'expired' => 'Expired with stock', 'expiring' => 'Expires within 30 days'] as $key => $label)<option value="{{ $key }}" @selected($filter === $key)>{{ $label }}</option>@endforeach
-            </select></div>
-            <button class="master-btn master-btn-primary" type="submit">Apply</button>
-            @if($search !== '' || $filter !== 'all')<a class="master-btn master-btn-soft" href="{{ route('stock.index', ['status' => $status]) }}">Clear</a>@endif
+            <div class="master-filter-row">
+                <div class="master-search">
+                    <label class="sr-only" for="stockSearch">Search stock items</label>
+                    <input class="master-input" id="stockSearch" name="search" value="{{ $search }}" placeholder="Product, SKU, variant or batch">
+                    <button class="master-btn master-btn-primary" type="submit">Search</button>
+                </div>
+                <x-filter-trigger drawer="stockFiltersDrawer" label="Filters" :count="(int) ($search !== '') + (int) ($status !== 'active') + (int) ($filter !== 'all')" />
+            </div>
+            <x-drawer id="stockFiltersDrawer" title="Filter stock items" eyebrow="Stock register" subtitle="Narrow the register by archive state, balance, or expiry." size="medium">
+                <section class="core-drawer-section">
+                    <h3 class="core-drawer-section-title">Stock</h3>
+                    <div class="core-drawer-fields">
+                        <div class="master-field"><label class="master-label" for="stockArchiveStatus">Archive status</label><select class="master-select" id="stockArchiveStatus" name="status">
+                            @foreach($archiveStatusOptions as $key => $label)<option value="{{ $key }}" @selected($status === $key)>{{ $label }}</option>@endforeach
+                        </select></div>
+                        <div class="master-field"><label class="master-label" for="stockFilter">Stock status</label><select class="master-select" id="stockFilter" name="filter">
+                            @foreach($stockFilterOptions as $key => $label)<option value="{{ $key }}" @selected($filter === $key)>{{ $label }}</option>@endforeach
+                        </select></div>
+                    </div>
+                </section>
+                <x-slot:footer>
+                    @if($filtersActive)<a class="master-btn master-btn-soft" href="{{ route('stock.index') }}">Reset</a>@endif
+                    <button class="master-btn master-btn-primary" type="submit">Apply filters</button>
+                </x-slot:footer>
+            </x-drawer>
+            @if($filtersActive)
+                <div class="master-list-applied">
+                    <span class="master-list-applied-title">Filtered by</span>
+                    @if($search !== '')
+                        <span class="master-list-applied-chip"><span class="master-list-applied-key">Search</span><span class="master-list-applied-value">{{ $search }}</span><a class="master-list-applied-x" href="{{ $filterUrl('search') }}" aria-label="Remove the search filter" title="Remove the search filter">&times;</a></span>
+                    @endif
+                    @if($status !== 'active')
+                        <span class="master-list-applied-chip"><span class="master-list-applied-key">Archive status</span><span class="master-list-applied-value">{{ $archiveStatusOptions[$status] ?? $status }}</span><a class="master-list-applied-x" href="{{ $filterUrl('status') }}" aria-label="Remove the archive status filter" title="Remove the archive status filter">&times;</a></span>
+                    @endif
+                    @if($filter !== 'all')
+                        <span class="master-list-applied-chip"><span class="master-list-applied-key">Stock status</span><span class="master-list-applied-value">{{ $stockFilterOptions[$filter] ?? $filter }}</span><a class="master-list-applied-x" href="{{ $filterUrl('filter') }}" aria-label="Remove the stock status filter" title="Remove the stock status filter">&times;</a></span>
+                    @endif
+                    <a class="master-list-applied-clear" href="{{ route('stock.index') }}">Clear all filters</a>
+                </div>
+            @endif
         </form>
         <div class="master-table-wrap"><table class="master-table ui-mobile-cards stock-table">
             <thead><tr><th scope="col">Product</th><th scope="col">Variant</th><th scope="col">Batch / expiry</th><th scope="col">On hand</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
@@ -40,7 +91,7 @@
                     <td data-label="Batch / expiry">{{ $item->batch_code ?: 'No batch specified' }}<span class="master-sub">@if($item->expires_on) Expires {{ $item->expires_on->format('d M Y') }} @if($item->expiryState()) · <strong class="stock-expiry">{{ $item->expiryState() === 'expired' ? 'Expired' : 'Expiring soon' }}</strong>@endif @else No expiry recorded @endif</span></td>
                     <td data-label="On hand" class="stock-number"><strong>{{ $item->quantity_on_hand }}</strong> {{ $item->unit }}</td>
                     <td data-label="Action"><div class="stock-row-actions"><a class="master-btn master-btn-soft" href="{{ route('stock.items.show', $item) }}">View ledger</a>@if(auth()->user()->hasPermission('operations.manage')) @if($item->archived_at)<a class="master-btn master-btn-soft" href="{{ route('stock.items.show', $item) }}#stockRestore">Restore</a>@else<a class="master-btn master-btn-soft" href="{{ route('stock.items.edit', $item) }}">Edit</a><a class="master-btn master-btn-soft" href="{{ route('stock.items.show', $item) }}#stockArchive">Delete</a>@endif @endif</div></td></tr>
-            @empty<tr><td colspan="5"><div class="master-empty-state"><i class="fa-solid fa-box-open" aria-hidden="true"></i><p>{{ $search !== '' || $filter !== 'all' ? 'No stock items match these filters.' : ($status === 'archived' ? 'No archived stock items.' : 'No stock items have been recorded yet.') }}</p>@if(auth()->user()->hasPermission('operations.manage') && $status !== 'archived' && $search === '' && $filter === 'all')<a class="master-btn master-btn-primary" href="{{ route('stock.items.create') }}">Add the first item</a>@endif</div></td></tr>@endforelse</tbody>
+            @empty<tr><td colspan="5"><div class="master-empty-state"><i class="fa-solid fa-box-open" aria-hidden="true"></i><p>{{ $search !== '' || $filter !== 'all' ? 'No stock items match these filters.' : ($status === 'archived' ? 'No archived stock items.' : ($status === 'all' ? 'No stock items have been recorded yet.' : 'No active stock items.')) }}</p>@if(auth()->user()->hasPermission('operations.manage') && $status !== 'archived' && $search === '' && $filter === 'all')<a class="master-btn master-btn-primary" href="{{ route('stock.items.create') }}">Add the first item</a>@endif</div></td></tr>@endforelse</tbody>
         </table></div>
         <x-pagination :items="$items" />
     </section>

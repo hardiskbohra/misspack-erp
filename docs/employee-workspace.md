@@ -87,8 +87,9 @@ an employee login is staff, not an attacker.
 
 `Users → the folder icon` — `/users/{user}` — is the record: identity, contact,
 employment, bank, and then a tab per question — Overview, Details, **Salary**
-(the ledger months and the payslips, together), Documents, Work. `Users` list has
-role chips (Everyone / Office / Employees) with counts.
+(the ledger months and the payslips, together), Documents, Work. The `Users` list keeps search visible and puts role, department, employment status,
+employee code and joining-period criteria in the shared filter drawer; active
+criteria appear below as independently removable filters.
 
 There is **no separate payslips tab**. A payslip *is* a month of the salary, and
 a tab of its own listed the same months one click away from the entries that paid

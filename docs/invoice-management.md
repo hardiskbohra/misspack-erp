@@ -22,8 +22,8 @@ opening received  +  direct net receipts  +  allocated document-currency receipt
   customer receipts, even when older rows retain invoice or client links. They stay
   on the bank/vendor ledger and are excluded from customer financial views.
 - `SalesInvoice::receivedSql()` is the SQL expression of the same sum, for the queries
-  that must not hydrate a row per invoice (the figures, the chips, the CSV, the
-  payment filter).
+  that must not hydrate a row per invoice (the figures, the CSV and the payment
+  filter).
 - `SalesInvoice::receivedAmount()` computes it on a loaded model;
   `scopeWithReceived()` adds it as `received_credit` / `received_debit` for a list;
   `balanceDue()` is `payableTotal() − receivedAmount()`, floored at zero.
@@ -98,8 +98,8 @@ One vocabulary, on the model: `ageingBuckets()` — `current`, `1_30`, `31_60`,
 `61_90`, `90_plus`, with the filter's labels next to them. A row's bucket comes from
 `ageingBucket()`; `isOverdue()` is `balanceDue() > 0.01` and the due date in the past,
 and it is **false** for a draft or a cancelled invoice (the office has already decided
-about those). The chip, the filter, the figures and the CSV all use these — a second
-spelling is how the list and the statement started disagreeing.
+about those). The row badge, drawer filter, figures and CSV all use these — a
+second spelling is how the list and the statement started disagreeing.
 
 Every date these methods are handed — and the one `lastRemindedAt()` hands back — is a
 `\DateTimeInterface`, never a Carbon interface. `?CarbonInterface` reads stricter and is a
@@ -126,20 +126,20 @@ nobody clicked a word a month ago.
 
 ## The listing
 
-`resources/views/sales_invoices/index.blade.php` wears the shared chrome
-(`.master-list`, `.master-stats`, `.master-list-bar`, `.master-list-chips`,
-`.master-filter-row`, `.master-list-toolbar`, the pinned table) exactly as the
-cashflow listing does. The module contributes no list styling of its own — see
-**The sheet** below.
+`resources/views/sales_invoices/index.blade.php` wears the shared list chrome
+(`.master-list`, `.master-stats`, `.master-list-bar`, `.master-filter-row`,
+`.master-list-toolbar`, the pinned table) exactly as the cashflow listing does.
+Search stays visible; the drawer holds the list criteria, and the applied-filter
+summary makes each selected criterion removable. The module contributes no list
+styling of its own — see **The sheet** below.
 
 Capability, all from the listing:
 
-- **chips with counts** — All invoices · Proforma · Tax · Drafts, plus one chip per
-  `DateRanges::presets()` period. A chip's count is what that chip would show, asked
-  with the rest of the view kept. The money questions (nothing received · partly paid ·
-  paid), how late it is (the five ageing buckets) and who to chase (due within 7 days ·
-  not nudged in a week · nudged this week) are one select each in the filter row, not
-  chips: the strip was seven chips of noise over filters the row already offers;
+- **filters without quick links or count queries** — invoice type, status, client,
+  project, currency, GST type, portal state, payment, ageing, chase and both date
+  ranges are selected in the drawer. Search remains in the toolbar. The summary
+  names active filters and removes one criterion at a time while preserving the
+  rest;
 - **saved views** (`SavedViews`, module `sales-invoices`) — the query is the view, and
   `?saved_view=ID` redirects into it;
 - **filters** — search, type, status, client, project, payment, ageing, invoice date
@@ -247,10 +247,10 @@ a reminder that links to a 404 is worse than one with no link at all. The office
 may edit the text in the dialog before sending; the model's version is what is
 logged when they do not.
 
-**The chase worklist** is a filter like any other (`SalesInvoiceFilters::CHASE_KEYS`),
-with a chip and a count for each:
+**The chase worklist** is a set of drawer options (`SalesInvoiceFilters::CHASE_KEYS`),
+with no quick-link count queries:
 
-| Chip | The question |
+| Drawer option | The question |
 | --- | --- |
 | Due within 7 days | still owed, and falling due this week — the diary |
 | Not nudged in a week | still owed, and nobody has asked in seven days — the conscience |

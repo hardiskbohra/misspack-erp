@@ -141,7 +141,6 @@ class ShipmentController extends Controller
             'partyFields' => ShipmentPartyDirectory::PARTIES,
             'partyNames' => $this->partyNames(),
             'attention' => $attention,
-            'attentionCounts' => $this->attentionCounts($request),
             'savedViews' => $savedViews->forUser(Auth::id(), 'shipments'),
             'statusModalShipment' => $statusModalShipment,
             'documentTypes' => ShipmentDocuments::labels(),
@@ -1421,23 +1420,6 @@ class ShipmentController extends Controller
             ->when($fromDate, fn ($q) => $q->whereDate('pickup_date', '>=', $fromDate))
             ->when($toDate, fn ($q) => $q->whereDate('pickup_date', '<=', $toDate))
             ->when($withAttention, fn ($q) => $q->attention($request->query('attention')));
-    }
-
-    /**
-     * How many shipments sit behind each "needs attention" chip, using the
-     * filters already on screen — so the counts never lie about the list.
-     *
-     * @return array<string, int>
-     */
-    private function attentionCounts(Request $request): array
-    {
-        $counts = [];
-
-        foreach (['needs_attention', 'overdue', 'due_soon', 'hold', 'docs_pending', 'eway_expiring'] as $type) {
-            $counts[$type] = $this->filteredQuery($request, false)->attention($type)->count();
-        }
-
-        return $counts;
     }
 
     /**

@@ -44,7 +44,7 @@ Refresh any office page once so `ensureToday`/payload runs. Delete later with
 | MC-MOB-09 | Receipt modal, notch phone, iPhone 12 Pro | Scroll to the bottom of the sheet | Footer action buttons sit **above** the home-indicator safe area; last input not hidden behind the keyboard when focused (browser resizes the sheet) |
 | MC-MOB-10 | Receipt modal, iPad Mini 768 | Open the same modal at 768px | Desktop layout returns: modalcentred dialog with table columns — the mobile sheet must not leak up |
 | MC-MOB-11 | Delivery-receipt history at 375 | Scroll the past-receipts cards on shipment detail | Card header and footer **wrap** onto two lines gracefully; status chips stay one-per-line; no text clipped |
-| MC-MOB-12 | Packaging lists `/packaging-lists` at 375 | Index filters → open a list → form edit | Filter chips scroll/snap horizontally as designed; the items table scrolls *inside* its wrapper (allowed by contract); form inputs full-width; submit row reachable |
+| MC-MOB-12 | Packaging lists `/packaging-lists` at 375 | Open the shared filter drawer, apply Status and Transport mode, inspect the removable summary, then open a list and edit it | Drawer controls and summary fit the phone; removing one filter preserves its sibling; the items table scrolls *inside* its wrapper (allowed by contract); form inputs full-width; submit row reachable |
 | MC-MOB-13 | Packaging label preview at 375 | Open the label/print view | Fixed-width label area scrolls horizontally by design (print artefact, exempt); the surrounding page does not; back link tappable |
 | MC-MOB-14 | All five surfaces, 375→768 landscape flip | Rotate to landscape and back | Layout re-composes without a refresh; no orphaned horizontal bars after rotation |
 
@@ -59,8 +59,8 @@ Seed the three manual alerts first (tinker block above). Also submit one real KY
 | MC-NC-01 | Bell (topbar) | Click the bell | Dropdown lists the seeded alerts; footer shows **"Open the notification centre"**; badge count matches open unsnoozed items |
 | MC-NC-02 | Bell footer | Click the centre link | `/office-alerts/centre` opens; heading "Notification centre"; stat strip shows Open / Needs action / Snoozed / Resolved counts |
 | MC-NC-03 | Centre default view | Read the default tray | **Open (all desks)** items listed, newest critical first (severity CASE order); the seeded cards show title, body, desk chip, severity tone colour (red/amber/blue) |
-| MC-NC-04 | Tray chips | Click **Snoozed**, then **Resolved** | URL updates (`?state=snoozed`, `?state=resolved`); lists switch; empty trays show the "Nothing waiting"-style empty state, not a blank page |
-| MC-NC-05 | Desk + severity chips | Pick *Sales* desk, then *Needs action* severity | Both active chips highlighted; URL carries both (`team=sales&severity=critical`); then click *Resolved* tray — **desk and severity survive the tray change** (shareable URL), and vice versa |
+| MC-NC-04 | Tray filter | Open the shared drawer, choose **Snoozed**, then **Resolved**, applying each selection | URL updates (`?state=snoozed`, `?state=resolved`); lists switch; empty trays show the "Nothing waiting"-style empty state, not a blank page |
+| MC-NC-05 | Desk + severity filters | In the shared drawer, pick *Sales* desk and *Needs action* severity, then Apply | The removable summary names both; URL carries both (`team=sales&severity=critical`); removing either criterion preserves the other. Changing the tray in the drawer keeps the desk and severity (shareable URL) |
 | MC-NC-06 | Shareable URL | Copy room URL with filters set, open in a new tab | Identical filtered view loads — no session-only state |
 | MC-NC-07 | Ack from the centre (JS on) | On the *Manual QA — custom hold* card click **Mark read** (ack-required alerts use this label) | Card vanishes from Open; flash/status confirms; **resolved tray** shows it with *"acknowledged by {your name}"* and timestamp |
 | MC-NC-08 | Ack with JS disabled (or DevTools network offline→ordinary form) | Disable JavaScript, repeat ack on the *KYC waiting* card | Plain form POST → **302 back to the centre** with status flash (no JSON rendered in the browser); resolved row present |
@@ -71,7 +71,7 @@ Seed the three manual alerts first (tinker block above). Also submit one real KY
 | MC-NC-13 | Employee wall | Sign in as the **employee**, visit the URL directly | Redirected to their own dashboard (office middleware), never the centre; bell never renders for them anywhere |
 | MC-NC-14 | Settings off | As settings manager, disable briefings in **Settings → Briefings**, reload centre | Centre shows the *disabled* banner with a link back to settings instead of the trays; bell unread = 0. Re-enable afterwards |
 | MC-NC-15 | Bell regression | Back at any page, click a bell item's link; wait for/raise a critical ack-required alert | Bell item navigation works; the critical modal popup still appears once and acks/snoozes through the same endpoints (JSON flow unchanged) |
-| MC-NC-16 | Centre at 375 | Filter rows + card actions on a phone | Chips wrap/tap cleanly; card action buttons (Got it / snooze presets) full-width tappable; nothing overflows |
+| MC-NC-16 | Centre at 375 | Open the filter drawer and inspect the applied summary, then use card actions | Drawer and active criteria remain reachable; applied-filter removals wrap cleanly; card action buttons (Got it / snooze presets) full-width tappable; nothing overflows |
 
 **Fail signals for Part 2:** resolved items that lose the resolver's name; filters that reset each other; JSON dumped to the browser on form posts; employees reaching the page; the bell badge disagreeing with the Open tray; the snoozed card reappearing in Open before its wake time.
 

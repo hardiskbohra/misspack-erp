@@ -21,21 +21,20 @@ next door, and it is gone. The page is now:
 ```
 .project.project-index.master-list
 ├── .master-stats                 four .master-stat--flat tiles
-├── section.master-card           the chips, the search, the drawer  (aria-label="Search and filter projects")
+├── section.master-card           search, the drawer and applied summary  (aria-label="Search and filter projects")
 └── section.master-card.master-table-card   the records             (aria-label="Project records")
 ```
 
 - **The rhythm is the shell's.** The 24px between the two cards is
   `.master-list > .master-card + .master-card` in `master-list.css`. The module
   sheet declares no margin, padding or surface for `.master-card`,
-  `.master-list`, `.master-stat`, `.master-table`, `.master-list-chip` or
-  `.master-modal` — a second definition of the gap is how the two drift.
-- **The criteria live in one place.** Status and health are quick chips in the
-  card's bar; the search sits in the GET form; everything else (status, health,
-  client) is in the `projectFiltersDrawer`, opened by the shared
-  `<x-filter-trigger>`. A chip changes only what it owns and carries the rest
-  of the query with it, so the header's `Applied filters` strip can remove any
-  one criterion without dropping the others.
+  `.master-list`, `.master-stat`, `.master-table` or `.master-modal` — a second
+  definition of the gap is how the two drift.
+- **The criteria live in one place.** Search stays visible in the GET form;
+  status, health and client are selected in the `projectFiltersDrawer`, opened
+  by the shared `<x-filter-trigger>`. The applied summary makes each active
+  criterion removable without dropping its siblings. There are no quick status
+  or health links and no per-option tally queries.
 - **One row is one project.** `Project` cell (name, number, a priority chip
   when the priority is worth saying), client, stage with its progress bar,
   owner, target date (red once it is late and the project is still open),
@@ -246,17 +245,17 @@ fact the check reads, not a decoration.
 
 | Fact | Written by | Read by |
 | --- | --- | --- |
-| how many projects are in each status / health | `ProjectController::index()`'s two grouped queries | the left "figures" row, the status/health chips, the filter drawer |
+| how many projects are in each status | `ProjectController::index()`'s one grouped status query | the left figures row; the drawer filters status and health without separate option-count queries |
 | whether the client sees this project | `projects.show_client_portal`, written by the project form | the login portal's dashboard, project list and record; the office record's *Client portal* card |
 | what a project is worth, and what it may spend | `Project::estimatedValue()` (tax invoices + un-converted proformas) and `Project::budgetAmount()` (purchase orders + bills) — derived from the documents, not a column; the `estimated_value` / `budget_amount` columns are gone | the Value cell, the quick-details drawer (Estimated + Budget), the record page's stat row, the *Money at a glance* card |
 | what has been received and spent | `Project::paymentTotals()` (`cashflowEntries` — the ledger is the source of truth for money movement; the `project_payments` table that used to add a second copy is gone) | the stat row, the quick-details drawer, the Payments panel |
 | what a row's relations are | the list's `with([...])` | the row, the drawer — `paymentTotals()` reuses the eager load instead of querying per project |
 
-The four figures are derived from the grouped counts (`total` is their sum,
-`waiting` is client + vendor), so a chip's tally and a tile's number can never
-disagree, and the list pays for two grouped queries instead of four
-`COUNT(*)` round trips. The list paginates at 25 with `withQueryString()`, the
-module's size, so a chip click keeps its page context.
+The four figures are derived from the grouped status counts (`total` is their
+sum, `waiting` is client + vendor). The list uses one grouped query for its
+status figures and no separate health-count query to decorate removed quick
+links. It paginates at 25 with `withQueryString()`, so drawer filters and search
+keep their page context.
 
 ## What the module sheet owns
 
@@ -308,9 +307,11 @@ Everything the record page renders is in scope. The overview owns administrator 
 
 `tools/checks/projects-check.cjs` (60 checks) pins the composition above: the
 root is the master-list, the two cards sit in that order, the gap is not
-declared in the module's sheet, every chip carries its tally, the columns are
-named in the order the table draws them, the figures come from the grouped
-rows, the row's relations are eager-loaded and `paymentTotals()` reuses them,
+declared in the module's sheet, drawer controls and removable applied filters
+match the query, there are no status/health quick-filter links or per-option
+tallies, the columns are named in the order the table draws them, the figures
+come from the grouped rows, the row's relations are eager-loaded and
+`paymentTotals()` reuses them,
 the row says it is a link, the module sheet declares no shell class and keeps
 every portal class, the dialog is the shared modal opened through
 `MasterModal`, and every route the screen links to is registered — and the

@@ -36,8 +36,10 @@ raised ──● open ──[Mark read / Got it]──▶ resolved (keeps who & 
 
 The centre filters by **tray** (open / snoozed / resolved), **desk**
 (office-wide / sales / operations / accounts) and **severity** (needs action /
-follow up / FYI). Filter chips are links — every filter state is a shareable URL,
-and changing one filter never drops the other two.
+follow up / FYI). These criteria live in the filter drawer; the filter trigger
+shows how many are active, and the applied summary below names each selected
+criterion and removes it independently while keeping its siblings. Reset clears
+the whole selection, and the resulting filters remain shareable in the URL.
 
 ## Scope rules that already existed (unchanged)
 

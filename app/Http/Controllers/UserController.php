@@ -230,6 +230,8 @@ class UserController extends Controller
         $perPage = (int) $request->get('per_page', 10);
         $available = $this->availableFilters();
         $chips = $this->filterChips($filters, $available);
+        $roleCounts = $this->roleCounts();
+        $stats = $this->stats($roleCounts);
 
         $query = $this->counting($this->filtered($filters, $available));
 
@@ -243,8 +245,8 @@ class UserController extends Controller
             'filterChips' => $chips,
             'perPage' => $perPage,
             'roles' => User::ROLES,
-            'roleCounts' => $this->roleCounts(),
-            'stats' => $this->stats(),
+            'roleCounts' => $roleCounts,
+            'stats' => $stats,
             'departments' => $this->departments(),
             'employmentTypes' => User::EMPLOYMENT_TYPES,
             'employmentStatuses' => User::EMPLOYMENT_STATUSES,
@@ -450,9 +452,8 @@ class UserController extends Controller
      *
      * @return array<string, int|float>
      */
-    private function stats(): array
+    private function stats(array $counts): array
     {
-        $counts = $this->roleCounts();
         $hasRole = $this->hasColumn('role');
 
         /* What left the company for the team this month, read through the same
@@ -571,7 +572,7 @@ class UserController extends Controller
         );
     }
 
-    /** How many of each role — the counts the role chips carry. */
+    /** Role totals used by the summary tiles and the last-administrator guard. */
     private function roleCounts(): array
     {
         $counts = ['all' => User::query()->count()];

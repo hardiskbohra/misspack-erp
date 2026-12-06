@@ -75,8 +75,12 @@ async function main() {
         await page.locator('[data-bulk-clear]').click();
         assert.equal(await page.locator('[data-bulk-bar]').isVisible(), false);
 
-        const debit = page.locator('.master-list-chip').filter({ hasText: /^\s*Debit\b/ });
-        await Promise.all([page.waitForURL(url => url.searchParams.get('transaction_type') === 'debit'), debit.click()]);
+        await page.locator('[data-drawer-open="cashflowFiltersDrawer"]').click();
+        await page.locator('#cashflowFilterDirection').selectOption('debit');
+        await Promise.all([
+            page.waitForURL(url => url.searchParams.get('transaction_type') === 'debit'),
+            page.locator('#cashflowFiltersDrawer').getByRole('button', { name: 'Apply filters' }).click(),
+        ]);
         assert.deepEqual(await groups(page), [
             ['Yesterday', 1, ['Yesterday entry']], ['2 days ago', 1, ['Two days entry']],
             ['Last week', 1, ['Last week recent']], ['This month', 1, ['This month recent']],
@@ -87,6 +91,28 @@ async function main() {
         assert.match(await page.locator('.master-list-hint').innerText(), /Oldest first.*grouped by date/i);
         console.log(`PASS ${width}px: ordered groups and page counts, debit filter, bulk selection and oldest-first`);
     }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(new URL('/cashflows/reports?dimension=project&period_unit=month&measure=credit&comparison=previous&date_from=2026-10-01&date_to=2026-10-31&search=Today&documents=missing', base).href,
+        { waitUntil: 'domcontentloaded' });
+    assert.equal(await page.locator('.master-list-applied-chip').filter({ hasText: 'Dates' }).count(), 1);
+    assert.equal(await page.locator('[data-drawer-open="cashflowReportFiltersDrawer"]').getAttribute('aria-label'), 'Open report options, 3 active filters');
+    await Promise.all([page.waitForURL(url => !url.searchParams.has('documents')
+        && url.searchParams.get('search') === 'Today'
+        && url.searchParams.get('date_from') === '2026-10-01' && url.searchParams.get('date_to') === '2026-10-31'
+        && url.searchParams.get('dimension') === 'project' && url.searchParams.get('comparison') === 'previous'),
+    page.getByRole('link', { name: 'Remove the documents filter' }).click()]);
+    await Promise.all([page.waitForURL(url => !url.searchParams.has('search')
+        && url.searchParams.get('date_from') === '2026-10-01' && url.searchParams.get('date_to') === '2026-10-31'
+        && url.searchParams.get('dimension') === 'project' && url.searchParams.get('comparison') === 'previous'),
+    page.getByRole('link', { name: 'Remove the search filter' }).click()]);
+    await Promise.all([page.waitForURL(url => !url.searchParams.has('date_from') && !url.searchParams.has('date_to')
+        && url.searchParams.get('dimension') === 'project' && url.searchParams.get('period_unit') === 'month'
+        && url.searchParams.get('measure') === 'credit' && url.searchParams.get('comparison') === 'previous'),
+    page.getByRole('link', { name: 'Remove the report date range' }).click()]);
+    assert.equal(await page.locator('.master-list-applied').count(), 0, 'Removing report dates clears the summary but keeps report shape');
+    console.log('PASS report drawer summaries: removing one criterion retains siblings, grouping, comparison and period settings');
+
     assert.deepEqual(errors, [], 'No uncaught browser JavaScript errors');
     await browser.close();
 }

@@ -65,6 +65,54 @@ class StockReconciliationTest extends TestCase
         return $count->lines->mapWithKeys(fn ($line) => [$line->id => ['counted_qty' => $quantity, 'reason' => $reason]])->all();
     }
 
+    public function test_stock_list_filters_use_drawers_and_removal_preserves_sibling_criteria(): void
+    {
+        $active = $this->makeItem('Amber 100ml', 'ACTIVE-B', '10');
+        $this->makeItem('Blue 200ml', 'ACTIVE-BLUE', '0');
+        $archived = $this->makeItem('Blue 200ml', 'ARCHIVE-B', '0');
+        $this->delete(route('stock.items.destroy', $archived), [
+            'reason' => 'Archive the empty fixture batch',
+            'record_revision' => $archived->record_revision,
+            'ledger_version' => $archived->ledger_version,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->get('/stock?search=Blue&status=archived&filter=zero&page=1')
+            ->assertOk()
+            ->assertSee('Filter stock items')
+            ->assertSee('Archive status')
+            ->assertSee('Stock status')
+            ->assertSee('Blue 200ml')
+            ->assertDontSee('Amber 100ml')
+            ->assertSee('aria-label="Open filters, 3 active filters"', false)
+            ->assertSee('Remove the search filter')
+            ->assertSee('Remove the archive status filter')
+            ->assertSee('Remove the stock status filter')
+            ->assertSee(route('stock.index', ['search' => 'Blue', 'filter' => 'zero']));
+
+        // This is the URL behind the archive-status remove control: search and
+        // stock state survive, while the selected status and pagination do not.
+        $this->get(route('stock.index', ['search' => 'Blue', 'filter' => 'zero']))
+            ->assertOk()->assertSee('ACTIVE-BLUE')->assertDontSee('ARCHIVE-B');
+
+        // The explicit all-items scope differs from the default active-only
+        // scope, so removing search must retain it with the stock-state filter.
+        $this->get('/stock?search=Blue&status=all&filter=zero&page=2')
+            ->assertOk()
+            ->assertSee('aria-label="Open filters, 3 active filters"', false)
+            ->assertSee(route('stock.index', ['status' => 'all', 'filter' => 'zero']));
+
+        $count = $this->createCount($active);
+        $this->get(route('stock.counts.index', ['status' => 'draft']))
+            ->assertOk()
+            ->assertSee('Filter physical counts')
+            ->assertSee('Count status')
+            ->assertSee($count->number())
+            ->assertSee('Remove the count status filter')
+            ->assertSee(route('stock.counts.index'));
+        $this->get(route('stock.counts.index', ['status' => 'submitted']))
+            ->assertOk()->assertDontSee($count->number());
+    }
+
     public function test_opening_batch_identity_and_fixed_point_manual_ledger(): void
     {
         $item = $this->makeItem();

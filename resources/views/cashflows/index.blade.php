@@ -24,12 +24,8 @@
 @endpush
 
 @php
-    /* The strip below is drawn from the module's filter vocabulary
-       (App\Services\CashflowFilters): every dimension that narrowed the query
-       arrives here as a chip with the name it filtered by, whether it came
-       from a control on this page, a saved view, or a report cell the operator
-       clicked to see the rows behind a total. The date pair is one filter and
-       keeps its own chip (it names a period, not a value). */
+    /* The applied-filter summary uses the module's vocabulary, including
+       criteria that arrived through a saved view or a report drill-down. */
     $appliedChips = collect($appliedFilters)
         ->reject(fn ($chip) => in_array($chip['query'], ['date_from', 'date_to'], true))
         ->map(function ($chip) use ($appliedFilterLabels) {
@@ -44,27 +40,6 @@
        and the same list decides that, so the two can never disagree. */
     $filtersActive = $appliedChips->isNotEmpty() || filled($dateFrom) || filled($dateTo);
 
-    /* The quick-view chips are filters too: clicking one replaces the chip
-       dimension it owns and keeps everything else. */
-    $chipBase = collect(request()->except([
-        'transaction_type', 'accounting_status', 'date_from', 'date_to', 'documents', 'page', 'saved_view',
-    ]))->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-
-    /* The period chips are the shared ranges (App\Helpers\DateRanges): the
-       label, the range behind the link, the count from the controller and the
-       lit state here all read the same keys, so a chip can never claim a month
-       its link does not filter by. */
-    $chipActive = [
-        'credit' => $transactionType === 'credit',
-        'debit' => $transactionType === 'debit',
-        'pending' => $accountingStatus === 'pending',
-        'missing_documents' => $documents === 'missing',
-    ];
-    foreach ($dateRanges as $rangeKey => $range) {
-        $chipActive[$rangeKey] = $activeRange === $rangeKey;
-    }
-    $chipActive['all'] = ! array_filter($chipActive);
-
     /* One URL per removable filter: everything else stays, 'page' restarts (a
        filter change is a new list) and 'saved_view' is dropped because the
        result is no longer that view. */
@@ -75,7 +50,7 @@
         return route('cashflows.index', $keep->all());
     };
 
-    /* The period is one filter, so its chip removes both ends in one click. */
+    /* The date pair is one filter, so removing it clears both bounds. */
     $dateUrl = route('cashflows.index', collect(request()->except(['date_from', 'date_to', 'page', 'saved_view']))
         ->reject(fn ($value) => $value === null || $value === '' || $value === 'all')
         ->all());
@@ -138,41 +113,6 @@
     <div class="master-card master-card--flat">
         @php($baseFilters = request()->except(['page', 'saved_view']))
         <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $chipActive['all'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.index', $chipBase->all()) }}">All entries</a>
-                <a class="master-list-chip {{ $chipActive['credit'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.index', $chipBase->all() + ['transaction_type' => 'credit']) }}">
-                    Credit <span class="master-list-chip-count">{{ $chipCounts['credit'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['debit'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.index', $chipBase->all() + ['transaction_type' => 'debit']) }}">
-                    Debit <span class="master-list-chip-count">{{ $chipCounts['debit'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['pending'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.index', $chipBase->all() + ['accounting_status' => 'pending']) }}">
-                    Pending <span class="master-list-chip-count">{{ $chipCounts['pending'] }}</span>
-                </a>
-                {{-- The periods read left to right, nearest first — the same
-                     four ranges every list gets from App\Helpers\DateRanges.
-                     Each one is a closed range, so the strip below can name it
-                     and clear both ends in one click. --}}
-                {{-- The month-end question is "what has no bill yet", so it is
-                     a filter like any other: the count comes from the same
-                     query as the rows, and the archive is one link away. --}}
-                <a class="master-list-chip {{ $chipActive['missing_documents'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.index', $chipBase->all() + ['documents' => 'missing']) }}">
-                    Missing documents <span class="master-list-chip-count">{{ $chipCounts['missing_documents'] ?? 0 }}</span>
-                </a>
-                @foreach ($dateRanges as $rangeKey => $range)
-                    <a class="master-list-chip {{ $chipActive[$rangeKey] ? 'is-active' : '' }}"
-                        href="{{ route('cashflows.index', $chipBase->all() + ['date_from' => $range['from'], 'date_to' => $range['to']]) }}">
-                        {{ $dateRangeLabels[$rangeKey] }}
-                        <span class="master-list-chip-count">{{ $chipCounts[$rangeKey] ?? 0 }}</span>
-                    </a>
-                @endforeach
-            </div>
-
             <div class="master-list-saved">
                 @foreach ($savedViews as $view)
                     <span class="master-list-saved-chip">
@@ -198,11 +138,6 @@
         </div>
 
         <form method="GET" action="{{ route('cashflows.index') }}">
-            {{-- The chips own credit/debit and the missing-documents view, so the
-                 form carries them through an Apply action without duplicating them. --}}
-            <input type="hidden" name="transaction_type" value="{{ $transactionType ?: 'all' }}">
-            <input type="hidden" name="documents" value="{{ $documents ?? 'all' }}">
-
             <div class="master-filter-row core-filter-toolbar">
                 <div class="master-search">
                     <span aria-hidden="true">⌕</span>
@@ -217,6 +152,22 @@
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Ledger details</h3>
                     <div class="core-drawer-fields">
+                        <div class="master-field">
+                            <label class="master-label" for="cashflowFilterDirection">Money in / out</label>
+                            <select class="master-select" id="cashflowFilterDirection" name="transaction_type">
+                                <option value="all" @selected($transactionType === 'all')>All entries</option>
+                                <option value="credit" @selected($transactionType === 'credit')>Credit</option>
+                                <option value="debit" @selected($transactionType === 'debit')>Debit</option>
+                            </select>
+                        </div>
+                        <div class="master-field">
+                            <label class="master-label" for="cashflowFilterDocuments">Documents</label>
+                            <select class="master-select" id="cashflowFilterDocuments" name="documents">
+                                <option value="all" @selected($documents === 'all')>Any document status</option>
+                                <option value="missing" @selected($documents === 'missing')>Missing documents</option>
+                                <option value="attached" @selected($documents === 'attached')>Documents attached</option>
+                            </select>
+                        </div>
                         <div class="master-field">
                             <label class="master-label" for="cashflowFilterAccount">Account</label>
                             <select class="master-select" id="cashflowFilterAccount" name="account_id" aria-label="Filter by account">
@@ -256,9 +207,8 @@
                 </x-slot:footer>
             </x-drawer>
 
-            {{-- What is actually filtering, one removable chip each — including
-                 filters that arrived from a saved view or a URL and therefore
-                 have no visible control above. --}}
+            {{-- Show every active criterion, including filters that arrived from
+                 a saved view or a report drill-down. --}}
             @if ($filtersActive)
                 <div class="master-list-applied">
                     <span class="master-list-applied-title">Filtered by</span>
@@ -276,9 +226,8 @@
                     @if (filled($dateFrom) || filled($dateTo))
                         <span class="master-list-applied-chip">
                             <span class="master-list-applied-key">{{ $activeRange ? 'Period' : 'Dates' }}</span>
-                            {{-- a chip's own range is named, not spelled out: the
-                                 operator picked "Last month", so that is what is
-                                 filtering the list --}}
+                            {{-- A known date range uses its shared label; otherwise
+                                 show the explicit bounds. --}}
                             <span class="master-list-applied-value">
                                 @if ($activeRange)
                                     {{ $dateRangeLabels[$activeRange] }}
@@ -485,7 +434,7 @@
                                     </p>
                                     <p class="master-list-empty-text">
                                         {{ $filtersActive
-                                            ? 'Adjust the search or the filters above — the counts on each chip show what is available.'
+                                            ? 'Adjust the search or filters above to widen the ledger.'
                                             : 'Record the first bank statement entry to start the ledger.' }}
                                     </p>
                                     <div class="master-list-empty-actions">

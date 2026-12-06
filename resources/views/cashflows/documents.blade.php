@@ -17,33 +17,18 @@
     <link rel="stylesheet" href="{{ $assetVer('assets/css/cashflows.css') }}">
 @endpush
 @php
-    /* Every filter is one URL away from the others: the chips own their own
-       dimension (claim state, period), and 'page' restarts because a filter
-       change is a new list. */
+    /* A filter change starts a new page; the drawer and applied-filter links
+       preserve the rest of the query. */
     $filtered = trim((string) $q) !== ''
         || trim((string) $party) !== ''
         || ($state && $state !== 'all')
         || filled($dateFrom)
         || filled($dateTo);
 
-    /* A chip owns one dimension and keeps the others. The document's *type* is
-       not a dimension here any more: the row prints it, and filtering by it
-       added a second set of chips that said what the row already said — the
-       month and whether an entry has claimed the file are the questions this
-       list is asked. */
-    $chipBase = collect(request()->except(['state', 'date_from', 'date_to', 'page']))
-        ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-
-    $chipActive = ['all' => true];
-    $chipActive['linked'] = ($state ?? 'all') === 'linked';
-    $chipActive['unlinked'] = ($state ?? 'all') === 'unlinked';
-
-    foreach ($dateRanges as $rangeKey => $range) {
-        $chipActive[$rangeKey] = $activeRange === $rangeKey;
-    }
-    if (filled($dateFrom) || filled($dateTo) || (($state ?? 'all') !== 'all')) {
-        $chipActive['all'] = false;
-    }
+    $unlinkedUrl = route('cashflows.documents', array_merge(
+        request()->except(['state', 'page']),
+        ['state' => 'unlinked']
+    ));
 
     $chipUrl = function (string $key) {
         $keep = collect(request()->except([$key, 'page']))
@@ -64,7 +49,7 @@
             <span class="icon" aria-hidden="true">📎</span>
             <div>
                 <p class="master-stat-title">Documents (filtered)</p>
-                <p class="master-stat-value">{{ number_format($chipCounts['all']) }}</p>
+                <p class="master-stat-value">{{ number_format($documentCount) }}</p>
                 <span class="tooltip-text">Every document filed in this view — matched to a cashflow entry, or standing on its own.</span>
             </div>
         </div>
@@ -83,9 +68,9 @@
                 <p class="master-stat-title">Not matched to an entry</p>
                 <p class="master-stat-value">{{ number_format($unlinkedCount) }}</p>
                 <p class="master-sub">
-                    <a href="{{ route('cashflows.documents', $chipBase->all() + ['state' => 'unlinked']) }}">see them</a>
+                    <a href="{{ $unlinkedUrl }}">see them</a>
                 </p>
-                <span class="tooltip-text">Bills and receipts filed on their own — a bill booked to a project, a document that arrived before the payment did. They wait here until an entry claims them, or stay as paperwork the ledger never needed. The count is the same one the chip above carries.</span>
+                <span class="tooltip-text">Bills and receipts filed on their own — a bill booked to a project, a document that arrived before the payment did. They wait here until an entry claims them, or stay as paperwork the ledger never needed.</span>
             </div>
         </div>
         <div class="master-stat master-stat--flat {{ $missingCount > 0 ? 'orange' : 'green' }} tooltip-container">
@@ -104,36 +89,7 @@
     </div>
 
     <div class="master-card master-card--flat">
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $chipActive['all'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.documents', $chipBase->all()) }}">All documents</a>
-                {{-- A document does not have to belong to an entry. These two
-                     chips are how the month-end question "what is still not
-                     matched" is asked, and how a matched bill is found again. --}}
-                <a class="master-list-chip {{ $chipActive['linked'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.documents', $chipBase->all() + ['state' => 'linked']) }}">
-                    Matched <span class="master-list-chip-count">{{ $chipCounts['linked'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['unlinked'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.documents', $chipBase->all() + ['state' => 'unlinked']) }}">
-                    Not matched <span class="master-list-chip-count">{{ $chipCounts['unlinked'] ?? 0 }}</span>
-                </a>
-                @foreach ($dateRanges as $rangeKey => $range)
-                    <a class="master-list-chip {{ $chipActive[$rangeKey] ? 'is-active' : '' }}"
-                        href="{{ route('cashflows.documents', $chipBase->all() + ['date_from' => $range['from'], 'date_to' => $range['to']]) }}">
-                        {{ $dateRangeLabels[$rangeKey] }}
-                        <span class="master-list-chip-count">{{ $chipCounts[$rangeKey] ?? 0 }}</span>
-                    </a>
-                @endforeach
-            </div>
-        </div>
-
         <form method="GET" action="{{ route('cashflows.documents') }}">
-            {{-- Keep the quick-match chip selected when applying criteria or
-                 downloading the same filtered document pack. --}}
-            <input type="hidden" name="state" value="{{ $state ?? 'all' }}">
-
             <div class="master-filter-row core-filter-toolbar">
                 <div class="master-search">
                     <span aria-hidden="true">⌕</span>
@@ -144,10 +100,18 @@
                     :count="(filled($q) ? 1 : 0) + (filled($party) ? 1 : 0) + ((filled($dateFrom) || filled($dateTo)) ? 1 : 0) + (($state ?? 'all') !== 'all' ? 1 : 0)" />
             </div>
             <x-drawer id="cashflowDocumentFiltersDrawer" title="Filter documents" eyebrow="Document filters"
-                subtitle="Narrow the archive by party or booking date." size="medium">
+                subtitle="Narrow the archive by entry match, party or booking date." size="medium">
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Archive details</h3>
                     <div class="core-drawer-fields">
+                        <div class="master-field">
+                            <label class="master-label" for="cashflowDocumentFilterState">Entry match</label>
+                            <select class="master-select" id="cashflowDocumentFilterState" name="state">
+                                <option value="all" @selected(($state ?? 'all') === 'all')>All documents</option>
+                                <option value="linked" @selected(($state ?? 'all') === 'linked')>Matched to an entry</option>
+                                <option value="unlinked" @selected(($state ?? 'all') === 'unlinked')>Not matched to an entry</option>
+                            </select>
+                        </div>
                         <div class="master-field">
                             <label class="master-label" for="cashflowDocumentFilterParty">Party</label>
                             <select class="master-select" id="cashflowDocumentFilterParty" name="party" aria-label="Filter by party">
@@ -330,7 +294,7 @@
                                     </p>
                                     <p class="master-list-empty-text">
                                         {{ $filtered
-                                            ? 'Adjust the search or the filters above — the counts on each chip show what is available.'
+                                            ? 'Adjust the search or filters above to widen the archive.'
                                             : 'Attach a bill to a cashflow entry, or file one on its own — a document with no entry yet still belongs in the month.' }}
                                     </p>
                                     <div class="master-list-empty-actions">

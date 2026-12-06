@@ -200,9 +200,10 @@ the colour that means emergency.
    everything else on the page — the same `RecurrenceFilters` object applied to
    the rule each ask belongs to (`whereHas('rule', …)`), not a subquery of the
    list's builder. That distinction is not academic: see §9 on MySQL error 1235;
-3. **search, chips and the shared drawer** — the chips carry the rule's state
-   (including the two piles that matter: *Waiting for approval* and *Drafts*);
-   the drawer carries the rhythm, the plan's window and the order;
+3. **search and the shared drawer** — state (including *Waiting for approval*
+   and *Drafts*), rhythm, the plan's window and order all live in the drawer;
+   the applied summary makes every active criterion removable without dropping
+   its siblings;
 4. **the rules** — five columns: the rule (with its ledger line and party), the
    amount, the rhythm, where its plan has got to, and the state; every action in
    the shared row menu, and the whole row opens the rule.
@@ -308,8 +309,9 @@ holds:
 - **the posting** — one entry per occurrence, written by the module's own mirror,
   balance through `CashflowLedger`, an account required, the narration naming the
   rule, and the entry page able to point back at it;
-- **the page** — the shared master-list and drawer, a criterion asked once, chips
-  carried through a search, a form for every write, the shared row menu, the
+- **the page** — the shared master-list and drawer, a criterion asked once,
+  search submitted with the drawer fields, removable applied summaries that keep
+  sibling filters, a form for every write, the shared row menu, the
   whole row opening the rule, the day's approvals answerable from the list, both
   empty states with a way out, the labelled mobile cards, the guideline inset on
   this module's own cards (and *not* on the two table cards), the module tables
@@ -318,8 +320,8 @@ holds:
   another module, one form partial under both dialogs, the shared modal
   vocabulary, and the `_dialog` reopen with `old()` kept;
 - **the reading** — one row of sums per figure set, the plan-side figures cut
-  from the same rules the page shows, chip counts with the chip lifted, filters
-  through the model's scopes, every order choice a real scope, every hand-typed
+  from the same rules the page shows, no per-state quick-filter count queries,
+  filters through the model's scopes, every order choice a real scope, every hand-typed
   filter falling back to a default, the page taken by the filters from a clone,
   and the day's asks read from their own side rather than as a subquery of the
   builder the page is taken from;

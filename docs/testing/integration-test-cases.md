@@ -1818,14 +1818,15 @@ Sources: `app/Services/PurchaseBillLedger.php`, `app/Services/PurchaseInvoiceMon
 
 - **Preconditions:** Full disposable schema; approved PO, cash and tax bills, legacy conversion and genuine payment
 - **Data:** PO 10000 → 2500 cash + 7500 bill; unconverted zero; legacy linked bill; multiple pages
-1. Inspect default, include and only-converted listing, combined filters, counts and totals
-2. Reverse a linked bill and delete a legacy bill individually and in bulk
-3. Compare the result on pre-conversion SQLite schema and native three-decimal MySQL
-4. Attempt deletion with a carried opening advance
+1. Inspect default, include and only-converted listing, drawer filters and totals
+2. Remove the converted-order filter and verify sibling filters remain
+3. Reverse a linked bill and delete a legacy bill individually and in bulk
+4. Compare the result on pre-conversion SQLite schema and native three-decimal MySQL
+5. Attempt deletion with a carried opening advance
 
 **Expected:** Partial and unconverted POs remain; fully converted POs are hidden by default and accessible in filters; bills and payments persist; reopening restores the order and its statement posting without overwriting manual credits; aggregates do not duplicate it. A carried opening advance blocks deletion rather than being discarded.
 
-**Evidence:** `tests/Integration/PurchaseConvertedVisibilityTest.php#test_listing_filters_legacy_and_exhausted_orders_without_duplicate_totals`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_conversion_and_reversal_change_visibility_without_losing_payments`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_listing_pagination_and_chips_preserve_the_conversion_filter`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_legacy_bill_deletion_reopens_the_order_and_its_statement_credit`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_bulk_deleting_a_legacy_draft_bill_reposts_the_reopened_order`; `tests/Integration/PurchaseVisibilityLegacySchemaTest.php#test_legacy_links_hide_without_requiring_partial_conversion_columns`; `tests/Database/MySqlPurchaseConvertedVisibilityTest.php#test_listing_filters_and_statement_use_native_decimal_values`; `tests/Database/MySqlPurchaseConvertedVisibilityTest.php#test_native_conversion_and_reversal_reopen_the_order_at_one_thousandth`; `tests/Database/MySqlPurchaseConvertedVisibilityTest.php#test_native_legacy_deletion_reposts_the_order_without_overwriting_manual_credit`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_legacy_bill_with_a_carried_opening_advance_cannot_be_deleted`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_bulk_delete_does_not_discard_a_draft_bill_opening_advance`; `tests/Database/MySqlPurchaseConvertedVisibilityTest.php#test_native_opening_advances_are_not_discarded_on_legacy_or_bulk_deletion`
+**Evidence:** `tests/Integration/PurchaseConvertedVisibilityTest.php#test_listing_filters_legacy_and_exhausted_orders_without_duplicate_totals`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_conversion_and_reversal_change_visibility_without_losing_payments`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_listing_pagination_and_drawer_filters_preserve_the_conversion_filter`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_legacy_bill_deletion_reopens_the_order_and_its_statement_credit`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_bulk_deleting_a_legacy_draft_bill_reposts_the_reopened_order`; `tests/Integration/PurchaseVisibilityLegacySchemaTest.php#test_legacy_links_hide_without_requiring_partial_conversion_columns`; `tests/Database/MySqlPurchaseConvertedVisibilityTest.php#test_listing_filters_and_statement_use_native_decimal_values`; `tests/Database/MySqlPurchaseConvertedVisibilityTest.php#test_native_conversion_and_reversal_reopen_the_order_at_one_thousandth`; `tests/Database/MySqlPurchaseConvertedVisibilityTest.php#test_native_legacy_deletion_reposts_the_order_without_overwriting_manual_credit`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_legacy_bill_with_a_carried_opening_advance_cannot_be_deleted`; `tests/Integration/PurchaseConvertedVisibilityTest.php#test_bulk_delete_does_not_discard_a_draft_bill_opening_advance`; `tests/Database/MySqlPurchaseConvertedVisibilityTest.php#test_native_opening_advances_are_not_discarded_on_legacy_or_bulk_deletion`
 
 ## Cashflow, allocations and account transfers (`CASH`)
 
@@ -2016,22 +2017,22 @@ Sources: `app/Services/PartyStatement.php`, `app/Services/VendorStatementProject
 
 **Expected:** No mutation and same allocation ownership before/after.
 
-### IT-STATEMENT-004 — All-time and currency quick filters survive rendered navigation and search
+### IT-STATEMENT-004 — All-time and currency drawer filters survive Apply and search
 
 **Priority:** P1 · **Requirement:** REQ-STATEMENT · **Implementation:** linked executable evidence
 
 - **Preconditions:** Disposable financial migrations; finance-only office reader; historical client/vendor activity in USD/RMB/GBP and current INR invoice
 - **Data:** USD200 invoice in2025; RMB70 vendor bill in2024; GBP30 receipt in2023; INR100 current month
-1. Follow the actual rendered All time href
-2. Select currency and party quick filters, then search
-3. Open list with no currency filter and inspect per-currency rows and totals
+1. Open the filter drawer, choose All time and apply
+2. Choose currency and party type in the drawer and apply, then enter a search term
+3. Return to all currencies and inspect per-currency rows and totals
 4. Reject malformed/unsupported currency without changing single-statement default
 
 **Expected:** All time retains period=all and includes historical movement for both party types. Default all currencies; explicit currency narrows only that dimension. Other query context survives. Cashflow-only currency codes are selectable. Currency totals stay separate; cross-currency monetary totals are null, not a fabricated sum.
 
 **Note:** Real browser drawer/date input coverage and native MySQL reporting evidence are separate; see statement-list-filters.md.
 
-**Evidence:** `tests/Integration/StatementListFiltersTest.php#test_rendered_all_time_link_keeps_the_explicit_preset_and_fetches_both_party_types`; `tests/Integration/StatementListFiltersTest.php#test_default_currency_lists_all_accounts_and_totals_are_not_mixed`; `tests/Integration/StatementListFiltersTest.php#test_currency_quick_filters_preserve_all_time_party_type_and_search`; `tests/Integration/StatementListFiltersTest.php#test_bad_currency_is_validated_without_changing_single_statement_currency_defaults`
+**Evidence:** `tests/Integration/StatementListFiltersTest.php#test_all_time_drawer_option_keeps_the_explicit_preset_and_fetches_both_party_types`; `tests/Integration/StatementListFiltersTest.php#test_default_currency_lists_all_accounts_and_totals_are_not_mixed`; `tests/Integration/StatementListFiltersTest.php#test_currency_drawer_filter_preserves_all_time_party_type_and_search`; `tests/Integration/StatementListFiltersTest.php#test_bad_currency_is_validated_without_changing_single_statement_currency_defaults`
 
 ### IT-STATEMENT-005 — Statement date boundaries and vendor debit/credit labels remain ledger-correct
 
@@ -2407,7 +2408,7 @@ Sources: `app/Services/OfficeBriefing.php`, `app/Http/Controllers/OfficeAlertCon
 - **Data:** Two raised alerts
 1. Open /office-alerts/centre
 
-**Expected:** 200 with both items, critical sorted first, tray/desk/severity chips present.
+**Expected:** 200 with both items, critical sorted first, the shared filter drawer offers tray/desk/severity, and no list-header quick-filter rows remain.
 
 **Evidence:** `tests/Feature/OfficeAlertCentreTest.php#test_the_centre_is_locked_to_guests_and_the_payroll`; `tests/Feature/OfficeAlertCentreTest.php#test_the_centre_lists_open_briefings_with_their_actions`
 
@@ -2417,11 +2418,12 @@ Sources: `app/Services/OfficeBriefing.php`, `app/Http/Controllers/OfficeAlertCon
 
 - **Preconditions:** Alerts on two desks and severities
 - **Data:** OPS-CASE critical, SALES-CASE info
-1. Filter team=sales
-2. then severity=critical
-3. submit nonsense state value
+1. Open the centre filter drawer and choose a desk and severity
+2. Apply the selections and inspect the removable summary
+3. Remove Desk and verify Severity remains; remove Severity and verify Desk remains
+4. Submit a nonsense tray value
 
-**Expected:** Only matching desks/severities show; invalid values 422; reader state untouched; chips preserve sibling filters.
+**Expected:** Only matching desks/severities show; invalid tray values are rejected; reader state is untouched; each applied-filter removal preserves its sibling criteria.
 
 **Evidence:** `tests/Feature/OfficeAlertCentreTest.php#test_filters_narrow_the_tray_and_keep_the_other_filters`
 
@@ -3266,3 +3268,20 @@ Sources: `app/Http/Controllers/StockController.php`, `app/Http/Controllers/Stock
 **Note:** Execution results are recorded in docs/testing/stock-register-edit-delete.md; selected ordered interleavings are not an exhaustive proof of concurrency.
 
 **Evidence:** `tests/Integration/StockRegistryEditArchiveTest.php#test_stale_movement_form_cannot_post_to_a_corrected_identity_and_preserves_unsaved_entries`; `tests/Integration/StockRegistryEditArchiveTest.php#test_populated_edit_archive_migration_refuses_to_discard_history`; `tests/Database/MySqlStockRegistryTest.php#test_archive_waiting_for_a_movement_rejects_the_stale_balance_and_keeps_history`; `tests/Database/MySqlStockRegistryTest.php#test_archive_waiting_for_count_creation_observes_the_open_count`; `tests/Integration/StockRegistryEditArchiveTest.php#test_unsaved_edit_remains_visible_if_the_item_was_archived_in_another_session`; `tests/Integration/StockRegistryEditArchiveTest.php#test_exact_movement_retry_remains_idempotent_after_identity_correction`
+
+### IT-STOCK-010 — Stock register and count-history filters use shared drawers
+
+**Priority:** P1 · **Requirement:** REQ-STOCK · **Implementation:** linked executable evidence
+
+- **Preconditions:** Disposable stock schema; operations manager; active and archived batches with distinct balances; one draft physical count
+- **Data:** Search, archive status, stock balance/expiry state, and draft/submitted count status
+1. Open the stock register with search, archive-status and zero-balance criteria
+2. Remove archive status and verify search and stock-state criteria remain while pagination resets
+3. Apply drawer selections and remove search without losing the stock-state filter
+4. Open count history, inspect the status drawer and remove its applied status
+
+**Expected:** Register criteria are available in the shared drawer, applied criteria are visible/removable, sibling criteria survive one-filter removal, and count history offers the same drawer pattern for status.
+
+**Note:** The guarded Chromium script also exercises both drawers and query-preserving removal in tools/checks/stock-reconciliation-browser.cjs; runtime execution is recorded separately.
+
+**Evidence:** `tests/Integration/StockReconciliationTest.php#test_stock_list_filters_use_drawers_and_removal_preserves_sibling_criteria`

@@ -346,7 +346,7 @@ class SalesInvoiceFilters
             })
             /* who to chase today: still owed, and either due this week or a week
                without a word. "Asked" is the reminder log — a week is the office's
-               own rhythm, and the same week the chip counts use. */
+               own rhythm; its seven-day window starts from the office's business date. */
             ->when(in_array((string) $value('chase'), self::CHASE_KEYS, true), function (Builder $q) use ($value, $open, $today) {
                 $q->where($open);
 

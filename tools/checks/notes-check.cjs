@@ -19,9 +19,8 @@
        un-pins the note (the checkbox nobody sends);
      - **the vocabulary** — every colour in `NoteVocabulary::COLOURS` has a rule
        in `notes.css` and a dark-theme value, and no view re-lists the colours;
-     - **one query, two readouts** — the board and the table are one builder and
-       a clone of it, the figures come out of one row of sums, and the chip
-       counts are counted with the chip's own filter lifted;
+     - **one query, two readouts** — the board and table share one builder and
+       a clone of it, and the figures come from one row of sums;
      - **the page** — the shared shell, the shared drawer, a form for every
        write, and an empty state with a way out;
      - **the module sheet** — it declares no `master-*` class and no list chrome
@@ -90,7 +89,7 @@ const builders = [...controller.matchAll(/Note::query\(\)/g)].map(match => match
 const unowned = builders.filter(at => ! /^[\s\S]{0,160}?->ownedBy\(/.test(
     controller.slice(at + 'Note::query()'.length)));
 check('the controller reads notes only through the owner scope',
-    builders.length >= 3 && unowned.length === 0,
+    builders.length === 2 && unowned.length === 0,
     `${builders.length} builder(s), ${unowned.length} without ownedBy()`);
 
 const mine = controller.match(/private function mine\([\s\S]*?\n    \}/);
@@ -174,7 +173,7 @@ const missingRules = colours.filter(colour => ! new RegExp(`\\.nt-note--${colour
 check('every colour has a rule on the board', missingRules.length === 0, missingRules.join(', '));
 
 const missingDots = colours.filter(colour => ! new RegExp(`\\.nt-dot--${colour}\\b`).test(sheet));
-check('and a dot in the chips and the table', missingDots.length === 0, missingDots.join(', '));
+check('and a colour dot on the note card and table', missingDots.length === 0, missingDots.join(', '));
 
 const missingDark = colours.filter(colour => ! new RegExp(`\\[data-theme="dark"\\][^{]*\\.nt-note--${colour}\\b`).test(sheet));
 check('and a value for the dark theme, or the colour is invisible there', missingDark.length === 0, missingDark.join(', '));
@@ -200,10 +199,15 @@ check('the figures are one row of sums, cloned and de-ordered',
     && times(figures, 'selectRaw(') >= 5
     && ! /->get\(\)|->count\(\)/.test(figures));
 
-check('the chip counts are counted with the chip\'s own filter lifted',
-    /withoutState\(\$filters\)/.test(controller)
-    && /array_merge\(\$filters, \['state' => 'everything'\]\)/.test(filters),
-    'a chip that counts its own state reads 0 while you stand on it');
+check('state, colour and search are drawer/form filters with removable applied summaries',
+    !/stateCounts|withoutState/.test(controller + figures + filters)
+    && /'q' => 'Search'/.test(filters)
+    && /'state' => 'State'/.test(filters)
+    && /'colour' => 'Colour'/.test(filters)
+    && ['name="q"', 'name="state"', 'name="colour"'].every(name => indexView.includes(name))
+    && /master-list-applied-chip/.test(indexView)
+    && /\$chipUrl\(array_fill_keys\(\$chip\['query'\], null\)\)/.test(indexView),
+    'each active criterion, including search, needs its own removable summary');
 
 check('the board is capped, and the page says so',
     has(vocabulary, 'const BOARD_LIMIT = 24;')
@@ -230,7 +234,7 @@ check('the board keeps its own order, whatever the table is sorted by',
 
 const stateWords = filters.match(/const STATE_LABELS = \[([\s\S]*?)\];/);
 const stateKeys = stateWords ? [...stateWords[1].matchAll(/'([a-z]+)'\s*=>/g)].map(m => m[1]) : [];
-check('every state chip the screen offers is a state the query understands',
+check('every state option the drawer offers is a state the query understands',
     ['desk', 'pinned', 'filed', 'everything'].every(key => stateKeys.includes(key))
     && ['desk', 'pinned', 'filed'].every(key => has(filters, `=== '${key}'`)),
     stateKeys.join(', '));
@@ -245,26 +249,30 @@ check('the periods reach back from the office\'s today, not the server\'s',
 
 /* ---------------------------------------------------------- 5. the page itself */
 
-check('the page is the shared master-list, chips and all',
-    ['master-list', 'master-list-bar', 'master-list-chip', 'master-list-applied', 'master-search',
-        'master-filter-row', 'master-table-card', 'master-table-wrap', 'master-table', 'master-list-empty']
-        .every(className => has(indexView, className)));
+check('the page is the shared master-list with drawer filters and applied summaries',
+    ['master-list', 'master-list-applied-chip', 'master-search', 'master-filter-row',
+        'master-table-wrap', 'master-table', 'master-list-empty']
+        .every(className => has(indexView, className))
+    && !/class="master-list-chips"/.test(indexView)
+    && !/class="master-list-chip\s/.test(indexView));
 
 check('the secondary criteria open in the shared right drawer',
     has(indexView, '<x-filter-trigger drawer="notesFiltersDrawer"')
     && has(indexView, '<x-drawer id="notesFiltersDrawer"')
     && has(indexView, '<x-slot:footer>'));
 
-check('a criterion is asked once: the chips carry state and colour, the drawer the rest',
-    has(indexView, 'name="period"') && has(indexView, 'name="sort"')
-    && ! /name="state"/.test(indexView.slice(indexView.indexOf('<x-drawer'), indexView.indexOf('</x-drawer>')))
-    && ! /name="colour"/.test(indexView.slice(indexView.indexOf('<x-drawer'), indexView.indexOf('</x-drawer>'))),
-    'the drawer repeats a chip the reader can already see');
+check('state, colour, period and order live together in the filter drawer',
+    ['state', 'colour', 'period', 'sort'].every(name => indexView.includes(`name="${name}"`))
+    && /<form method="GET"[\s\S]*name="q"[\s\S]*<x-drawer id="notesFiltersDrawer"[\s\S]*<\/x-drawer>\s*<\/form>/.test(indexView),
+    'the selected criteria and search must submit as one form');
 
-check('a search keeps the chips the form does not own',
-    /@if \(\$state !== 'desk'\)\s*<input type="hidden" name="state"/.test(indexView)
-    && /@if \(\$colour !== 'all'\)\s*<input type="hidden" name="colour"/.test(indexView),
-    'without them, typing a search silently drops the state and the colour');
+check('the applied summary can remove search, state and colour independently',
+    ['q', 'state', 'colour'].every(key => filters.includes(`'${key}' =>`))
+    && /'query' => \['q'\]/.test(filters)
+    && /'query' => \['state'\]/.test(filters)
+    && /'query' => \['colour'\]/.test(filters)
+    && /\$chipUrl\(array_fill_keys\(\$chip\['query'\], null\)\)/.test(indexView),
+    'removing one criterion must preserve the other drawer selections');
 
 check('every write on the page is a form with a token, and a delete is never a link',
     times(indexView + card, '@csrf') >= 3

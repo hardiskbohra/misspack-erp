@@ -62,9 +62,9 @@ class FixedAssetController extends Controller
     {
         $filters = $this->filters->fromRequest($request);
 
-        /* **One query.** The figures, the attention counts, the chip tallies and
-           the table are this builder or a clone of it — so standing in the
-           Ahmedabad view, every number above the list describes Ahmedabad. */
+        /* **One query.** The figures and the table are this builder or a clone
+           of it — so standing in the Ahmedabad view, every number above the list
+           describes Ahmedabad. */
         $query = $this->filters->apply(
             FixedAsset::query()->with(['category', 'custodian', 'openAllocation.holder', 'vendor']),
             $filters
@@ -72,25 +72,15 @@ class FixedAssetController extends Controller
 
         $figures = $this->figures->summary($query);
 
-        /* The chip counts are the one reading that needs its own builder: they
-           are counted with the state chip lifted, or each chip would report on
-           the state it is standing in rather than the state it offers. */
-        $stateCounts = $this->figures->stateCounts(
-            $this->filters->apply(FixedAsset::query(), $this->filters->withoutStatus($filters))
-        );
-
         $assets = $this->filters->page($query, $filters);
         $applied = $this->filters->applied($filters);
 
         return view('assets.index', array_merge($this->sharedData(), [
             'assets' => $assets,
             'figures' => $figures,
-            'stateCounts' => $stateCounts,
             'stateOptions' => AssetVocabulary::STATE_LABELS,
-            /* `statusOptions` (the four states, without "Everything") comes from
-               `sharedData()` — the chips use `stateOptions` above, which carries
-               the extra "Everything" entry the form must not offer, and the
-               lists every dialog needs come from there too. */
+            /* `stateOptions` carries the explicit "Everything" choice for the
+               drawer; `statusOptions` from `sharedData()` stays scoped to dialogs. */
             'warrantyOptions' => AssetFilters::WARRANTY_LABELS,
             'verificationOptions' => AssetFilters::VERIFICATION_LABELS,
             'sortOptions' => AssetFilters::SORT_LABELS,

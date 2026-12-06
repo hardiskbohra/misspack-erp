@@ -15,8 +15,8 @@
     <link rel="stylesheet" href="{{ $assetVer('assets/css/feedback.css') }}">
 @endpush
 @php
-    /* Every chip is one URL away from the others, so a chip keeps what it does
-       not own: the kind, the period and the client travel together. */
+    /* Removing one applied criterion keeps the other query values and restarts
+       the list at its first page. */
     $chipUrl = function (array $overrides) {
         $keep = array_merge(request()->except(['page']), $overrides);
 
@@ -147,28 +147,6 @@
 
     {{-- ─────────────────────────────────────────────── search and filter --}}
     <section class="master-card master-card--flat" aria-label="Search and filter feedback asks">
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $state === 'all' ? 'is-active' : '' }}"
-                    href="{{ $chipUrl(['state' => 'all']) }}">Everything
-                    <span class="master-list-chip-count">{{ number_format($stateCounts['all']) }}</span></a>
-                @foreach ($stateOptions as $key => $label)
-                    <a class="master-list-chip {{ $state === $key ? 'is-active' : '' }}"
-                        href="{{ $chipUrl(['state' => $key]) }}">
-                        {{ $label }}
-                        <span class="master-list-chip-count">{{ number_format($stateCounts[$key] ?? 0) }}</span>
-                    </a>
-                @endforeach
-            </div>
-
-            <div class="master-list-chips">
-                @foreach ($kindOptions as $key => $label)
-                    <a class="master-list-chip {{ $kind === $key ? 'is-active' : '' }}"
-                        href="{{ $chipUrl(['kind' => $key]) }}">{{ $label }}</a>
-                @endforeach
-            </div>
-        </div>
-
         <form method="GET" action="{{ route('feedback.index') }}">
             <div class="master-filter-row core-filter-toolbar">
                 <div class="master-search">
@@ -182,7 +160,20 @@
             </div>
 
             <x-drawer id="feedbackFiltersDrawer" title="Filter feedback" eyebrow="Feedback filters"
-                subtitle="Keep the score, the ask and the period together — the chips carry the rest." size="medium">
+                subtitle="Choose the request status, ask, score, client and period." size="medium">
+                <section class="core-drawer-section">
+                    <h3 class="core-drawer-section-title">Request status</h3>
+                    <label class="master-field">
+                        <span class="master-label">Status</span>
+                        <select class="master-select" name="state">
+                            <option value="all" @selected($state === 'all')>Every status</option>
+                            @foreach ($stateOptions as $key => $label)
+                                <option value="{{ $key }}" @selected($state === $key)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                </section>
+
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">The ask</h3>
                     <label class="master-field">

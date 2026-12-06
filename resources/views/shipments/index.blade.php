@@ -60,36 +60,8 @@
     </div>
 
     <div class="master-card master-card--flat">
-        @php($baseFilters = request()->except(['attention', 'page', 'saved_view']))
+        @php($baseFilters = request()->except(['page', 'saved_view']))
         <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ ! $attention ? 'is-active' : '' }}" href="{{ route('shipments.index', $baseFilters) }}">All shipments</a>
-                <a class="master-list-chip {{ $attention === 'needs_attention' ? 'is-active' : '' }}"
-                    href="{{ route('shipments.index', $baseFilters + ['attention' => 'needs_attention']) }}">
-                    Needs attention <span class="master-list-chip-count">{{ $attentionCounts['needs_attention'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $attention === 'overdue' ? 'is-active' : '' }}"
-                    href="{{ route('shipments.index', $baseFilters + ['attention' => 'overdue']) }}">
-                    Overdue ETA <span class="master-list-chip-count">{{ $attentionCounts['overdue'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $attention === 'due_soon' ? 'is-active' : '' }}"
-                    href="{{ route('shipments.index', $baseFilters + ['attention' => 'due_soon']) }}">
-                    Arriving &le; 7 days <span class="master-list-chip-count">{{ $attentionCounts['due_soon'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $attention === 'hold' ? 'is-active' : '' }}"
-                    href="{{ route('shipments.index', $baseFilters + ['attention' => 'hold']) }}">
-                    Hold / delayed <span class="master-list-chip-count">{{ $attentionCounts['hold'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $attention === 'docs_pending' ? 'is-active' : '' }}"
-                    href="{{ route('shipments.index', $baseFilters + ['attention' => 'docs_pending']) }}">
-                    Docs pending <span class="master-list-chip-count">{{ $attentionCounts['docs_pending'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $attention === 'eway_expiring' ? 'is-active' : '' }}"
-                    href="{{ route('shipments.index', $baseFilters + ['attention' => 'eway_expiring']) }}">
-                    E-way expiring <span class="master-list-chip-count">{{ $attentionCounts['eway_expiring'] ?? 0 }}</span>
-                </a>
-            </div>
-
             <div class="master-list-saved">
                 @foreach ($savedViews as $view)
                     <span class="master-list-saved-chip">
@@ -115,9 +87,6 @@
         </div>
 
         <form method="GET" action="{{ route('shipments.index') }}">
-            @if (filled($attention))
-                <input type="hidden" name="attention" value="{{ $attention }}">
-            @endif
             <div class="master-filter-row core-filter-toolbar">
                 <div class="master-search">
                     <span aria-hidden="true">⌕</span>
@@ -132,6 +101,18 @@
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Shipment details</h3>
                     <div class="core-drawer-fields">
+                        <div class="master-field">
+                            <label class="master-label" for="shipmentFilterAttention">Attention</label>
+                            <select class="master-select" id="shipmentFilterAttention" name="attention" aria-label="Filter by shipment attention">
+                                <option value="" @selected(! filled($attention))>All shipments</option>
+                                <option value="needs_attention" @selected($attention === 'needs_attention')>Needs attention</option>
+                                <option value="overdue" @selected($attention === 'overdue')>Overdue ETA</option>
+                                <option value="due_soon" @selected($attention === 'due_soon')>Arriving within 7 days</option>
+                                <option value="hold" @selected($attention === 'hold')>Hold or delayed</option>
+                                <option value="docs_pending" @selected($attention === 'docs_pending')>Documents pending</option>
+                                <option value="eway_expiring" @selected($attention === 'eway_expiring')>E-way bill expiring</option>
+                            </select>
+                        </div>
                         <div class="master-field">
                             <label class="master-label" for="shipmentFilterStatus">Status</label>
                             <select class="master-select" id="shipmentFilterStatus" name="status" aria-label="Filter by status">
@@ -395,14 +376,14 @@
                                             aria-haspopup="true" aria-expanded="false">
                                             <i class="fas fa-ellipsis-v" aria-hidden="true"></i>
                                         </button>
-                                
+
                                         <div class="master-dropdown-menu">
-                                
+
                                             <a href="{{ route('shipments.show', $shipment) }}">
                                                 <i class="fas fa-eye"></i>
                                                 View Shipment
                                             </a>
-                                
+
                                             <a href="{{ route('shipments.edit', $shipment) }}">
                                                 <i class="fas fa-pen"></i>
                                                 Edit Shipment
@@ -443,13 +424,13 @@
                                                 <i class="fas fa-print"></i>
                                                 Shipment Summary
                                             </a>
-                                            
+
                                             <button type="button"
                                                 onclick="copyShipmentLink('{{ \App\Services\PublicShareLinks::url($shipment) }}')">
                                                 <i class="fas fa-link" aria-hidden="true"></i>
                                                 Public Link
                                             </button>
-                                
+
                                             {{-- the whole module confirms deletes in
                                                  one modal, not a browser dialog --}}
                                             <button type="button" class="danger master-delete-btn"
@@ -458,10 +439,10 @@
                                                 <i class="fas fa-trash" aria-hidden="true"></i>
                                                 Delete Shipment
                                             </button>
-                                
+
                                         </div>
                                     </div>
-                                
+
                                 </div>
                             </td>
                         </tr>
@@ -477,7 +458,7 @@
                                     </p>
                                     <p class="master-list-empty-text">
                                         {{ $filtersActive
-                                            ? 'Adjust the search or the filters above — the counts on each filter chip show what is available.'
+                                            ? 'Adjust the search or filters above to widen the list.'
                                             : 'Create the first shipment to start tracking pickups, documents and costs.' }}
                                     </p>
                                     <div class="master-list-empty-actions">

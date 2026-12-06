@@ -10,17 +10,15 @@ use Illuminate\Support\Carbon;
 /**
  * Everything the notes page can be narrowed by, in one place.
  *
- * The board, the table, the four figures above them and the counts printed on
- * the chips all have to mean the same thing by "pinned" and by "this week". A
+ * The board, the table and the four figures above them all have to mean the
+ * same thing by "pinned" and by "this week". A
  * filter is exactly where that agreement breaks, so the keys, the words and the
  * defaults live here, the SQL is asked of the model's own scopes rather than
  * re-written per screen, and there is **one** `apply()` — the board and the
  * table are two readouts of the same query, not two queries that look alike.
  *
- * Two criteria live on the chip bar (the state of the note, its colour) and two
- * in the drawer (the period, the order). Nothing is asked twice: a criterion
- * with a chip of its own is not printed again in the strip, because a reader
- * who can see the answer should not have to clear it from two places.
+ * Every list criterion lives in the drawer. Applied criteria are repeated in
+ * the removable summary below it; search remains in its visible search field.
  */
 class NoteFilters
 {
@@ -33,7 +31,7 @@ class NoteFilters
         'sort' => 'edited',     // edited | created | title
     ];
 
-    /** The chip row: the note's own state, in the order the screen reads it. */
+    /** The drawer: the note's own state, in the order the screen reads it. */
     public const STATE_LABELS = [
         'desk' => 'On the desk',
         'pinned' => 'Pinned',
@@ -70,6 +68,9 @@ class NoteFilters
 
     /** The words the "Filtered by" strip wears. */
     public const LABELS = [
+        'q' => 'Search',
+        'state' => 'State',
+        'colour' => 'Colour',
         'period' => 'Edited',
         'sort' => 'Order',
     ];
@@ -135,30 +136,41 @@ class NoteFilters
     }
 
     /**
-     * The same filters, read as if no state chip were selected.
-     *
-     * The chips print what each one *would* give you, so a chip's own filter is
-     * the one filter its count must not carry — otherwise "Filed away" always
-     * reads 0 while you are standing on it, and "Pinned" reads the number of
-     * pinned notes filed away, which is the one number nobody asked for.
-     */
-    public function withoutState(array $filters): array
-    {
-        return array_merge($filters, ['state' => 'everything']);
-    }
-
-    /**
-     * The chips the "Filtered by" strip wears.
-     *
-     * Only the drawer's criteria: the state and the colour are on the chip bar
-     * already, and the search term is in the box it was typed in. What is
-     * visible on the page is not repeated underneath it.
+     * Every active criterion the "Filtered by" strip can remove, including
+     * the state and colour now that they are selected in the drawer.
      *
      * @return array<int, array{key: string, label: string, value: string, query: array<int, string>}>
      */
     public function applied(array $filters): array
     {
         $applied = [];
+
+        if (filled($filters['q'] ?? null)) {
+            $applied[] = [
+                'key' => 'q',
+                'label' => self::LABELS['q'],
+                'value' => (string) $filters['q'],
+                'query' => ['q'],
+            ];
+        }
+
+        if (($filters['state'] ?? 'desk') !== 'desk') {
+            $applied[] = [
+                'key' => 'state',
+                'label' => self::LABELS['state'],
+                'value' => self::STATE_LABELS[$filters['state']] ?? $filters['state'],
+                'query' => ['state'],
+            ];
+        }
+
+        if (($filters['colour'] ?? 'all') !== 'all') {
+            $applied[] = [
+                'key' => 'colour',
+                'label' => self::LABELS['colour'],
+                'value' => NoteVocabulary::colours()[$filters['colour']] ?? $filters['colour'],
+                'query' => ['colour'],
+            ];
+        }
 
         if (($filters['period'] ?? 'any') !== 'any') {
             $applied[] = [

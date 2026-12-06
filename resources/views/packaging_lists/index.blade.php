@@ -19,15 +19,6 @@
     </div>
 
     <section class="master-card master-card--flat">
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $status === 'all' ? 'is-active' : '' }}" href="{{ route('packaging-lists.index', request()->except(['status','page'])) }}">All</a>
-                @foreach($statusOptions as $key => $label)
-                    <a class="master-list-chip {{ $status === $key ? 'is-active' : '' }}" href="{{ route('packaging-lists.index', array_merge(request()->except('page'), ['status'=>$key])) }}">{{ $label }}</a>
-                @endforeach
-            </div>
-        </div>
-
         <form method="GET" action="{{ route('packaging-lists.index') }}">
             <div class="master-filter-row core-filter-toolbar">
                 <div class="master-search"><span aria-hidden="true">⌕</span><input class="master-input" name="search" value="{{ $search }}" placeholder="Search PL number, project, invoice or party..." aria-label="Search packaging lists by number, project, invoice or party"></div>

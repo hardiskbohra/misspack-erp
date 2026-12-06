@@ -8,11 +8,26 @@
     $severityLabels = ['all' => 'Any severity', 'critical' => 'Needs action', 'attention' => 'Follow up', 'info' => 'FYI'];
     $stateLabels = ['open' => 'Open', 'snoozed' => 'Snoozed', 'resolved' => 'Resolved'];
     $tone = fn (string $severity) => $severity === 'critical' ? 'danger' : ($severity === 'attention' ? 'warning' : 'info');
-    /* Every chip link keeps the other two filters: a filter row that clears
-       its neighbours is a filter row people stop trusting. */
-    $with = fn (string $key, string $value) => route('office-alerts.centre',
-        array_filter(array_merge($filters, [$key => $value]), fn ($v) => $v !== null && $v !== 'all' && $v !== 'open')
-    );
+    $appliedFilters = [];
+    if ($filters['state'] !== 'open') {
+        $appliedFilters[] = ['key' => 'state', 'label' => 'Tray', 'value' => $stateLabels[$filters['state']] ?? $filters['state']];
+    }
+    if ($filters['team'] !== 'all') {
+        $appliedFilters[] = ['key' => 'team', 'label' => 'Desk', 'value' => $teamLabels[$filters['team']] ?? $filters['team']];
+    }
+    if ($filters['severity'] !== 'all') {
+        $appliedFilters[] = ['key' => 'severity', 'label' => 'Severity', 'value' => $severityLabels[$filters['severity']] ?? $filters['severity']];
+    }
+    $removeFilter = function (string $key) use ($filters) {
+        $keep = array_merge($filters, [$key => null]);
+
+        return route('office-alerts.centre', array_filter(
+            $keep,
+            fn ($value, $name) => $value !== null && $value !== '' && $value !== 'all'
+                && ($name !== 'state' || $value !== 'open'),
+            ARRAY_FILTER_USE_BOTH
+        ));
+    };
 @endphp
 
 @section('content')
@@ -49,31 +64,70 @@
         <div class="master-stat master-stat--flat green"><span class="icon"><i class="fa-solid fa-circle-check"></i></span><div><p class="master-stat-title">Resolved</p><p class="master-stat-value">{{ $stats['resolved'] }}</p></div></div>
     </div>
 
-    <section class="master-card master-card--flat obc-filters" aria-label="Filter the centre">
-        <div class="obc-filter-row">
-            <span class="obc-filter-label">Tray</span>
-            <div class="master-list-chips">
-                @foreach ($stateLabels as $key => $label)
-                    <a class="master-list-chip {{ $filters['state'] === $key ? 'is-active' : '' }}" href="{{ $with('state', $key) }}">{{ $label }}</a>
-                @endforeach
+    <section class="master-card master-card--flat" aria-label="Filter the centre">
+        <form method="GET" action="{{ route('office-alerts.centre') }}">
+            <div class="master-filter-row core-filter-toolbar">
+                <x-filter-trigger drawer="officeAlertFiltersDrawer" label="Filters"
+                    :count="($filters['state'] !== 'open' ? 1 : 0) + ($filters['team'] !== 'all' ? 1 : 0) + ($filters['severity'] !== 'all' ? 1 : 0)" />
             </div>
-        </div>
-        <div class="obc-filter-row">
-            <span class="obc-filter-label">Desk</span>
-            <div class="master-list-chips">
-                @foreach ($teamLabels as $key => $label)
-                    <a class="master-list-chip {{ $filters['team'] === $key ? 'is-active' : '' }}" href="{{ $with('team', $key) }}">{{ $label }}</a>
-                @endforeach
-            </div>
-        </div>
-        <div class="obc-filter-row">
-            <span class="obc-filter-label">Severity</span>
-            <div class="master-list-chips">
-                @foreach ($severityLabels as $key => $label)
-                    <a class="master-list-chip {{ $filters['severity'] === $key ? 'is-active' : '' }}" href="{{ $with('severity', $key) }}">{{ $label }}</a>
-                @endforeach
-            </div>
-        </div>
+            <x-drawer id="officeAlertFiltersDrawer" title="Filter the centre" eyebrow="Briefing filters"
+                subtitle="Choose which tray, desk and severity to review." size="medium">
+                <section class="core-drawer-section">
+                    <h3 class="core-drawer-section-title">Tray</h3>
+                    <label class="master-field">
+                        <span class="master-label">Status</span>
+                        <select class="master-select" name="state">
+                            @foreach ($stateLabels as $key => $label)
+                                <option value="{{ $key }}" @selected($filters['state'] === $key)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                </section>
+                <section class="core-drawer-section">
+                    <h3 class="core-drawer-section-title">Desk</h3>
+                    <label class="master-field">
+                        <span class="master-label">Team</span>
+                        <select class="master-select" name="team">
+                            @foreach ($teamLabels as $key => $label)
+                                <option value="{{ $key }}" @selected($filters['team'] === $key)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                </section>
+                <section class="core-drawer-section">
+                    <h3 class="core-drawer-section-title">Severity</h3>
+                    <label class="master-field">
+                        <span class="master-label">Severity</span>
+                        <select class="master-select" name="severity">
+                            @foreach ($severityLabels as $key => $label)
+                                <option value="{{ $key }}" @selected($filters['severity'] === $key)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                </section>
+                <x-slot:footer>
+                    @if ($filters['state'] !== 'open' || $filters['team'] !== 'all' || $filters['severity'] !== 'all')
+                        <a class="master-btn master-btn-soft" href="{{ route('office-alerts.centre') }}">Reset</a>
+                    @endif
+                    <button class="master-btn master-btn-primary" type="submit">Apply filters</button>
+                </x-slot:footer>
+            </x-drawer>
+            @if ($appliedFilters !== [])
+                <div class="master-list-applied">
+                    <span class="master-list-applied-title">Filtered by</span>
+                    @foreach ($appliedFilters as $filter)
+                        <span class="master-list-applied-chip">
+                            <span class="master-list-applied-key">{{ $filter['label'] }}</span>
+                            <span class="master-list-applied-value">{{ $filter['value'] }}</span>
+                            <a class="master-list-applied-x" href="{{ $removeFilter($filter['key']) }}"
+                                aria-label="Remove the {{ strtolower($filter['label']) }} filter"
+                                title="Remove the {{ strtolower($filter['label']) }} filter">&times;</a>
+                        </span>
+                    @endforeach
+                    <a class="master-list-applied-clear" href="{{ route('office-alerts.centre') }}">Clear all filters</a>
+                </div>
+            @endif
+        </form>
     </section>
 
     <section class="master-card master-card--flat obc-tray">

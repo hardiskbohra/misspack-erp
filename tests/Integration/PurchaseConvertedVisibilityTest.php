@@ -82,8 +82,10 @@ class PurchaseConvertedVisibilityTest extends TestCase
         $default = $this->get(route('purchase-invoices.index'))->assertOk();
         $this->assertSame(['B-FULL', 'B-LEGACY', 'B-PARTIAL', 'B-STANDALONE', 'PO-OPEN', 'PO-PARTIAL', 'PO-ZERO'], $this->listed($default));
         $this->assertSame('hide', $default->viewData('converted'));
-        $this->assertSame(3, $default->viewData('chipCounts')['order']);
-        $this->assertSame(4, $default->viewData('chipCounts')['bill']);
+        $default->assertSee('id="purchaseFiltersDrawer"', false)
+            ->assertSee('name="converted"', false)
+            ->assertDontSee('class="master-list-chips"', false)
+            ->assertDontSee('class="master-list-chip ', false);
         $this->assertSame(['billed' => 9700.0, 'open' => 17500.0, 'paid' => 0.0, 'outstanding' => 27200.0],
             $default->viewData('pageTotals')['byCurrency']['INR']);
         $default->assertSee('Converted orders')->assertSee('Hide fully converted orders');
@@ -91,7 +93,6 @@ class PurchaseConvertedVisibilityTest extends TestCase
         $included = $this->get(route('purchase-invoices.index', ['converted' => 'include']))->assertOk();
         $this->assertSame(['B-FULL', 'B-LEGACY', 'B-PARTIAL', 'B-STANDALONE', 'PO-FULL', 'PO-LEGACY', 'PO-OPEN', 'PO-PARTIAL', 'PO-ZERO'], $this->listed($included));
         $this->assertSame($default->viewData('pageTotals')['byCurrency']['INR'], $included->viewData('pageTotals')['byCurrency']['INR']);
-        $this->assertSame(5, $included->viewData('chipCounts')['order']);
         $this->assertSame('Include fully converted orders', $included->viewData('appliedChips')['converted']['value']);
         $included->assertSee('Fully converted')->assertSee('aria-label="Remove Converted orders filter"', false);
 
@@ -99,8 +100,6 @@ class PurchaseConvertedVisibilityTest extends TestCase
         $this->assertSame(['PO-FULL', 'PO-LEGACY'], $this->listed($only));
         $this->assertSame(['billed' => 0.0, 'open' => 0.0, 'paid' => 0.0, 'outstanding' => 0.0],
             $only->viewData('pageTotals')['byCurrency']['INR']);
-        $this->assertSame(2, $only->viewData('chipCounts')['order']);
-        $this->assertSame(0, $only->viewData('chipCounts')['bill']);
         $this->assertSame('Only fully converted orders', $only->viewData('appliedChips')['converted']['value']);
 
         $combined = $this->get(route('purchase-invoices.index', ['converted' => 'include', 'invoice_type' => 'order',
@@ -111,6 +110,15 @@ class PurchaseConvertedVisibilityTest extends TestCase
         $this->assertArrayHasKey('converted', $combined->viewData('appliedChips'));
         $this->assertArrayHasKey('vendor', $combined->viewData('appliedChips'));
         $this->assertArrayHasKey('dates', $combined->viewData('appliedChips'));
+        preg_match('~<a class="master-list-applied-x" href="([^"]+)"[^>]*aria-label="Remove Converted orders filter"~',
+            $combined->getContent(), $removeConverted);
+        $this->assertNotEmpty($removeConverted, 'The converted-order criterion is independently removable.');
+        parse_str(parse_url(html_entity_decode($removeConverted[1]), PHP_URL_QUERY) ?: '', $remainingFilters);
+        foreach (['invoice_type' => 'order', 'search' => 'PARTIAL', 'vendor' => (string) $this->vendor->id,
+            'currency' => 'INR', 'date_from' => '2026-10-01', 'date_to' => '2026-10-31'] as $key => $value) {
+            $this->assertSame($value, $remainingFilters[$key] ?? null, "Removing converted preserves {$key}.");
+        }
+        $this->assertArrayNotHasKey('converted', $remainingFilters);
         foreach (['unexpected', ['include']] as $invalid) {
             $bad = $this->get(route('purchase-invoices.index', ['converted' => $invalid]))->assertOk();
             $this->assertSame('hide', $bad->viewData('converted'));
@@ -119,7 +127,7 @@ class PurchaseConvertedVisibilityTest extends TestCase
         $this->assertSame($legacy->id, $legacy->fresh()->id); // listing is read-only
     }
 
-    public function test_listing_pagination_and_chips_preserve_the_conversion_filter(): void
+    public function test_listing_pagination_and_drawer_filters_preserve_the_conversion_filter(): void
     {
         for ($i = 1; $i <= 27; $i++) {
             $this->document(sprintf('PO-OPEN-%02d', $i), 'order', ['total_amount' => '0.001']);
@@ -128,16 +136,13 @@ class PurchaseConvertedVisibilityTest extends TestCase
         $default = $this->get(route('purchase-invoices.index', ['invoice_type' => 'order', 'page' => 2]))->assertOk();
         $this->assertSame(27, $default->viewData('invoices')->total());
         $this->assertCount(2, $default->viewData('invoices')->items());
-        $this->assertSame(27, $default->viewData('chipCounts')['order']);
         $included = $this->get(route('purchase-invoices.index', ['converted' => 'include', 'invoice_type' => 'order', 'page' => 2]))->assertOk();
         $this->assertSame(54, $included->viewData('invoices')->total());
         $this->assertCount(25, $included->viewData('invoices')->items());
-        $this->assertSame(54, $included->viewData('chipCounts')['order']);
         $this->assertStringContainsString('converted=include', html_entity_decode($included->viewData('invoices')->nextPageUrl()));
         $only = $this->get(route('purchase-invoices.index', ['converted' => 'only', 'invoice_type' => 'order', 'page' => 2]))->assertOk();
         $this->assertSame(27, $only->viewData('invoices')->total());
         $this->assertCount(2, $only->viewData('invoices')->items());
-        $this->assertSame(27, $only->viewData('chipCounts')['order']);
     }
 
     public function test_conversion_and_reversal_change_visibility_without_losing_payments(): void
