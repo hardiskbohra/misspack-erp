@@ -63,7 +63,7 @@
                         <span class="cp-record-symbol"><i class="fa-solid fa-cubes-stacked"></i></span>
                         <span class="cp-dashboard-record-copy">
                             <strong>{{ $project->name }}</strong>
-                            <small>{{ $project->project_number }} · {{ $project->stageLabel() }}</small>
+                            <small>{{ $project->project_number }} · {{ $project->statusLabel() }}</small>
                             <span class="cp-progress-track" aria-label="{{ (int) ($project->progress_percent ?? 0) }} percent complete"><span style="width:{{ (int) ($project->progress_percent ?? 0) }}%"></span></span>
                         </span>
                         <span class="cp-record-percent">{{ (int) ($project->progress_percent ?? 0) }}%</span>

@@ -311,11 +311,11 @@ Sources: `app/Http/Controllers/LeadController.php`, `app/Http/Controllers/LeadCo
 
 **Expected:** Counts reflect defined scope rather than current page size.
 
-## Project master and product lanes (`PROJECT`)
+## Project master, product lanes and administrator state (`PROJECT`)
 
 Sources: `app/Http/Controllers/ProjectController.php`, `app/Services/ProjectProducts.php`, `app/Models/Project.php`, `app/Services/ProjectAdminState.php`, `app/Http/Controllers/ProjectAdminController.php`.
 
-### UT-PROJECT-001 — Execution status fields are not ordinary form fields
+### UT-PROJECT-001 — Project execution state is not ordinary mass-assignment input
 
 **Priority:** P1 · **Requirement:** REQ-PROJECT · **Implementation:** planned
 
@@ -323,7 +323,7 @@ Sources: `app/Http/Controllers/ProjectController.php`, `app/Services/ProjectProd
 - **Data:** status=completed, stage=completed, progress_percent=100
 1. Mass assign ordinary project input
 
-**Expected:** Workflow-owned fields are not changed through normal fill.
+**Expected:** Status, stage and progress cannot be changed through normal fill; published project state remains project-owned and any override uses the authorized admin path.
 
 ### UT-PROJECT-002 — Product delivery balances are independent
 
@@ -345,29 +345,34 @@ Sources: `app/Http/Controllers/ProjectController.php`, `app/Services/ProjectProd
 
 **Expected:** Archived record excluded while historical financial ownership remains recoverable.
 
-## Execution, approvals, gates and financial closure (`WORKFLOW`)
+## Historical workflow calculations, readiness and financial closure (`WORKFLOW`)
 
-Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkflowGates.php`, `app/Services/ProjectFinancialClosure.php`, `app/Services/ProjectWorkflowBypass.php`, `app/Services/ProjectApprovals.php`, `app/Services/ProjectWorkflowSalesScope.php`.
+Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkflowGates.php`, `app/Services/ProjectFinancialClosure.php`, `app/Services/ProjectWorkflowBypass.php`, `app/Services/ProjectApprovals.php`, `app/Services/ProjectWorkflowSalesScope.php`, `app/Services/ProjectCoordinatorQueue.php`.
 
-### UT-WORKFLOW-001 — Only one standard execution vocabulary exists
-
-**Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** planned
-
-- **Preconditions:** F-PRODUCTS and F-MONEY; workflow standard_execution; approver A and non-override reader R
-- **Data:** Standard stage keys including QC, packing, dispatch and closure
-1. Inspect stage options and template identity
-
-**Expected:** One ordered workflow; no alternative template selected implicitly.
-
-### UT-WORKFLOW-002 — Progress uses required active weights
+### UT-WORKFLOW-001 — Explicitly started legacy workflow uses one standard step vocabulary
 
 **Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** planned
 
-- **Preconditions:** F-PRODUCTS and F-MONEY; workflow standard_execution; approver A and non-override reader R
+- **Preconditions:** Historical workflow compatibility fixture; no implicit workflow creation
+- **Data:** One standard legacy template with procurement, production, quality, packing, dispatch and delivery steps
+1. Explicitly start the legacy workflow fixture
+2. Inspect its stable step keys and order
+
+**Expected:** Legacy rows use one stable vocabulary; normal project creation does not start the workflow.
+
+**Note:** Historical compatibility design only. The explicit ProjectWorkflowExecution::start() service remains available; internal workflow screens/routes and automatic project-create start are retired.
+
+### UT-WORKFLOW-002 — Legacy workflow calculation remains separate from project-owned progress
+
+**Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** planned
+
+- **Preconditions:** Explicitly started historical workflow with active product lanes
 - **Data:** Required steps weights 4 and 6; first complete; optional/cancelled steps present
 1. Calculate eligible completion percentage
 
-**Expected:** 40 percent from eligible required weights; optional/cancelled work does not inflate denominator.
+**Expected:** Calculated progress remains workflow-owned and never publishes into project status or progress.
+
+**Note:** Workflow calculations remain useful for historical records and advisory readiness; project state is administrator-managed.
 
 ### UT-WORKFLOW-003 — Full dispatch balance cannot be mistaken for advance
 
@@ -379,39 +384,50 @@ Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkf
 
 **Expected:** Production advance may pass; pre-dispatch balance remains blocked.
 
-## Quality inspection and sampling (`QC`)
+**Note:** Historical workflow-gate calculation only; it is not an internal office action or current project-creation behavior.
 
-Sources: `app/Http/Controllers/ProjectQualityInspectionController.php`, `app/Services/ProjectOperationalReadiness.php`.
+## Historical quality-inspection evidence and shipment readiness (`QC`)
 
-### UT-QC-001 — Sample cannot exceed relevant lot
+Sources: `app/Models/ProjectQualityInspection.php`, `app/Models/ProjectProduct.php`, `app/Services/ProjectOperationalReadiness.php`, `app/Services/ShipmentDispatchAuthorization.php`.
 
-**Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
-
-- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; optional fake QC attachment
-- **Data:** Lot 100; sample 10 and 101
-1. Validate QC quantities
-
-**Expected:** 10 accepted; 101 rejected; no sample attributed to other product.
-
-### UT-QC-002 — Failed inspection cannot mark quality passed
+### UT-QC-001 — Historical sample evidence remains scoped to the relevant product
 
 **Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
 
-- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; optional fake QC attachment
-- **Data:** Failed result with unresolved defects
-1. Evaluate quality gate
+- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; existing historical QC rows
+- **Data:** Inspection for product A plus an unrelated product B inspection
+1. Read each inspection and associated product identity
+2. Evaluate readiness independently for A and B
 
-**Expected:** Quality gate remains blocked with actionable failure reason.
+**Expected:** Inspection quantities and results remain associated only with their recorded product; no current QC-entry action is implied.
 
-### UT-QC-003 — Optional evidence is not mandatory
+**Note:** Legacy-data/readiness design only; the internal QC-entry surface is retired.
+
+### UT-QC-002 — Failed inspection cannot be reported as quality passed
 
 **Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
 
-- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; optional fake QC attachment
-- **Data:** Valid QC result without attachment
-1. Validate inspection payload
+- **Preconditions:** F-PRODUCTS; A and B with historical inspection evidence
+- **Data:** Failed result with unresolved defects and a separate passing inspection
+1. Evaluate the current quality evidence for each product
+2. Inspect the resulting readiness summary
 
-**Expected:** Inspection allowed without file; result/inspector remain required.
+**Expected:** Failed or absent evidence remains non-passing and actionable; it does not create an approval, override or completed QC record.
+
+**Note:** Quality evidence remains part of historical readiness; shipment status treats QC gaps as warnings.
+
+### UT-QC-003 — Missing historical QC attachment does not synthesize a result
+
+**Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
+
+- **Preconditions:** F-PRODUCTS; existing QC record without a retained evidence file
+- **Data:** Inspection result, inspector and timestamp with no attachment path
+1. Read the stored inspection
+2. Evaluate readiness without an attachment
+
+**Expected:** The stored result remains readable; attachment absence neither creates a pass nor fabricates a failure or new decision.
+
+**Note:** This is a historical-evidence contract, not an internal QC submission form.
 
 ## Packaging lists, verification and print labels (`PACK`)
 
@@ -803,9 +819,9 @@ Sources: `app/Http/Controllers/OfficeServiceController.php`, `app/Models/OfficeS
 
 **Expected:** No implicit currency merge; conversion requires explicit supported basis.
 
-## Tasks and coordinator queues (`TASK`)
+## Tasks and assignments (`TASK`)
 
-Sources: `app/Http/Controllers/TaskController.php`, `app/Services/ProjectCoordinatorQueue.php`.
+Sources: `app/Http/Controllers/TaskController.php`, `app/Models/Task.php`.
 
 ### UT-TASK-001 — Completed task is not overdue
 
@@ -813,19 +829,22 @@ Sources: `app/Http/Controllers/TaskController.php`, `app/Services/ProjectCoordin
 
 - **Preconditions:** Assigned/unassigned tasks; overdue/today/future deadlines; two coordinators
 - **Data:** Completed task with past due date
-1. Calculate overdue bucket
+1. Calculate the active task overdue bucket
 
-**Expected:** Excluded from overdue active workload.
+**Expected:** Completed tasks are excluded from overdue active workload.
 
-### UT-TASK-002 — Coordinator queue picks next actionable step
+### UT-TASK-002 — Retired project coordinator queue is not a current task action surface
 
 **Priority:** P1 · **Requirement:** REQ-TASK · **Implementation:** planned
 
-- **Preconditions:** Assigned/unassigned tasks; overdue/today/future deadlines; two coordinators
-- **Data:** Earlier completed step; next blocked and ready candidates
-1. Compute current step ordering
+- **Preconditions:** Task module user plus a project with historical workflow steps
+- **Data:** Assigned task and historical unresolved workflow step
+1. Enumerate current task routes and project workflow routes
+2. Confirm the task list does not expose the retired project coordinator queue
 
-**Expected:** Next unresolved action shown with blocker, not already completed task.
+**Expected:** Task management remains in its own module; no internal project coordinator-queue action is exposed.
+
+**Note:** The former coordinator queue design is retained only as a retirement contract.
 
 ### UT-TASK-003 — Workload counts use full filtered scope
 
@@ -973,9 +992,9 @@ Sources: `app/Services/GlobalSearch.php`, `app/Http/Controllers/GlobalSearchCont
 
 **Expected:** No unbounded entire-database enumeration.
 
-## Settings, workflow policy and master options (`SETTINGS`)
+## Settings directory and module-owned master options (`SETTINGS`)
 
-Sources: `app/Http/Controllers/SettingsController.php`, `app/Http/Controllers/WorkflowSettingController.php`, `app/Services/SettingsDirectory.php`.
+Sources: `app/Http/Controllers/SettingsController.php`, `app/Services/SettingsDirectory.php`.
 
 ### UT-SETTINGS-001 — Settings directory maps unique stable destinations
 
@@ -997,15 +1016,16 @@ Sources: `app/Http/Controllers/SettingsController.php`, `app/Http/Controllers/Wo
 
 **Expected:** History readable; inactive option unavailable for new selection.
 
-### UT-SETTINGS-003 — Workflow boolean inputs normalise safely
+### UT-SETTINGS-003 — Shared setting booleans normalize safely
 
 **Priority:** P1 · **Requirement:** REQ-SETTINGS · **Implementation:** planned
 
 - **Preconditions:** Settings manager and reader; master options referenced by existing records
 - **Data:** Missing checkbox,0,1 and invalid array
-1. Validate workflow configuration
+1. Validate a missing checkbox, 0 and 1
+2. Reject an array where a scalar setting is expected
 
-**Expected:** Boolean semantics explicit; invalid structure rejected.
+**Expected:** Boolean semantics are explicit and invalid input structures are rejected.
 
 ## Client portal authentication and data isolation (`CPORTAL`)
 

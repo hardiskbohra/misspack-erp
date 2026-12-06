@@ -509,7 +509,7 @@ Sources: `app/Http/Controllers/LeadController.php`, `app/Http/Controllers/LeadCo
 
 **Expected:** Read permitted; write denied and original lead state retained.
 
-## Project master and product lanes (`PROJECT`)
+## Project master, product lanes and administrator state (`PROJECT`)
 
 Sources: `app/Http/Controllers/ProjectController.php`, `app/Services/ProjectProducts.php`, `app/Models/Project.php`, `app/Services/ProjectAdminState.php`, `app/Http/Controllers/ProjectAdminController.php`.
 
@@ -546,16 +546,19 @@ Sources: `app/Http/Controllers/ProjectController.php`, `app/Services/ProjectProd
 
 **Expected:** History retained according to archival policy; no dangling document ownership.
 
-### IT-PROJECT-004 — Normal planning save persists and recalculates a long readiness evaluation
+### IT-PROJECT-004 — Shipment update retains a complete advisory assessment for an explicit legacy workflow
 
 **Priority:** P0 · **Requirement:** REQ-PROJECT · **Implementation:** linked executable evidence
 
-- **Preconditions:** Fresh full schema; authenticated office user; project and shipment with paid commercial baseline on disposable SQLite or strict MySQL
-- **Data:** Save a normal project planning field while packing, QC and document prerequisites produce a long evaluation
-1. Post a normal planning change
-2. Read project and latest gate evaluation
+- **Preconditions:** Full disposable schema; authenticated office user; project with an explicitly started legacy workflow, product and shipment
+- **Data:** Save a shipment update while unresolved packing, QC, approval and document evidence produces a long readiness assessment
+1. Explicitly start a workflow in the compatibility fixture
+2. Save the shipment update with unresolved readiness evidence
+3. Read the persisted shipment and its latest historical dispatch assessment
 
-**Expected:** Save succeeds and the complete evaluation is retained; no database exception or truncation.
+**Expected:** The shipment update succeeds and the long advisory assessment is retained without truncation; this does not expose a current internal workflow action.
+
+**Note:** The legacy workflow is explicitly started by the fixture. Normal project creation does not start workflows; current shipment readiness can also run without one.
 
 **Evidence:** `tests/Integration/FullSchemaReliabilityTest.php#test_full_schema_normal_project_planning_save_succeeds_and_evaluates_readiness`; `tests/Database/MySqlFullSchemaReliabilityTest.php#test_full_schema_normal_project_planning_save_succeeds_and_evaluates_readiness`
 
@@ -572,36 +575,55 @@ Sources: `app/Http/Controllers/ProjectController.php`, `app/Services/ProjectProd
 
 **Evidence:** `tests/Integration/ThreeDecimalPrecisionTest.php#test_invoice_product_snapshot_preserves_the_three_decimal_rate`
 
-### IT-PROJECT-006 — Persistent admin project state and manual closure preserve source obligations
+### IT-PROJECT-006 — Administrator-managed project state and financial closure preserve source obligations
 
 **Priority:** P0 · **Requirement:** REQ-PROJECT · **Implementation:** linked executable evidence
 
 - **Preconditions:** Full disposable schema; project with a product, client and outstanding invoice
 - **Data:** Independent status and 0–100 progress, incomplete workflow and INR receivable
-1. Set and clear administrator values across recalculations and legacy projects
-2. Attempt changes as restricted or non-admin users
-3. Manually close with acknowledgement, inspect immutable snapshot, then reopen
-4. Check native database serialization and the guarded downgrade
+1. Set and clear administrator values across recalculations and verify project state remains separate from historical workflow calculations
+2. Attempt sensitive changes as restricted and non-admin users
+3. Close with outstanding balances, inspect the immutable snapshot and reopen without changing source money
+4. Verify a legacy project with no workflow can still be managed and closed; confirm the workflow-required rollback is guarded and review native concurrency coverage
+5. Confirm the client portal displays published progress without private reasons
 
-**Expected:** Only the authorized administrator can decide; calculated state remains separate, manual values persist until cleared and open sources remain active.
+**Expected:** Project-state overrides and close-with-outstanding decisions require an administrator with projects.override; financially-complete closure follows projects.manage. Workflow calculations remain separate, workflow-free closure preserves source balances, and rollback refuses to invalidate null-linked closure history.
 
-**Evidence:** `tests/Integration/ProjectAdminControlsTest.php#test_manual_state_persists_through_recalculation_and_can_be_independently_cleared`; `tests/Integration/ProjectAdminControlsTest.php#test_state_closure_and_step_bypass_require_an_admin_with_the_sensitive_permission`; `tests/Integration/ProjectAdminControlsTest.php#test_manual_closure_preserves_open_work_outstanding_money_and_reopening_history`; `tests/Integration/ProjectAdminControlsTest.php#test_a_legacy_project_restores_its_prior_state_and_can_be_manually_closed_without_a_workflow`; `tests/Integration/ProjectAdminControlsTest.php#test_schema_downgrade_refuses_to_erase_active_or_soft_deleted_decisions`; `tests/Database/MySqlProjectAdminControlsTest.php#test_workflow_recalculation_waits_for_a_project_terminal_decision_and_does_not_overwrite_it`; `tests/Integration/ProjectAdminControlsTest.php#test_manual_state_is_preserved_across_closure_and_reopening_until_explicitly_cleared`; `tests/Integration/ProjectAdminControlsTest.php#test_client_portal_shows_published_progress_without_revealing_private_reasons_or_requiring_a_catalogue_product`
+**Evidence:** `tests/Integration/ProjectAdminControlsTest.php#test_administrator_state_is_separate_from_historical_workflow_calculation`; `tests/Integration/ProjectAdminControlsTest.php#test_manual_state_rejects_closure_labels_invalid_percentages_and_missing_reason`; `tests/Integration/ProjectAdminControlsTest.php#test_sensitive_controls_require_manager_permission_at_the_route_and_service_boundaries`; `tests/Integration/ProjectAdminControlsTest.php#test_outstanding_closure_is_distinct_audited_and_reopenable_without_changing_money`; `tests/Integration/ProjectAdminControlsTest.php#test_financially_complete_closure_preserves_manual_state_until_reopening`; `tests/Integration/ProjectAdminControlsTest.php#test_legacy_project_can_be_managed_and_financially_closed_without_a_workflow`; `tests/Integration/ProjectAdminControlsTest.php#test_schema_downgrade_refuses_to_erase_active_or_soft_deleted_decisions`; `tests/Database/MySqlProjectAdminControlsTest.php#test_workflow_recalculation_waits_for_a_project_terminal_decision_and_does_not_overwrite_it`; `tests/Integration/ProjectAdminControlsTest.php#test_client_portal_shows_published_progress_without_private_reasons_or_a_catalogue_product`; `tests/Integration/ProjectAdminControlsTest.php#test_manual_state_service_rejects_invalid_values_without_the_http_validator`
 
-## Execution, approvals, gates and financial closure (`WORKFLOW`)
+### IT-PROJECT-007 — New full-form and quick-created projects do not start legacy workflows
 
-Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkflowGates.php`, `app/Services/ProjectFinancialClosure.php`, `app/Services/ProjectWorkflowBypass.php`, `app/Services/ProjectApprovals.php`, `app/Services/ProjectWorkflowSalesScope.php`.
+**Priority:** P0 · **Requirement:** REQ-PROJECT; REQ-WORKFLOW · **Implementation:** linked executable evidence
 
-### IT-WORKFLOW-001 — Starting workflow twice is idempotent
+- **Preconditions:** Full disposable schema; authenticated project administrator and an existing client
+- **Data:** One project from the standard form and one from quick create
+1. Record the workflow-row count
+2. Create a project through each creation path
+3. Reload each project and compare its workflow relation and the workflow-row count
+
+**Expected:** Both projects are created without workflow instances; historical workflow rows are not changed.
+
+**Note:** ProjectWorkflowExecution::start() remains an explicit legacy-compatibility service, with no internal workflow-start route; ordinary full and quick project creation must not start workflows.
+
+**Evidence:** `tests/Integration/ProjectAdminControlsTest.php#test_full_and_quick_create_do_not_start_new_workflow_instances`
+
+## Historical workflow calculations, readiness and financial closure (`WORKFLOW`)
+
+Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkflowGates.php`, `app/Services/ProjectFinancialClosure.php`, `app/Services/ProjectWorkflowBypass.php`, `app/Services/ProjectApprovals.php`, `app/Services/ProjectWorkflowSalesScope.php`, `app/Services/ProjectCoordinatorQueue.php`.
+
+### IT-WORKFLOW-001 — Explicitly starting a legacy workflow is idempotent
 
 **Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** linked executable evidence
 
-- **Preconditions:** F-PRODUCTS and F-MONEY; workflow standard_execution; approver A and non-override reader R
+- **Preconditions:** F-PRODUCTS and F-MONEY; an explicitly started legacy-compatibility workflow; no automatic project-create start
 - **Data:** One active product and one cancelled product
-1. Start
-2. Start again
-3. Count lanes/steps
+1. Explicitly start the legacy workflow
+2. Explicitly start it again
+3. Count workflows and product steps
 
 **Expected:** One workflow; sixteen steps for one active product; no lane for cancelled product.
+
+**Note:** The test exercises the retained service compatibility path only; ordinary full and quick project creation must not start workflows.
 
 **Evidence:** `tests/Integration/ProjectWorkflowExecutionTest.php#test_start_is_idempotent_and_cancelled_products_do_not_get_new_lanes`
 
@@ -616,6 +638,8 @@ Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkf
 
 **Expected:** A completion/notes retained; B production remains incomplete; progress between 0 and 100.
 
+**Note:** This characterizes historical workflow rows only; project-owned status and progress remain independent.
+
 **Evidence:** `tests/Integration/ProjectWorkflowExecutionTest.php#test_product_lanes_are_independent_and_repeated_sync_preserves_completed_work`
 
 ### IT-WORKFLOW-003 — Terminal financial/cancellation decision survives recalculation
@@ -627,6 +651,8 @@ Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkf
 1. Recalculate workflow
 
 **Expected:** Cancelled status and closure stage preserved, not reopened by step calculation.
+
+**Note:** Compatibility coverage for recalculating an explicitly started historical workflow; financial terminal decisions remain authoritative.
 
 **Evidence:** `tests/Integration/ProjectWorkflowExecutionTest.php#test_financial_terminal_decision_is_not_overwritten_by_workflow_recalculation`
 
@@ -640,6 +666,8 @@ Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkf
 
 **Expected:** Gate sees entire settlement family, not just last converted pointer.
 
+**Note:** Legacy workflow-gate calculations are retained as historical/advisory evidence, not an internal action route.
+
 **Evidence:** `tests/Feature/CashInvoiceConversionTest.php#test_workflow_gates_include_every_cash_child_not_just_the_last_converted_invoice`
 
 ### IT-WORKFLOW-005 — Cash reversal restores baseline and re-evaluates dispatch
@@ -652,6 +680,8 @@ Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkf
 2. Re-read commercial baseline and gate
 
 **Expected:** PI baseline restored; dispatch balance recalculated.
+
+**Note:** Legacy workflow-gate calculations are retained as historical/advisory evidence, not an internal action route.
 
 **Evidence:** `tests/Feature/CashInvoiceDeletionTest.php#test_workflow_cash_baseline_is_restored_to_the_pi_and_dispatch_balance_is_rechecked`
 
@@ -667,7 +697,7 @@ Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkf
 
 **Expected:** Existing values survive upgrade; rollback is blocked before narrowing if any value would be lost; safe short values can roll back.
 
-**Note:** Full fresh MySQL migrations are a separate CI/local setup command. Rollback must be run with writers stopped; these checks do not prove atomicity under concurrent writes.
+**Note:** Full fresh MySQL migrations are a separate CI/local setup command. Rollback must be run with writers stopped; these checks do not prove atomicity under concurrent writes. The migration checks preserve historical workflow rows; they do not imply a current internal workflow UI.
 
 **Evidence:** `tests/Integration/FreshSchemaTest.php#test_all_migrations_apply_to_a_disposable_fresh_sqlite_database`; `tests/Integration/FreshSchemaTest.php#test_progress_migration_copies_matching_workflow_and_preserves_unmatched_project`; `tests/Integration/WideningMigrationSafetyTest.php#test_gate_summary_migration_preserves_existing_values_and_refuses_lossy_rollback`; `tests/Database/MySqlWideningMigrationSafetyTest.php#test_gate_summary_migration_preserves_existing_values_and_refuses_lossy_rollback`; `tests/Integration/WideningMigrationSafetyTest.php#test_message_widening_preserves_old_values_and_checks_every_column_before_rollback`; `tests/Database/MySqlWideningMigrationSafetyTest.php#test_message_widening_preserves_old_values_and_checks_every_column_before_rollback`
 
@@ -684,91 +714,122 @@ Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkf
 
 **Evidence:** `tests/Integration/ThreeDecimalPrecisionTest.php#test_financial_closure_detects_a_thousandth_balance_and_client_summary_preserves_it`
 
-### IT-WORKFLOW-008 — Individually audited and source-scoped project rule bypasses
+### IT-WORKFLOW-008 — Retired internal workflow routes leave historical decisions stored and hidden
 
 **Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** linked executable evidence
 
-- **Preconditions:** Project workflow with blocked or missing controls and linked production and shipment actions
-- **Data:** Approval versions, current and stale evaluations, restricted actors and injected write failures
-1. Record and revoke individual admin bypasses without altering source records
-2. Create or revise client approval and refresh changed source facts
-3. Exercise linked production and dispatch before and after matching overrides
-4. Try stale, foreign and unauthorized requests and inject a failed audit write
+- **Preconditions:** Full schema and a project with an explicitly started historical workflow
+- **Data:** Historical step, approval, QC inspection, exception, private logs and client-portal decision endpoint
+1. Create historical workflow, approval, inspection, exception and private log records
+2. Confirm internal workflow, bypass, approval, QC, exception, queue and workflow-settings routes are absent while the client-portal decision route remains
+3. Open the project record and logs; verify historical rows remain stored and private details are not rendered
 
-**Expected:** Every bypass is individually authorized and auditable, newer facts supersede old decisions, linked actions honor current evidence and unrelated validation remains intact.
+**Expected:** Internal workflow action routes remain absent; historical workflow, evaluation, approval, QC, exception and override records remain stored and hidden from current office actions, while the authenticated client-portal decision endpoint remains separate.
 
-**Evidence:** `tests/Integration/ProjectAdminControlsTest.php#test_each_project_step_can_be_individually_bypassed_and_source_data_is_not_falsified`; `tests/Integration/ProjectAdminControlsTest.php#test_a_stale_missing_request_or_approval_version_cannot_authorize_or_revoke_a_newer_client_file`; `tests/Integration/ProjectAdminControlsTest.php#test_advance_bypass_enables_the_linked_production_action_only_until_source_facts_change`; `tests/Integration/ProjectAdminControlsTest.php#test_dispatch_quantity_bypasses_remain_bound_to_matching_shipment_evidence`; `tests/Integration/ProjectAdminControlsTest.php#test_bypass_creation_and_revocation_are_atomic_when_a_later_write_fails`; `tests/Integration/ProjectAdminControlsTest.php#test_direct_versioned_approval_override_and_revocation_roll_back_when_step_updates_fail`; `tests/Integration/ProjectAdminControlsTest.php#test_direct_approval_override_service_requires_admin_permission_for_recording_and_revoking`
+**Note:** This is a retirement/legacy-data contract, not a test of the former bypass workflow.
 
-### IT-WORKFLOW-009 — Grouped rule history keeps every sales-product check and historical duplicate independent
+**Evidence:** `tests/Integration/ProjectAdminControlsTest.php#test_internal_workflow_surfaces_are_unreachable_while_historical_records_remain_stored_and_hidden`
 
-**Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** linked executable evidence
-
-- **Preconditions:** Full project workflow with 12 sales-linked products; native disposable strict MySQL for race cases
-- **Data:** Equal product names, individually bypassed artwork checks, pre-existing exact duplicates and stale transaction snapshots
-1. Render stage, rule and product groups with honest counts and stable product IDs
-2. Bypass one product and verify all others retain their own state
-3. Show a duplicate warning without deleting evidence
-4. Serialize concurrent sync and read current committed source and step rows
-
-**Expected:** Sixteen distinct open rules represent 104 independent checks, duplicate evidence remains visible, and concurrent sync does not create duplicate step identities.
-
-**Note:** Guarded Chromium interaction separately checks 1440, 390 and 320 px; preserve existing exact duplicates for review.
-
-**Evidence:** `tests/Integration/ProjectAdminControlsTest.php#test_history_groups_product_checks_by_rule_without_merging_individual_decisions`; `tests/Integration/ProjectAdminControlsTest.php#test_each_history_gate_shows_its_rule_and_product_and_labels_project_gates`; `tests/Integration/ProjectAdminControlsTest.php#test_every_readiness_gate_displays_its_own_product_name_and_id`; `tests/Integration/ProjectAdminControlsTest.php#test_current_product_actions_identify_the_product_without_confusing_equal_names`; `tests/Integration/ProjectAdminControlsTest.php#test_history_warns_about_existing_exact_duplicates_without_erasing_evidence`; `tests/Integration/ProjectWorkflowExecutionTest.php#test_sync_reloads_products_instead_of_reusing_a_stale_loaded_relation`; `tests/Database/MySqlProjectAdminControlsTest.php#test_scope_sync_uses_current_linked_sales_rows_after_waiting_on_a_stale_snapshot`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_a_duplicate_completed_approval_does_not_hide_an_unfinished_sales_check`; `tests/Database/MySqlProjectAdminControlsTest.php#test_start_uses_the_workflow_created_while_a_stale_transaction_waited`
-
-### IT-WORKFLOW-010 — Sales invoice items alone drive product workflow; shipment readiness remains visible
+### IT-WORKFLOW-009 — Legacy workflow sync follows current linked sales items and preserves completed lanes
 
 **Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** linked executable evidence
 
-- **Preconditions:** Full disposable schema with sales, purchase, project workflow, shipment and historical evidence
+- **Preconditions:** Explicitly started legacy workflow; sales-linked active products, one cancelled product and administrator-owned project state
+- **Data:** Two sales product lines, purchase-only history, one completed lane with notes and timestamps, and a cached stale relation
+1. Start and resync the legacy workflow; confirm cancelled or purchase-only products do not gain active sales lanes
+2. Complete one product step and resync; verify its status, timestamp and notes remain unchanged
+3. Recalculate and confirm project status/progress remain administrator-owned
+
+**Expected:** Legacy lanes follow current same-project sales items, completed work survives resync, and workflow calculation never writes project-owned status or progress.
+
+**Note:** Historical calculation and data-integrity coverage only; the former grouped-rule UI and queue are retired.
+
+**Evidence:** `tests/Integration/ProjectWorkflowExecutionTest.php#test_start_is_idempotent_and_cancelled_products_do_not_get_new_lanes`; `tests/Integration/ProjectWorkflowExecutionTest.php#test_product_lanes_are_independent_and_repeated_sync_preserves_completed_work`; `tests/Integration/ProjectWorkflowExecutionTest.php#test_sync_reloads_products_instead_of_reusing_a_stale_loaded_relation`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_only_sales_items_create_active_product_rules_and_purchase_history_remains_intact`; `tests/Integration/ProjectAdminControlsTest.php#test_administrator_state_is_separate_from_historical_workflow_calculation`
+
+### IT-WORKFLOW-010 — Legacy workflow scope follows sales items; shipment readiness is workflow-optional
+
+**Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** linked executable evidence
+
+- **Preconditions:** Full disposable schema; explicitly started historical workflow with sales, purchase, project and shipment records
 - **Data:** Same-project explicit and legacy links, foreign or ambiguous links, edited, cancelled, removed and reinstated invoices, purchase-only and sales shipment items
-1. Scope lanes, product actions, counts, approvals and exceptions to non-cancelled sales items
+1. Scope historical sales lanes and their retained evidence to current non-cancelled sales items; do not imply internal product actions are available
 2. Review ambiguous or cross-project sales lines without modifying them
-3. Edit, cancel, reassign, delete and restore sources; retire obsolete bypasses
-4. Check real packing, quantity, QC and documents on purchase-only shipment and separate sales approvals
+3. Edit, cancel, reassign, delete and restore sales sources; refresh historical scope without inventing approvals
+4. Check purchase-only shipment evidence remains factual and shipment readiness works without a workflow
 5. Exercise native MySQL stale snapshots for links, legacy matching, cancellation and reentry
 
-**Expected:** Purchase-only evidence is preserved but excluded from sales workflow; valid sales lanes and independent approvals remain, unmatched items are warned, and packing, QC and document readiness remains factual even when tracking can continue.
+**Expected:** Historical workflow lanes follow current same-project sales items; purchase-only evidence is preserved but excluded, unmatched items remain visible, and shipment readiness stays factual and workflow-optional.
 
-**Note:** Cash conversions use a synthetic monetary line and take product identity from their source PI; project-wide financial obligations remain separate.
+**Note:** Cash conversions use a synthetic monetary line and take product identity from their source PI; project-wide financial obligations remain separate. New projects do not create workflow rows; compatibility coverage applies only to existing/explicitly started workflows.
 
-**Evidence:** `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_only_sales_items_create_active_product_rules_and_purchase_history_remains_intact`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_unlinked_legacy_sales_items_match_only_an_unambiguous_same_project_product`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_legacy_cross_project_link_is_never_matched_by_name_and_is_reported`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_legacy_catalogue_id_must_match_one_same_project_product`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_saving_an_invoice_does_not_assign_ambiguous_sales_lines_to_arbitrary_products`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_saving_an_unchanged_project_preserves_an_unresolved_foreign_product_link`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_reassigning_an_invoice_requires_an_unambiguous_target_product`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_edit_removal_cancellation_reassignment_and_deletion_refresh_old_and_new_projects`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_first_sales_link_records_old_unmarked_purchase_scope_and_retires_its_bypass`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_reentry_revokes_approval_override_and_restores_real_client_decision`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_purchase_only_direct_actions_are_guarded_and_production_is_not_blocked_by_sales_advance`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_purchase_only_readiness_remains_factual_but_missing_documents_warn_on_tracking`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_out_of_scope_historical_client_approval_cannot_be_revised_overridden_or_decided`; `tests/Database/MySqlProjectAdminControlsTest.php#test_scope_sync_uses_current_legacy_sales_rows_after_waiting_on_a_stale_snapshot`; `tests/Database/MySqlProjectAdminControlsTest.php#test_scope_sync_does_not_reactivate_a_cancelled_source_from_a_stale_snapshot`; `tests/Database/MySqlProjectAdminControlsTest.php#test_stale_readiness_cannot_reapply_a_bypass_retired_during_sales_reentry`; `tests/Database/MySqlProjectAdminControlsTest.php#test_sales_materialization_does_not_pick_a_legacy_name_that_became_ambiguous_while_waiting`; `tests/Database/MySqlProjectAdminControlsTest.php#test_purchase_product_materialization_waits_for_the_workflow_project_lock_before_writing`; `tests/Database/MySqlProjectAdminControlsTest.php#test_purchase_refresh_finds_a_workflow_started_while_its_snapshot_waited`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_calculated_progress_excludes_purchase_only_history_and_reincludes_sales_items`
+**Evidence:** `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_only_sales_items_create_active_product_rules_and_purchase_history_remains_intact`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_unlinked_legacy_sales_items_match_only_an_unambiguous_same_project_product`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_legacy_cross_project_link_is_never_matched_by_name_and_is_reported`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_legacy_catalogue_id_must_match_one_same_project_product`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_saving_an_invoice_does_not_assign_ambiguous_sales_lines_to_arbitrary_products`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_saving_an_unchanged_project_preserves_an_unresolved_foreign_product_link`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_reassigning_an_invoice_requires_an_unambiguous_target_product`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_edit_removal_cancellation_reassignment_and_deletion_refresh_old_and_new_projects`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_first_sales_link_records_old_unmarked_purchase_scope_and_retires_its_bypass`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_reentry_revokes_approval_override_and_restores_real_client_decision`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_purchase_only_direct_actions_are_guarded_and_production_is_not_blocked_by_sales_advance`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_purchase_only_readiness_remains_factual_but_missing_documents_warn_on_tracking`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_out_of_scope_historical_client_approval_cannot_be_revised_overridden_or_decided`; `tests/Database/MySqlProjectAdminControlsTest.php#test_scope_sync_uses_current_legacy_sales_rows_after_waiting_on_a_stale_snapshot`; `tests/Database/MySqlProjectAdminControlsTest.php#test_scope_sync_does_not_reactivate_a_cancelled_source_from_a_stale_snapshot`; `tests/Database/MySqlProjectAdminControlsTest.php#test_stale_readiness_cannot_reapply_a_bypass_retired_during_sales_reentry`; `tests/Database/MySqlProjectAdminControlsTest.php#test_sales_materialization_does_not_pick_a_legacy_name_that_became_ambiguous_while_waiting`; `tests/Database/MySqlProjectAdminControlsTest.php#test_purchase_product_materialization_waits_for_the_workflow_project_lock_before_writing`; `tests/Database/MySqlProjectAdminControlsTest.php#test_purchase_refresh_finds_a_workflow_started_while_its_snapshot_waited`; `tests/Integration/ProjectWorkflowSalesScopeTest.php#test_calculated_progress_excludes_purchase_only_history_and_reincludes_sales_items`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_shipment_tracking_does_not_require_a_project_workflow`
 
-## Quality inspection and sampling (`QC`)
+### IT-WORKFLOW-011 — Retired qc_pending status does not complete legacy production readiness
 
-Sources: `app/Http/Controllers/ProjectQualityInspectionController.php`, `app/Services/ProjectOperationalReadiness.php`.
+**Priority:** P1 · **Requirement:** REQ-WORKFLOW; REQ-QC · **Implementation:** linked executable evidence
 
-### IT-QC-001 — QC recorded from Action Centre attaches to correct lane
+- **Preconditions:** Explicitly started historical workflow; sales-linked product with full production quantity and evidence
+- **Data:** Retired qc_pending status followed by active Ready status
+1. Evaluate production readiness with qc_pending despite complete quantity and evidence
+2. Set the product status to Ready and reevaluate
 
-**Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
+**Expected:** qc_pending remains stored but does not pass production completion; Ready passes only with the recorded quantity and evidence.
 
-- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; optional fake QC attachment
-- **Data:** P1/A sample 10 of 100
-1. Open workflow QC action
-2. Record result
-3. Inspect lane B
+**Note:** The retired status is not offered in the editor; QC inspection evidence is a separate readiness concern.
 
-**Expected:** Inspection belongs to A and updates only relevant readiness; B unchanged.
+**Evidence:** `tests/Integration/ProjectAdminControlsTest.php#test_retired_qc_pending_status_does_not_complete_the_legacy_production_gate`
 
-### IT-QC-002 — Failed lot blocks dispatch until resolved
+## Historical quality-inspection evidence and shipment readiness (`QC`)
 
-**Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
+Sources: `app/Models/ProjectQualityInspection.php`, `app/Models/ProjectProduct.php`, `app/Services/ProjectOperationalReadiness.php`, `app/Services/ShipmentDispatchAuthorization.php`.
 
-- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; optional fake QC attachment
-- **Data:** A failed inspection then corrected passing inspection
-1. Attempt dispatch before and after valid resolution
+### IT-QC-001 — Historical QC evidence remains attached to its product and private details stay hidden
 
-**Expected:** Before blocked; after current accepted inspection and other gates permit progression.
+**Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** linked executable evidence
 
-### IT-QC-003 — Non-manager cannot bypass failed QC
+- **Preconditions:** Full schema with a historical workflow and one inspection associated with product A
+- **Data:** Private QC notes and evidence, product A and product B, project record and log views
+1. Store a historical inspection for product A
+2. Open the project record and logs
+3. Verify the inspection remains associated with A and private evidence details are not rendered
 
-**Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
+**Expected:** Historical inspection evidence remains stored against its product; retired internal QC actions do not expose private details.
 
-- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; optional fake QC attachment
-- **Data:** R without projects.override
-1. Submit override request
+**Note:** Legacy-data compatibility only; the internal QC-entry screen is retired.
 
-**Expected:** Denied; original inspection and gate evidence unchanged.
+**Evidence:** `tests/Integration/ProjectAdminControlsTest.php#test_internal_workflow_surfaces_are_unreachable_while_historical_records_remain_stored_and_hidden`
+
+### IT-QC-002 — Missing QC remains an advisory shipment warning without creating an inspection
+
+**Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** linked executable evidence
+
+- **Preconditions:** Disposable schema; project-linked shipment with a sales product and no QC record
+- **Data:** Shipment status update with missing packing, QC, approvals and dispatch documents
+1. Save a shipment status change
+2. Inspect the returned readiness warning and saved status
+3. Confirm no QC inspection, approval or bypass record was created
+
+**Expected:** Shipment status saves with an actionable QC warning; missing QC remains unresolved and no inspection or override is fabricated.
+
+**Note:** This validates shipment readiness behavior, not an internal QC action form.
+
+**Evidence:** `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_list_delivered_saves_with_each_screenshot_warning_and_preserves_actual_readiness`
+
+### IT-QC-003 — Retired internal QC and gate-action routes are unavailable
+
+**Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** linked executable evidence
+
+- **Preconditions:** Historical project with stored inspection and approval evidence
+- **Data:** Internal QC and workflow-action route families plus the authenticated client-portal decision route
+1. Inspect registered routes for retired office QC and workflow actions
+2. Confirm the authenticated client-portal decision endpoint remains distinct
+3. Verify existing QC evidence stays stored
+
+**Expected:** No internal QC-entry or workflow-gate action route remains; historical evidence is preserved, and the authenticated client-portal decision endpoint remains a separate surface.
+
+**Note:** Replaces former bypass behavior as the current acceptance boundary; legacy records are retained.
+
+**Evidence:** `tests/Integration/ProjectAdminControlsTest.php#test_internal_workflow_surfaces_are_unreachable_while_historical_records_remain_stored_and_hidden`
 
 ## Packaging lists, verification and print labels (`PACK`)
 
@@ -1069,17 +1130,17 @@ Sources: `app/Http/Controllers/ShipmentController.php`, `app/Services/ShipmentDi
 
 - **Preconditions:** Disposable full schema; planning shipment with sales product and open packing, QC, approvals, documents and payment; office manager and reader
 - **Data:** Delivered with no confirmed list, no passing QC, pending Artwork/PPS and missing challan/POD; over- or under-packed lists, project quantity over-allocation, later status, partial shipments, non-positive quantity and valid override
-1. Save from list, tracking detail and shipment edit; derive a status through history edit and deletion
-2. Read actionable escaped warnings and the underlying unchanged readiness and financial evaluations, including over- and under-packed lists and excess project quantities
-3. Verify independent product identity, positive quantity, validation, permissions and stale-status controls; rejected dispatch edits leave a reviewable gate without saving unsaved changes
-4. Review later POD and evidence refresh, unavailable or stale partial shipments, changed project/workflow bindings, and matching overrides without fabricating evidence
-5. Review native current-read designs for reservation status, packing lines, documents, workflow step state and revoked overrides after a stale snapshot
+1. Save status updates from list, tracking detail, shipment edit and history-derived status paths
+2. Read escaped warnings and the unchanged underlying readiness/financial evidence, including over- and under-packing and project-quantity discrepancies
+3. Verify product identity and positive quantity remain blockers; rejected dispatch edits do not save unsaved shipment changes
+4. Refresh readiness after later POD or evidence changes and confirm each partial shipment retains its own snapshot; legacy overrides do not hide current warnings
+5. Review native current-read designs for reservation status, packing lines, documents, workflow step state and revoked legacy overrides after a stale snapshot
 
 **Expected:** Readiness issues and packing/project quantity discrepancies warn rather than prevent a status update; identity and positive-quantity checks remain independent, actual approvals and evidence remain unresolved, and warnings are visible without JavaScript.
 
-**Note:** The earlier focused case, full portable and MySQL suites, and guarded Chromium four-issue check passed locally. The later quantity-discrepancy behavior and its revised cases have not been run. Current-read scenarios do not prove deadlock freedom. See shipment-readiness-warning.md.
+**Note:** Prior branch-head evidence is recorded in execution-baseline.md; it predates the current uncommitted workflow-retirement changes. Current-read scenarios do not prove deadlock freedom.
 
-**Evidence:** `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_list_delivered_saves_with_each_screenshot_warning_and_preserves_actual_readiness`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_detail_and_shipment_edit_save_with_readiness_and_payment_warnings`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_history_edit_and_delete_show_readiness_warnings_for_derived_dispatch`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_pending_sales_approvals_warn_without_approving_or_overriding_them`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_saves_list_tracking_with_an_actionable_warning`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_warns_on_detail_and_shipment_edit`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_warns_on_derived_history_changes`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overpacked_confirmed_list_warns_instead_of_silently_passing`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_invalid_project_identity_and_quantity_still_block_tracking`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_history_edit_and_delete_warn_about_pending_sales_approvals`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_short_confirmed_packing_is_an_explicit_warning_not_a_status_blocker`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_existing_matching_override_does_not_hide_outstanding_readiness_warnings`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_complete_readiness_has_no_readiness_warning`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_warning_is_escaped_server_rendered_and_can_coexist_with_other_alerts`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_revoked_operations_access_hides_flashed_readiness_details`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivered_status_warns_about_current_pod_and_readiness_without_new_blockers`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_derived_from_history_warns_about_pod`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_documents_qc_and_packing_refresh_the_current_dispatched_readiness`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_receipt_refreshes_pod_readiness_for_the_current_shipment`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_manual_workflow_refresh_rechecks_pending_approval_state_on_the_current_shipment`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_refreshing_other_partial_shipment_evidence_does_not_replace_the_current_gate`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_from_shipment_edit_warns_about_pod`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_post_dispatch_gate_overrides_remain_specific_to_the_current_partial_shipment`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_quantity_override_for_direct_delivery_rechecks_the_attempted_pod_state`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_quantity_override_rechecks_direct_delivery_when_existing_pod_was_removed`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_matching_legacy_override_is_preserved_without_rewriting_its_snapshot`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_matching_override_applies_to_delivery_when_pod_was_already_present`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_a_stale_shipment_gate_is_not_reassigned_to_an_unrelated_partial`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_unlinked_shipment_cannot_skip_a_new_project_on_history_or_edit`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_missing_workflow_cannot_skip_a_concurrently_started_workflow`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_reservation_read_observes_a_shipment_reactivated_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_document_read_observes_a_challan_removed_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_packing_lines_observe_quantity_changed_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_override_read_does_not_reuse_a_bypass_revoked_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_gate_application_preserves_step_start_recorded_after_the_snapshot`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_rejected_dispatch_edit_keeps_a_reviewable_gate_without_saving_shipment_changes`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_rejected_dispatch_does_not_apply_unsaved_line_edits_or_approve_them_as_current`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_project_binding_does_not_record_a_gate_for_the_wrong_project`
+**Evidence:** `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_list_delivered_saves_with_each_screenshot_warning_and_preserves_actual_readiness`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_detail_and_shipment_edit_save_with_readiness_and_payment_warnings`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_history_edit_and_delete_show_readiness_warnings_for_derived_dispatch`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_pending_sales_approvals_warn_without_approving_or_overriding_them`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_saves_list_tracking_with_an_actionable_warning`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_warns_on_detail_and_shipment_edit`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overallocated_product_quantity_warns_on_derived_history_changes`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_overpacked_confirmed_list_warns_instead_of_silently_passing`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_invalid_project_identity_and_quantity_still_block_tracking`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_history_edit_and_delete_warn_about_pending_sales_approvals`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_short_confirmed_packing_is_an_explicit_warning_not_a_status_blocker`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_existing_matching_override_does_not_hide_outstanding_readiness_warnings`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_complete_readiness_has_no_readiness_warning`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_warning_is_escaped_server_rendered_and_can_coexist_with_other_alerts`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_revoked_operations_access_hides_flashed_readiness_details`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivered_status_warns_about_current_pod_and_readiness_without_new_blockers`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_derived_from_history_warns_about_pod`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_shipment_readiness_uses_current_documents_quality_and_packing_evidence`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_receipt_updates_advisory_pod_readiness_for_the_current_shipment`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_current_shipment_readiness_reads_historical_approval_state_without_a_workflow_refresh_route`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_other_partial_shipment_evidence_does_not_replace_a_historical_readiness_snapshot`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_later_delivery_from_shipment_edit_warns_about_pod`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_readiness_snapshots_remain_scoped_to_the_partial_shipment_without_internal_override_routes`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_direct_delivery_readiness_rechecks_pod_but_invalid_quantity_remains_blocking`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_direct_delivery_cannot_bypass_invalid_product_quantity`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_matching_legacy_override_is_preserved_without_rewriting_its_snapshot`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_matching_override_applies_to_delivery_when_pod_was_already_present`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_a_stale_shipment_readiness_snapshot_is_not_reassigned_to_an_unrelated_partial`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_unlinked_shipment_cannot_skip_a_new_project_on_history_or_edit`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_shipment_tracking_does_not_require_a_project_workflow`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_reservation_read_observes_a_shipment_reactivated_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_document_read_observes_a_challan_removed_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_packing_lines_observe_quantity_changed_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_current_override_read_does_not_reuse_a_bypass_revoked_after_the_snapshot`; `tests/Database/MySqlShipmentReadinessWarningTest.php#test_gate_application_preserves_step_start_recorded_after_the_snapshot`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_rejected_dispatch_edit_preserves_blockers_and_does_not_save_shipment_changes`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_rejected_dispatch_does_not_apply_unsaved_line_edits_or_approve_them_as_current`; `tests/Integration/ShipmentDispatchReadinessWarningTest.php#test_stale_project_binding_does_not_record_a_gate_for_the_wrong_project`
 
 ## Proformas, cash invoices and tax invoices (`SALES`)
 
@@ -2179,9 +2240,9 @@ Sources: `app/Http/Controllers/OfficeServiceController.php`, `app/Models/OfficeS
 
 **Expected:** Read allowed; write denied.
 
-## Tasks and coordinator queues (`TASK`)
+## Tasks and assignments (`TASK`)
 
-Sources: `app/Http/Controllers/TaskController.php`, `app/Services/ProjectCoordinatorQueue.php`.
+Sources: `app/Http/Controllers/TaskController.php`, `app/Models/Task.php`.
 
 ### IT-TASK-001 — Task assignment and completion are persisted
 
@@ -2189,23 +2250,26 @@ Sources: `app/Http/Controllers/TaskController.php`, `app/Services/ProjectCoordin
 
 - **Preconditions:** Assigned/unassigned tasks; overdue/today/future deadlines; two coordinators
 - **Data:** Office work manager; task assigned E
-1. Create
-2. Assign
-3. Complete
-4. Reload queue
+1. Create a task
+2. Assign it to E
+3. Complete it
+4. Reload the task list
 
-**Expected:** Correct assignee/status/time; completed task removed from active overdue queue.
+**Expected:** The correct assignee/status/time persist; a completed task is removed from the active overdue workload.
 
-### IT-TASK-002 — Coordinator action stays within project workflow
+### IT-TASK-002 — Task actions remain separate from retired project workflow actions
 
 **Priority:** P1 · **Requirement:** REQ-TASK · **Implementation:** planned
 
-- **Preconditions:** Assigned/unassigned tasks; overdue/today/future deadlines; two coordinators
-- **Data:** Project blocked on receipt
-1. Open queue action
-2. Record receipt in shared modal
+- **Preconditions:** Task manager, assigned task and project with historical workflow evidence
+- **Data:** Task assignment/completion request and retired coordinator/workflow route names
+1. Assign and complete a task through the task module
+2. Verify the task state changes only through task routes
+3. Confirm retired workflow coordinator actions remain unavailable
 
-**Expected:** No forced navigation detour; gate/queue updates after one successful receipt.
+**Expected:** Task assignment/completion is persisted independently; no internal workflow queue or gate action is created.
+
+**Note:** This design does not claim that the retired workflow coordinator queue remains available.
 
 ### IT-TASK-003 — Work reader cannot reassign or complete others work
 
@@ -2450,9 +2514,9 @@ Sources: `app/Services/GlobalSearch.php`, `app/Http/Controllers/GlobalSearchCont
 
 **Expected:** Relevant role-safe destinations; no inaccessible create links; focus remains operable.
 
-## Settings, workflow policy and master options (`SETTINGS`)
+## Settings directory and module-owned master options (`SETTINGS`)
 
-Sources: `app/Http/Controllers/SettingsController.php`, `app/Http/Controllers/WorkflowSettingController.php`, `app/Services/SettingsDirectory.php`.
+Sources: `app/Http/Controllers/SettingsController.php`, `app/Services/SettingsDirectory.php`.
 
 ### IT-SETTINGS-001 — Non-manager cannot save shared settings
 
@@ -2460,20 +2524,20 @@ Sources: `app/Http/Controllers/SettingsController.php`, `app/Http/Controllers/Wo
 
 - **Preconditions:** Settings manager and reader; master options referenced by existing records
 - **Data:** Reader without settings.manage
-1. POST/PUT organisation or workflow settings
+1. Attempt to change a shared module setting as a reader without settings.manage
 
-**Expected:** 403; stored policy unchanged.
+**Expected:** The request is denied and stored settings remain unchanged.
 
-### IT-SETTINGS-002 — Policy changes affect next gate evaluation
+### IT-SETTINGS-002 — Master-option changes affect new selections without rewriting history
 
 **Priority:** P1 · **Requirement:** REQ-SETTINGS · **Implementation:** planned
 
 - **Preconditions:** Settings manager and reader; master options referenced by existing records
-- **Data:** Authorised advance/document requirement change
-1. Save
-2. Re-evaluate affected workflow
+- **Data:** A master option referenced by an existing document, then disabled for future selection
+1. Disable the shared master option
+2. Read the existing document and request options for a new record
 
-**Expected:** New policy applied with appropriate invalidation; stale approval not silently trusted.
+**Expected:** The existing document remains readable with its historical option; the inactive option is not offered for new selection.
 
 ### IT-SETTINGS-003 — Concurrent settings edit does not silently lose protected changes
 

@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
-/** An administrator's published project state, separate from calculated evidence. */
+/** An administrator-managed project status and progress value with an audit trail. */
 class ProjectAdminState
 {
     public function update(Project $project, User $actor, ?string $status, ?int $progress, string $reason): Project
@@ -31,52 +31,38 @@ class ProjectAdminState
 
         return DB::transaction(function () use ($project, $actor, $status, $progress, $reason) {
             $locked = Project::query()->lockForUpdate()->findOrFail($project->id);
-            if (in_array($locked->status, Project::closureStatuses(), true) && $status !== null && $status !== $locked->manual_status) {
-                throw ValidationException::withMessages(['manual_status' => 'Reopen the closed project before setting a different ordinary status.']);
+            if (in_array($locked->status, Project::closureStatuses(), true)) {
+                throw ValidationException::withMessages(['manual_status' => 'Reopen the closed project before changing administrator-managed status or progress.']);
             }
             $before = $locked->only(['status', 'stage', 'progress_percent', 'manual_status', 'manual_progress_percent']);
             $oldStatus = $locked->manual_status;
             $oldProgress = $locked->manual_progress_percent;
-            $workflow = $locked->workflow()->first();
 
-            if (! $workflow && $oldStatus === null && $status !== null) {
+            if ($oldStatus === null && $status !== null) {
                 $locked->manual_status_previous = $locked->status;
             }
-            if (! $workflow && $oldProgress === null && $progress !== null) {
+            if ($oldProgress === null && $progress !== null) {
                 $locked->manual_progress_previous = $locked->progress_percent;
             }
             $locked->manual_status = $status;
             $locked->manual_progress_percent = $progress;
 
-            if ($workflow) {
-                // A manually cancelled project must be able to return to the
-                // workflow; legacy cancellation without a manual override stays terminal.
-                if (! in_array($locked->status, Project::closureStatuses(), true) && $oldStatus === 'cancelled' && $status !== 'cancelled') {
-                    $locked->status = 'in_progress';
-                }
-                if ($status === null) $locked->manual_status_previous = null;
-                if ($progress === null) $locked->manual_progress_previous = null;
-                $locked->save();
-                app(ProjectWorkflowExecution::class)->recalculate($workflow);
-                $locked->refresh();
-            } else {
-                if ($status !== null) {
-                    $locked->status = $status;
-                } elseif ($oldStatus !== null) {
-                    $locked->status = $locked->manual_status_previous ?? 'planned';
-                    $locked->manual_status_previous = null;
-                }
-                if ($progress !== null) {
-                    $locked->progress_percent = $progress;
-                } elseif ($oldProgress !== null) {
-                    $locked->progress_percent = $locked->manual_progress_previous ?? 0;
-                    $locked->manual_progress_previous = null;
-                }
-                if (! in_array($locked->status, Project::closureStatuses(), true)) {
-                    $locked->completed_at = $locked->status === 'completed' ? ($locked->completed_at ?: now()) : null;
-                }
-                $locked->save();
+            if ($status !== null) {
+                $locked->status = $status;
+            } elseif ($oldStatus !== null) {
+                $locked->status = $locked->manual_status_previous ?? 'planned';
+                $locked->manual_status_previous = null;
             }
+            if ($progress !== null) {
+                $locked->progress_percent = $progress;
+            } elseif ($oldProgress !== null) {
+                $locked->progress_percent = $locked->manual_progress_previous ?? 0;
+                $locked->manual_progress_previous = null;
+            }
+            if (! in_array($locked->status, Project::closureStatuses(), true)) {
+                $locked->completed_at = $locked->status === 'completed' ? ($locked->completed_at ?: now()) : null;
+            }
+            $locked->save();
 
             ProjectLog::query()->create([
                 'project_id' => $locked->id, 'user_id' => $actor->id,

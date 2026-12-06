@@ -77,8 +77,10 @@ class ProjectWorkflowExecutionTest extends TestCase
         $this->assertSame('completed', $completed->status);
         $this->assertNotNull($completed->completed_at);
         $this->assertSame('First product finished', $completed->notes);
-        $this->assertGreaterThan(0, $project->fresh()->progress_percent);
-        $this->assertLessThan(100, $project->fresh()->progress_percent);
+        $this->assertSame(0, $project->fresh()->progress_percent);
+        $this->assertSame('planned', $project->fresh()->status);
+        $this->assertGreaterThan(0, $again->calculated_progress);
+        $this->assertLessThan(100, $again->calculated_progress);
     }
 
     public function test_financial_terminal_decision_is_not_overwritten_by_workflow_recalculation(): void

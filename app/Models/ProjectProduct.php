@@ -116,6 +116,26 @@ class ProjectProduct extends Model
         ];
     }
 
+    /** Statuses retired from the internal project record, retained for history and portal rendering. */
+    public static function retiredInternalWorkflowStatuses(): array
+    {
+        return ['artwork_pending', 'artwork_review', 'pps_development', 'pps_review', 'qc_pending'];
+    }
+
+    /**
+     * Statuses that may still be selected from the internal project product editor.
+     * Legacy approval and QC values remain stored, but are not offered as actions.
+     */
+    public static function internalStatusOptions(): array
+    {
+        return array_diff_key(self::statusOptions(), array_fill_keys(self::retiredInternalWorkflowStatuses(), true));
+    }
+
+    public function hasRetiredInternalWorkflowStatus(): bool
+    {
+        return in_array($this->status, self::retiredInternalWorkflowStatuses(), true);
+    }
+
     public static function stageOptions(): array
     {
         return [

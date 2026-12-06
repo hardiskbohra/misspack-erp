@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\Shipment;
 use App\Models\ShipmentDeliveryReceipt;
 use App\Models\ShipmentItem;
-use App\Services\ProjectOperationalReadiness;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -106,10 +105,6 @@ class ShipmentDeliveryReceiptController extends Controller
             return $receipt;
         });
 
-        if ($workflow = $shipment->project?->workflow) {
-            app(ProjectOperationalReadiness::class)->evaluateAll($workflow, Auth::id());
-            app(\App\Services\ShipmentDispatchAuthorization::class)->refreshCurrent($workflow, Auth::id(), (int) $shipment->id);
-        }
         $message = 'Immutable delivery receipt '.$receipt->id.' recorded and delivery quantities reconciled.';
         $parameters = ['shipment' => $shipment];
         if ($request->input('_shipment_tab') === 'products') $parameters['tab'] = 'products';

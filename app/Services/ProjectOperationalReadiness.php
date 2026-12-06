@@ -98,8 +98,19 @@ class ProjectOperationalReadiness
 
         $production = round(min((float) $product->production_completed_quantity, $required), 3);
         $productionEvidence = filled($product->production_evidence) && $product->production_recorded_at;
-        $productionStateComplete = in_array($product->status, ['qc_pending', 'ready', 'shipped', 'delivered'], true);
+        // qc_pending is a retired internal workflow status. A product must be
+        // marked Ready (or later) after full quantity and evidence are recorded.
+        $productionStateComplete = in_array($product->status, ['ready', 'shipped', 'delivered'], true);
         $productionPassed = $required > 0 && $production + 0.0001 >= $required && $productionEvidence && $productionStateComplete;
+        $productionSummary = $productionPassed
+            ? 'Recorded production quantity, evidence and operational state cover this product.'
+            : ($required <= 0
+                ? 'A positive project-product quantity is required.'
+                : ($production + 0.0001 < $required
+                    ? 'Production remains partial: '.number_format($production, 3).' of '.number_format($required, 3).' recorded.'
+                    : (! $productionEvidence
+                        ? 'Record production quantity and evidence.'
+                        : 'Mark the product Ready after full production quantity and evidence are recorded.')));
 
         $latestQc = $product->qualityInspections->sortByDesc('inspected_at')->first();
         $sampledQc = round((float) ($latestQc?->inspected_quantity ?: 0), 3);
@@ -128,7 +139,7 @@ class ProjectOperationalReadiness
                 'production_recorded_at'=>$product->production_recorded_at?->toISOString(),
                 'production_recorded_by'=>$product->production_recorded_by, 'operational_status'=>$product->status,
                 'operational_state_complete'=>$productionStateComplete,
-            ], $productionPassed, $productionPassed ? 'Recorded production quantity, evidence and operational state cover this product.' : (! $productionStateComplete ? 'Move the product to QC pending or a later operational state after production evidence is complete.' : ($productionEvidence ? 'Production remains partial: '.number_format($production, 3).' of '.number_format($required, 3).' recorded.' : 'Record production quantity and operational evidence.')), $userId),
+            ], $productionPassed, $productionSummary, $userId),
             $this->record($workflow, $product, self::GATE_QUALITY, [
                 'required_quantity'=>$required, 'sample_inspected_quantity'=>$sampledQc, 'sample_passed_quantity'=>$passedQc,
                 'sample_rejected_quantity'=>(float) ($latestQc?->rejected_quantity ?: 0),

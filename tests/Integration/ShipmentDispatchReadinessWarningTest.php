@@ -22,6 +22,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Tests\Support\IsolatedDatabase;
@@ -83,6 +84,26 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         return true;
     }
 
+    private function readiness(?string $candidateStatus = null): array
+    {
+        $shipment = $this->shipment->fresh();
+        if ($candidateStatus !== null) $shipment->status = $candidateStatus;
+        $authorization = app(ShipmentDispatchAuthorization::class);
+
+        return $authorization->inspectCurrent($shipment, $authorization->rowsFromShipment($shipment));
+    }
+
+    private function assertInternalWorkflowActionsRetired(): void
+    {
+        foreach ([
+            'projects.workflow.evaluate', 'projects.workflow.steps.update', 'projects.workflow.steps.bypass',
+            'projects.workflow.gates.override', 'projects.workflow.overrides.revoke',
+            'projects.quality-inspections.store', 'projects.approvals.store',
+        ] as $route) {
+            $this->assertFalse(Route::has($route), $route.' must remain retired.');
+        }
+    }
+
     private function prepareReadyShipment(): void
     {
         $list = PackagingList::create(['packing_number' => 'READINESS-PL', 'packing_date' => now()->toDateString(),
@@ -94,6 +115,8 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
             'quantity_per_carton' => 5, 'total_quantity' => 5, 'unit' => 'pcs']);
         ProjectQualityInspection::create(['project_id' => $this->project->id, 'project_product_id' => $this->product->id,
             'inspected_quantity' => 1, 'passed_quantity' => 1, 'result' => 'passed', 'checklist' => [],
+            'evidence_path' => 'fake/qc.pdf', 'evidence_original_name' => 'qc.pdf', 'evidence_mime' => 'application/pdf',
+            'evidence_size' => 0, 'evidence_hash' => str_repeat('e', 64),
             'content_hash' => str_repeat('d', 64), 'inspected_at' => now()]);
         ProjectAttachment::create(['project_id' => $this->project->id, 'category' => 'delivery_challan',
             'file_path' => 'fake/challan.pdf', 'original_name' => 'challan.pdf']);
@@ -104,7 +127,7 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
     public function test_list_delivered_saves_with_each_screenshot_warning_and_preserves_actual_readiness(): void
     {
         Event::fake([ShipmentStatusChanged::class]);
-        // Sales scope creates pending Artwork and PPS controls, as in the updated screenshot.
+        // Historical approval checks remain advisory to shipment readiness.
         $this->invoice->items()->create(['project_product_id' => $this->product->id, 'product_name' => 'Board', 'quantity' => 5]);
         $list = route('shipments.index', ['status' => 'planning', 'search' => 'READINESS-SHIP']);
         $this->from($list)->post(route('shipments.history.store', $this->shipment), $this->listPayload(['status' => 'delivered']))
@@ -121,15 +144,10 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->assertSame(0, $this->project->qualityInspections()->count());
         $this->assertSame(0, $this->project->attachments()->count());
         $this->assertSame(0, $this->project->approvalRequests()->count());
-        foreach (['artwork_approved', 'pps_approved'] as $key) {
-            $step = $this->workflow->allSteps()->where('project_product_id', $this->product->id)->where('step_key', $key)->firstOrFail();
-            $this->assertNotContains($step->status, ['completed', 'skipped']);
-        }
-        $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertSame('blocked', $evaluation->result);
-        $this->assertNull($evaluation->activeOverride);
-        $this->assertStringContainsString('Artwork and PPS approvals', implode(' ', $evaluation->details['issues']));
-        $this->assertStringContainsString('Proof of Delivery', implode(' ', $evaluation->details['issues']));
+        $assessment = $this->readiness('delivered');
+        $this->assertSame([], $assessment['blocking_issues']);
+        $this->assertStringContainsString('Artwork and PPS approvals', implode(' ', $assessment['details']['issues']));
+        $this->assertStringContainsString('Proof of Delivery', implode(' ', $assessment['details']['issues']));
         $this->assertEquals(25, $this->invoice->fresh()->amount_paid);
         $this->get($list)->assertOk()->assertSee('Shipment readiness warning')->assertSee('role="status"', false)
             ->assertSee('READINESS-SHIP')->assertSee('Packaging List')->assertSee('QC')->assertSee('Artwork and PPS approvals')
@@ -141,16 +159,16 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->invoice->items()->create(['project_product_id' => $this->product->id, 'product_name' => 'Board', 'quantity' => 5]);
         $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
             ->assertRedirect()->assertSessionHasNoErrors();
-        $prior = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertNotContains('Proof of Delivery (POD)', $prior->details['paperwork']['missing']);
+        $prior = $this->readiness('picked_up');
+        $this->assertNotContains('Proof of Delivery (POD)', $prior['details']['paperwork']['missing']);
         $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment),
             $this->listPayload(['_expected_status' => 'picked_up', 'status' => 'delivered']))
             ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning',
                 fn ($warning) => $this->warningContains($warning, ['Packaging List', 'QC', 'Artwork and PPS approvals', 'Proof of Delivery']));
         $this->assertSame('delivered', $this->shipment->fresh()->status);
-        $current = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertSame($this->shipment->id, data_get($current->details, 'shipment_id'));
-        $this->assertContains('Proof of Delivery (POD)', $current->details['paperwork']['missing']);
+        $current = $this->readiness('delivered');
+        $this->assertSame($this->shipment->id, data_get($current['details'], 'shipment_id'));
+        $this->assertContains('Proof of Delivery (POD)', $current['details']['paperwork']['missing']);
         $this->assertSame(0, $this->shipment->deliveryReceipts()->count());
         $this->assertDatabaseCount('project_gate_overrides', 0);
     }
@@ -180,8 +198,8 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         ])->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning',
             fn ($warning) => $this->warningContains($warning, ['Proof of Delivery']));
         $this->assertSame('delivered', $this->shipment->fresh()->status);
-        $current = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertContains('Proof of Delivery (POD)', $current->details['paperwork']['missing']);
+        $current = $this->readiness('delivered');
+        $this->assertContains('Proof of Delivery (POD)', $current['details']['paperwork']['missing']);
         $this->assertSame(0, $this->shipment->deliveryReceipts()->count());
     }
 
@@ -230,11 +248,11 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
                 fn ($warning) => $this->warningContains($warning, ['Artwork and PPS approvals']));
         $this->assertSame('picked_up', $this->shipment->fresh()->status);
         $this->assertSame(1, $this->shipment->histories()->count());
-        $this->assertSame(0, $this->project->approvalRequests()->count());
+        $this->assertSame(0, $this->workflow->approvals()->count());
         $this->assertDatabaseCount('project_gate_overrides', 0);
-        $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertSame('blocked', $evaluation->result);
-        $this->assertFalse(data_get($evaluation->details, 'products.0.approvals_ready'));
+        $assessment = $this->readiness('picked_up');
+        $this->assertFalse(data_get($assessment['details'], 'products.0.approvals_ready'));
+        $this->assertContains('Artwork and PPS approvals are not complete for a shipment product.', $assessment['warnings']);
     }
 
     public function test_overallocated_product_quantity_saves_list_tracking_with_an_actionable_warning(): void
@@ -250,9 +268,9 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->assertEquals(5008, $item->fresh()->quantity);
         $this->assertSame(1, $this->shipment->histories()->count());
         $this->assertDatabaseCount('project_gate_overrides', 0);
-        $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertSame('blocked', $evaluation->result, 'A tracking warning must not mark the dispatch evidence as complete.');
-        $this->assertStringContainsString('5,008.000', implode(' ', $evaluation->details['issues']));
+        $assessment = $this->readiness('picked_up');
+        $this->assertSame([], $assessment['blocking_issues'], 'Quantity over-allocation is advisory after a valid first dispatch.');
+        $this->assertStringContainsString('5,008.000', implode(' ', $assessment['details']['issues']));
         $this->get(route('shipments.index'))->assertOk()->assertSee('5,008.000')->assertSee('5,000.000');
     }
 
@@ -309,7 +327,9 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
                 fn ($warning) => $this->warningContains($warning, ['Board', '7.000', '5.000', 'confirmed packed']));
         $this->assertSame('picked_up', $this->shipment->fresh()->status);
         $this->assertEquals(7, $packed->fresh()->total_quantity);
-        $this->assertSame('blocked', $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail()->result);
+        $assessment = $this->readiness('picked_up');
+        $this->assertSame([], $assessment['blocking_issues']);
+        $this->assertStringContainsString('confirmed packed', implode(' ', $assessment['details']['issues']));
     }
 
     public function test_invalid_project_identity_and_quantity_still_block_tracking(): void
@@ -335,7 +355,7 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->assertSame(0, $this->shipment->histories()->count());
     }
 
-    public function test_rejected_dispatch_edit_keeps_a_reviewable_gate_without_saving_shipment_changes(): void
+    public function test_rejected_dispatch_edit_preserves_blockers_and_does_not_save_shipment_changes(): void
     {
         $item = $this->shipment->items()->firstOrFail();
         $item->update(['quantity' => 0]);
@@ -350,18 +370,16 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->assertSame('Fictional delivery', $this->shipment->fresh()->identity_name);
         $this->assertEquals(0, $item->fresh()->quantity);
         $this->assertSame(0, $this->shipment->histories()->count());
-        $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertSame('blocked', $evaluation->result);
-        $this->assertEquals(0, data_get($evaluation->details, 'lines.0.shipment_quantity'));
-        $this->assertContains('Proof of Delivery (POD)', data_get($evaluation->details, 'paperwork.missing'));
-        $this->actingAs($this->admin)->post(route('projects.workflow.gates.override', [$this->project, $evaluation]),
-            ['reason' => 'Administrator accepts this specific quantity risk.'])->assertSessionHasNoErrors();
+        $assessment = $this->readiness('delivered');
+        $this->assertContains('Line 1 must have a positive shipment quantity.', $assessment['blocking_issues']);
+        $this->assertContains('Proof of Delivery (POD)', $assessment['details']['paperwork']['missing']);
+        $this->assertInternalWorkflowActionsRetired();
         $this->actingAs($this->operator)->from(route('shipments.edit', $this->shipment))
-            ->put(route('shipments.update', $this->shipment), $payload)->assertSessionHasNoErrors()
-            ->assertSessionHas('shipment_readiness_warning', fn ($warning) => $this->warningContains($warning, ['positive shipment quantity', 'Proof of Delivery']));
-        $this->assertSame('delivered', $this->shipment->fresh()->status);
-        $this->assertSame('Unsaved edit', $this->shipment->fresh()->identity_name);
-        $this->assertSame(1, $this->shipment->histories()->count());
+            ->put(route('shipments.update', $this->shipment), $payload)->assertRedirect()->assertSessionHasErrors('status');
+        $this->assertSame('planning', $this->shipment->fresh()->status);
+        $this->assertSame('Fictional delivery', $this->shipment->fresh()->identity_name);
+        $this->assertSame(0, $this->shipment->histories()->count());
+        $this->assertDatabaseCount('project_gate_overrides', 0);
     }
 
     public function test_rejected_dispatch_does_not_apply_unsaved_line_edits_or_approve_them_as_current(): void
@@ -378,11 +396,11 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->assertSame('planning', $this->shipment->fresh()->status);
         $this->assertEquals(5, $item->fresh()->quantity);
         $this->assertSame($item->id, $this->shipment->items()->firstOrFail()->id);
-        $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertEquals(0, data_get($evaluation->details, 'lines.0.shipment_quantity'));
-        $this->actingAs($this->admin)->from('/projects/'.$this->project->id)
-            ->post(route('projects.workflow.gates.override', [$this->project, $evaluation]),
-                ['reason' => 'Administrator accepts this specific quantity risk.'])->assertSessionHasErrors('reason');
+        $candidate = $this->shipment->fresh();
+        $assessment = app(ShipmentDispatchAuthorization::class)->inspectCurrent($candidate, $payload['items']);
+        $this->assertSame(0, data_get($assessment['details'], 'lines.0.shipment_quantity'));
+        $this->assertContains('Line 1 must have a positive shipment quantity.', $assessment['blocking_issues']);
+        $this->assertInternalWorkflowActionsRetired();
         $this->assertDatabaseCount('project_gate_overrides', 0);
         $this->assertSame(0, $this->shipment->histories()->count());
     }
@@ -449,95 +467,61 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->assertSame(0, $this->shipment->histories()->count());
     }
 
-    public function test_stale_missing_workflow_cannot_skip_a_concurrently_started_workflow(): void
+    public function test_shipment_tracking_does_not_require_a_project_workflow(): void
     {
-        $stale = $this->shipment->fresh();
-        $oldProject = $this->project->fresh();
-        $oldProject->setRelation('workflow', null); // Simulate a lookup before workflow creation.
-        $stale->setRelation('project', $oldProject);
-        $request = Request::create('/shipments/'.$stale->id.'/history', 'POST', [
-            'status' => 'picked_up', 'remarks' => 'Picked up', 'notify_client' => '0',
-        ]);
-        try {
-            app(ShipmentController::class)->storeHistory($request, $stale);
-            $this->fail('A newly started workflow must be considered before dispatch.');
-        } catch (ValidationException $exception) {
-            $this->assertArrayHasKey('status', $exception->errors());
-        }
-        $edit = Request::create('/shipments/'.$stale->id, 'PUT', [
-            'shipment_number' => $stale->shipment_number, 'identity_name' => $stale->identity_name,
-            'shipment_type' => 'domestic', 'status' => 'picked_up', 'currency' => 'INR', 'cost_borne_by' => 'misspack',
-        ]);
-        try {
-            app(ShipmentController::class)->update($edit, $stale);
-            $this->fail('A newly started workflow must be considered before an edit.');
-        } catch (ValidationException $exception) {
-            $this->assertArrayHasKey('status', $exception->errors());
-        }
+        $this->workflow->delete();
+        $this->assertNull($this->project->fresh()->workflow);
+
+        $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
+            ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning');
+        $this->assertSame('picked_up', $this->shipment->fresh()->status);
+        $this->assertSame(1, $this->shipment->histories()->count());
+
+        $this->from(route('shipments.edit', $this->shipment))->put(route('shipments.update', $this->shipment), [
+            'shipment_number' => $this->shipment->shipment_number, 'identity_name' => $this->shipment->identity_name,
+            'shipment_type' => 'domestic', 'status' => 'delivered', 'project_id' => $this->project->id,
+            'client_id' => $this->project->client_id, 'currency' => 'INR', 'cost_borne_by' => 'misspack', 'notify_client' => '0',
+        ])->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning');
+        $this->assertSame('delivered', $this->shipment->fresh()->status);
+        $this->assertNull($this->project->fresh()->workflow);
+    }
+
+    public function test_direct_delivery_cannot_bypass_invalid_product_quantity(): void
+    {
+        $this->shipment->items()->firstOrFail()->update(['quantity' => 0]);
+        $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment),
+            $this->listPayload(['status' => 'delivered']))
+            ->assertRedirect()->assertSessionHasErrors('status');
         $this->assertSame('planning', $this->shipment->fresh()->status);
+        $assessment = $this->readiness('delivered');
+        $this->assertContains('Line 1 must have a positive shipment quantity.', $assessment['blocking_issues']);
+        $this->assertContains('Proof of Delivery (POD)', $assessment['details']['paperwork']['missing']);
+        $this->assertInternalWorkflowActionsRetired();
+        $this->assertDatabaseCount('project_gate_overrides', 0);
         $this->assertSame(0, $this->shipment->histories()->count());
     }
 
-    public function test_quantity_override_for_direct_delivery_rechecks_the_attempted_pod_state(): void
-    {
-        $this->shipment->items()->firstOrFail()->update(['quantity' => 0]);
-        $list = route('shipments.index');
-        $delivery = $this->listPayload(['status' => 'delivered']);
-        $this->from($list)->post(route('shipments.history.store', $this->shipment), $delivery)
-            ->assertRedirect()->assertSessionHasErrors('status');
-        $this->assertSame('planning', $this->shipment->fresh()->status);
-        $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertContains('Proof of Delivery (POD)', $evaluation->details['paperwork']['missing']);
-        $this->actingAs($this->admin)->from('/projects/'.$this->project->id)
-            ->post(route('projects.workflow.gates.override', [$this->project, $evaluation]), ['reason' => 'Administrator accepts this specific quantity risk.'])
-            ->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame('planning', $this->shipment->fresh()->status);
-        $override = $evaluation->fresh()->activeOverride;
-        $this->patch(route('projects.workflow.overrides.revoke', [$this->project, $override]), ['revocation_reason' => 'Recheck before proceeding.'])
-            ->assertRedirect()->assertSessionHasNoErrors();
-        $step = $this->workflow->allSteps()->whereNull('project_product_id')->where('step_key', ShipmentDispatchAuthorization::GATE_KEY)->firstOrFail();
-        $this->post(route('projects.workflow.steps.bypass', [$this->project, $step]), ['reason' => 'Administrator accepts this specific quantity risk.'])
-            ->assertRedirect()->assertSessionHasNoErrors();
-        $this->actingAs($this->operator)->from($list)->post(route('shipments.history.store', $this->shipment), $delivery)
-            ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning',
-                fn ($warning) => $this->warningContains($warning, ['positive shipment quantity', 'Proof of Delivery']));
-        $this->assertSame('delivered', $this->shipment->fresh()->status);
-        $this->assertSame(0, $this->shipment->deliveryReceipts()->count());
-        $this->assertSame(0, $this->project->qualityInspections()->count());
-    }
-
-    public function test_quantity_override_rechecks_direct_delivery_when_existing_pod_was_removed(): void
+    public function test_direct_delivery_readiness_rechecks_pod_but_invalid_quantity_remains_blocking(): void
     {
         $pod = ProjectAttachment::create(['project_id' => $this->project->id, 'category' => 'pod',
             'file_path' => 'fake/pod.pdf', 'original_name' => 'pod.pdf']);
         $this->shipment->items()->firstOrFail()->update(['quantity' => 0]);
-        $delivery = $this->listPayload(['status' => 'delivered']);
-        $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $delivery)
-            ->assertRedirect()->assertSessionHasErrors('status');
-        $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertTrue(data_get($evaluation->details, 'paperwork.delivery_checklist'));
-        $this->assertNotContains('Proof of Delivery (POD)', $evaluation->details['paperwork']['missing']);
+        $withPod = $this->readiness('delivered');
+        $this->assertTrue(data_get($withPod['details'], 'paperwork.delivery_checklist'));
+        $this->assertNotContains('Proof of Delivery (POD)', $withPod['details']['paperwork']['missing']);
+        $this->assertContains('Line 1 must have a positive shipment quantity.', $withPod['blocking_issues']);
+
         $pod->delete();
-
-        $this->actingAs($this->admin)->from('/projects/'.$this->project->id)
-            ->post(route('projects.workflow.gates.override', [$this->project, $evaluation]), ['reason' => 'Administrator accepts this specific quantity risk.'])
-            ->assertRedirect()->assertSessionHasErrors('reason');
-        $this->assertDatabaseCount('project_gate_overrides', 0);
+        $withoutPod = $this->readiness('delivered');
+        $this->assertContains('Proof of Delivery (POD)', $withoutPod['details']['paperwork']['missing']);
+        $this->assertContains('Line 1 must have a positive shipment quantity.', $withoutPod['blocking_issues']);
+        $this->assertInternalWorkflowActionsRetired();
+        $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment),
+            $this->listPayload(['status' => 'delivered']))
+            ->assertRedirect()->assertSessionHasErrors('status');
         $this->assertSame('planning', $this->shipment->fresh()->status);
-        $this->assertNotContains('Proof of Delivery (POD)', $evaluation->fresh()->details['paperwork']['missing']);
-
-        // A fresh failed attempt exposes the missing POD before a new decision.
-        $this->actingAs($this->operator)->from(route('shipments.index'))
-            ->post(route('shipments.history.store', $this->shipment), $delivery)->assertSessionHasErrors('status');
-        $current = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertNotSame($evaluation->id, $current->id);
-        $this->assertContains('Proof of Delivery (POD)', $current->details['paperwork']['missing']);
-        $this->actingAs($this->admin)->post(route('projects.workflow.gates.override', [$this->project, $current]),
-            ['reason' => 'Administrator accepts this specific quantity risk.'])->assertSessionHasNoErrors();
-        $this->actingAs($this->operator)->from(route('shipments.index'))
-            ->post(route('shipments.history.store', $this->shipment), $delivery)->assertSessionHasNoErrors()
-            ->assertSessionHas('shipment_readiness_warning', fn ($warning) => $this->warningContains($warning, ['Proof of Delivery']));
-        $this->assertSame('delivered', $this->shipment->fresh()->status);
+        $this->assertDatabaseCount('project_gate_overrides', 0);
+        $this->assertSame(0, $this->shipment->histories()->count());
     }
 
     public function test_history_edit_and_delete_warn_about_pending_sales_approvals(): void
@@ -570,7 +554,9 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
             ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning',
                 fn ($warning) => $this->warningContains($warning, ['Board', 'confirmed packed']));
         $this->assertSame('picked_up', $this->shipment->fresh()->status);
-        $this->assertSame('blocked', $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail()->result);
+        $assessment = $this->readiness('picked_up');
+        $this->assertSame([], $assessment['blocking_issues']);
+        $this->assertStringContainsString('confirmed packed', implode(' ', $assessment['details']['issues']));
     }
 
     public function test_existing_matching_override_does_not_hide_outstanding_readiness_warnings(): void
@@ -625,58 +611,56 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->assertDatabaseCount('project_gate_overrides', 1);
     }
 
-    public function test_post_dispatch_gate_overrides_remain_specific_to_the_current_partial_shipment(): void
+    public function test_readiness_snapshots_remain_scoped_to_the_partial_shipment_without_internal_override_routes(): void
     {
         $this->shipment->items()->firstOrFail()->update(['quantity' => 2]);
         $this->invoice->items()->create(['project_product_id' => $this->product->id, 'product_name' => 'Board', 'quantity' => 5]);
-        $other = Shipment::create(['shipment_number' => 'READINESS-BYPASS-OTHER', 'identity_name' => 'Other partial',
+        $other = Shipment::create(['shipment_number' => 'READINESS-OTHER-PARTIAL', 'identity_name' => 'Other partial',
             'project_id' => $this->project->id, 'client_id' => $this->project->client_id, 'status' => 'planning',
             'shipment_type' => 'domestic', 'shipment_mode' => 'courier', 'currency' => 'INR', 'cost_borne_by' => 'misspack']);
         $other->items()->create(['project_product_id' => $this->product->id, 'product_name' => 'Board', 'quantity' => 3, 'unit' => 'pcs']);
-        $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
-            ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning');
-        $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
+        $authorization = app(ShipmentDispatchAuthorization::class);
+        $evaluation = $authorization->evaluateForTracking(
+            $this->shipment, $this->workflow, $authorization->rowsFromShipment($this->shipment), $this->admin->id
+        )['evaluation'];
         $this->assertSame($this->shipment->id, data_get($evaluation->details, 'shipment_id'));
-        $this->actingAs($this->admin)->from('/projects/'.$this->project->id)
-            ->post(route('projects.workflow.gates.override', [$this->project, $evaluation]), ['reason' => 'Administrator accepts this particular shipment readiness risk.'])
-            ->assertRedirect()->assertSessionHasNoErrors();
-        $this->assertSame('overridden', $evaluation->fresh()->effectiveResult());
-        $override = $evaluation->fresh()->activeOverride;
-        $this->patch(route('projects.workflow.overrides.revoke', [$this->project, $override]), ['revocation_reason' => 'Review the specific risk again.'])
-            ->assertRedirect()->assertSessionHasNoErrors();
-        $step = $this->workflow->allSteps()->whereNull('project_product_id')->where('step_key', ShipmentDispatchAuthorization::GATE_KEY)->firstOrFail();
-        $this->post(route('projects.workflow.steps.bypass', [$this->project, $step]), ['reason' => 'Administrator accepts this particular shipment readiness risk.'])
-            ->assertRedirect()->assertSessionHasNoErrors();
-        $current = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertSame($evaluation->id, $current->id);
-        $this->assertSame($this->shipment->id, data_get($current->details, 'shipment_id'));
-        $this->assertSame('overridden', $current->effectiveResult());
+        $otherAssessment = $authorization->inspectCurrent($other, $authorization->rowsFromShipment($other));
+        $this->assertSame($other->id, data_get($otherAssessment['details'], 'shipment_id'));
+        $this->assertSame($evaluation->id, $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->value('id'));
+        $this->assertSame($this->shipment->id, data_get($evaluation->fresh()->details, 'shipment_id'));
         $this->assertSame('planning', $other->fresh()->status);
         $this->assertSame(0, $this->project->approvalRequests()->count());
+        $this->assertDatabaseCount('project_gate_overrides', 0);
+        $this->assertInternalWorkflowActionsRetired();
     }
 
-    public function test_later_documents_qc_and_packing_refresh_the_current_dispatched_readiness(): void
+    public function test_shipment_readiness_uses_current_documents_quality_and_packing_evidence(): void
     {
         $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
             ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning');
-        $original = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $originalDetails = $original->details;
-        $this->assertSame('blocked', $original->result);
+        $original = $this->readiness('picked_up');
+        $this->assertStringContainsString('Delivery Challan', implode(' ', $original['details']['paperwork']['missing']));
+        $this->assertStringContainsString('QC', implode(' ', $original['details']['issues']));
+
         $this->actingAs($this->admin)->from('/projects/'.$this->project->id)->post(route('projects.attachments.store', $this->project), [
             'category' => 'delivery_challan', 'title' => 'Challan', 'attachments' => [UploadedFile::fake()->create('challan.pdf', 1, 'application/pdf')],
         ])->assertRedirect()->assertSessionHasNoErrors();
-        $afterDocument = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertNotSame($original->id, $afterDocument->id);
-        $this->assertNotContains('Delivery Challan', $afterDocument->details['paperwork']['missing']);
-        $this->assertStringContainsString('QC', implode(' ', $afterDocument->details['issues']));
+        $afterDocument = $this->readiness('picked_up');
+        $this->assertNotContains('Delivery Challan', $afterDocument['details']['paperwork']['missing']);
+        $this->assertContains('Delivery Challan', $original['details']['paperwork']['missing']);
+        $this->assertStringContainsString('QC', implode(' ', $afterDocument['details']['issues']));
 
-        $this->from('/projects/'.$this->project->id)->post(route('projects.quality-inspections.store', [$this->project, $this->product]), [
+        $this->assertFalse(Route::has('projects.quality-inspections.store'));
+        ProjectQualityInspection::create([
+            'project_id' => $this->project->id, 'project_product_id' => $this->product->id,
             'inspected_quantity' => 1, 'passed_quantity' => 1, 'rejected_quantity' => 0, 'rework_quantity' => 0,
-            'result' => 'passed', 'checklist' => array_fill_keys(array_keys(ProjectQualityInspection::checks()), 1),
-        ])->assertRedirect()->assertSessionHasNoErrors();
-        $afterQc = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertNotSame($afterDocument->id, $afterQc->id);
-        $this->assertStringNotContainsString('QC sample', implode(' ', $afterQc->details['issues']));
+            'result' => 'passed', 'checklist' => array_fill_keys(array_keys(ProjectQualityInspection::checks()), true),
+            'evidence_path' => 'fake/qc.pdf', 'evidence_original_name' => 'qc.pdf', 'evidence_mime' => 'application/pdf',
+            'evidence_size' => 0, 'evidence_hash' => str_repeat('e', 64),
+            'content_hash' => str_repeat('d', 64), 'inspected_at' => now(), 'inspected_by' => $this->admin->id,
+        ]);
+        $afterQc = $this->readiness('picked_up');
+        $this->assertStringNotContainsString('QC sample', implode(' ', $afterQc['details']['issues']));
 
         $list = PackagingList::create(['packing_number' => 'READINESS-LATER-PL', 'packing_date' => now()->toDateString(),
             'project_id' => $this->project->id, 'shipment_id' => $this->shipment->id, 'status' => 'draft',
@@ -687,53 +671,53 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
             'quantity_per_carton' => 5, 'total_quantity' => 5, 'unit' => 'pcs']);
         $this->from(route('packaging-lists.show', $list))->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])
             ->assertRedirect()->assertSessionHasNoErrors();
-        $current = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertSame('passed', $current->result);
-        $this->assertSame($this->shipment->id, data_get($current->details, 'shipment_id'));
-        $this->assertSame($originalDetails, $original->fresh()->details);
-        $this->assertSame('blocked', $original->fresh()->result);
+        $current = $this->readiness('picked_up');
+        $this->assertNotContains('No confirmed Packaging List is linked to '.$this->shipment->shipment_number.'.', $current['details']['issues']);
+        $this->assertSame($this->shipment->id, data_get($current['details'], 'shipment_id'));
         $this->assertDatabaseCount('project_gate_overrides', 0);
     }
 
-    public function test_later_delivery_receipt_refreshes_pod_readiness_for_the_current_shipment(): void
+    public function test_later_delivery_receipt_updates_advisory_pod_readiness_for_the_current_shipment(): void
     {
         $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload(['status' => 'delivered']))
             ->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('shipment_readiness_warning');
-        $original = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertContains('Proof of Delivery (POD)', $original->details['paperwork']['missing']);
+        $original = $this->readiness('delivered');
+        $this->assertContains('Proof of Delivery (POD)', $original['details']['paperwork']['missing']);
         $item = $this->shipment->items()->firstOrFail();
         $this->from(route('shipments.show', $this->shipment))->post(route('shipments.delivery-receipts.store', $this->shipment), [
             'recipient_name' => 'Fictional recipient', 'received_at' => now()->subMinute()->format('Y-m-d H:i:s'),
             'lines' => [['shipment_item_id' => $item->id, 'received_quantity' => 5, 'accepted_quantity' => 5,
                 'short_quantity' => 0, 'damaged_quantity' => 0, 'rejected_quantity' => 0, 'returned_quantity' => 0, 'replacement_quantity' => 0]],
         ])->assertRedirect()->assertSessionHasNoErrors();
-        $current = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertNotSame($original->id, $current->id);
-        $this->assertNotContains('Proof of Delivery (POD)', $current->details['paperwork']['missing']);
-        $this->assertContains('Proof of Delivery (POD)', $original->fresh()->details['paperwork']['missing']);
+        $current = $this->readiness('delivered');
+        $this->assertNotContains('Proof of Delivery (POD)', $current['details']['paperwork']['missing']);
+        $this->assertContains('Proof of Delivery (POD)', $original['details']['paperwork']['missing']);
     }
 
-    public function test_manual_workflow_refresh_rechecks_pending_approval_state_on_the_current_shipment(): void
+    public function test_current_shipment_readiness_reads_historical_approval_state_without_a_workflow_refresh_route(): void
     {
         $this->invoice->items()->create(['project_product_id' => $this->product->id, 'product_name' => 'Board', 'quantity' => 5]);
+        app(ProjectWorkflowExecution::class)->sync($this->workflow);
         $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
             ->assertRedirect()->assertSessionHasNoErrors();
-        $original = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertFalse(data_get($original->details, 'products.0.approvals_ready'));
+        $original = $this->readiness('picked_up');
+        $this->assertFalse(data_get($original['details'], 'products.0.approvals_ready'));
         $this->workflow->allSteps()->where('project_product_id', $this->product->id)
             ->whereIn('step_key', ['artwork_approved', 'pps_approved'])->update(['status' => 'completed']);
-        $this->actingAs($this->admin)->from('/projects/'.$this->project->id)
-            ->post(route('projects.workflow.evaluate', $this->project))->assertRedirect()->assertSessionHasNoErrors();
-        $current = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
-        $this->assertSame($this->shipment->id, data_get($current->details, 'shipment_id'));
-        $this->assertTrue(data_get($current->details, 'products.0.approvals_ready'));
-        $this->assertFalse(data_get($original->fresh()->details, 'products.0.approvals_ready'));
-        $this->assertSame('blocked', $current->result); // Packing, QC and documents remain outstanding.
+        $current = $this->readiness('picked_up');
+        $this->assertTrue(data_get($current['details'], 'products.0.approvals_ready'));
+        $this->assertFalse(data_get($original['details'], 'products.0.approvals_ready'));
+        $this->assertStringNotContainsString('Artwork and PPS approvals', implode(' ', $current['details']['issues']));
+        $this->assertInternalWorkflowActionsRetired();
     }
 
-    public function test_refreshing_other_partial_shipment_evidence_does_not_replace_the_current_gate(): void
+    public function test_other_partial_shipment_evidence_does_not_replace_a_historical_readiness_snapshot(): void
     {
         $this->shipment->items()->firstOrFail()->update(['quantity' => 2]);
+        $authorization = app(ShipmentDispatchAuthorization::class);
+        $original = $authorization->evaluateForTracking(
+            $this->shipment, $this->workflow, $authorization->rowsFromShipment($this->shipment), $this->admin->id
+        )['evaluation'];
         $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
             ->assertRedirect()->assertSessionHasNoErrors();
         $other = Shipment::create(['shipment_number' => 'READINESS-OTHER-SHIP', 'identity_name' => 'Other partial',
@@ -767,12 +751,15 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $this->assertSame(1, $other->deliveryReceipts()->count());
     }
 
-    public function test_a_stale_shipment_gate_is_not_reassigned_to_an_unrelated_partial(): void
+    public function test_a_stale_shipment_readiness_snapshot_is_not_reassigned_to_an_unrelated_partial(): void
     {
         $this->shipment->items()->firstOrFail()->update(['quantity' => 2]);
+        $authorization = app(ShipmentDispatchAuthorization::class);
+        $evaluation = $authorization->evaluateForTracking(
+            $this->shipment, $this->workflow, $authorization->rowsFromShipment($this->shipment), $this->admin->id
+        )['evaluation'];
         $this->from(route('shipments.index'))->post(route('shipments.history.store', $this->shipment), $this->listPayload())
             ->assertSessionHasNoErrors();
-        $evaluation = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();
         $other = Shipment::create(['shipment_number' => 'READINESS-STALE-OTHER', 'identity_name' => 'Other partial',
             'project_id' => $this->project->id, 'client_id' => $this->project->client_id, 'status' => 'planning',
             'shipment_type' => 'domestic', 'currency' => 'INR']);
@@ -783,11 +770,7 @@ class ShipmentDispatchReadinessWarningTest extends TestCase
         $guide = app(\App\Services\ProjectWorkflowGuidance::class)->forStep($step);
         $this->assertArrayNotHasKey('shipment_id', $guide);
         $this->assertStringContainsString('previous dispatch check', $guide['title']);
-        $this->actingAs($this->admin)->from('/projects/'.$this->project->id)
-            ->post(route('projects.workflow.gates.override', [$this->project, $evaluation]), ['reason' => 'Administrator accepts this particular risk.'])
-            ->assertSessionHasErrors('reason');
-        $this->post(route('projects.workflow.steps.bypass', [$this->project, $step]), ['reason' => 'Administrator accepts this particular risk.'])
-            ->assertSessionHasErrors('reason');
+        $this->assertInternalWorkflowActionsRetired();
         $this->post(route('projects.attachments.store', $this->project), ['category' => 'delivery_challan', 'title' => 'Challan',
             'attachments' => [UploadedFile::fake()->create('challan.pdf', 1, 'application/pdf')]])->assertSessionHasNoErrors();
         $current = $this->workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('id')->firstOrFail();

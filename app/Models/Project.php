@@ -375,12 +375,16 @@ class Project extends Model
 
     public function isCompleted(): bool
     {
-        return in_array($this->status, ['completed', 'closed', 'closed_with_outstanding_financials', 'cancelled'], true);
+        return in_array($this->status, [
+            'completed', 'closed', 'financially_complete', 'closed_with_outstanding_financials', 'manually_closed', 'cancelled',
+        ], true);
     }
 
     public static function closureStatuses(): array
     {
-        return ['closed', 'closed_with_outstanding_financials', 'manually_closed'];
+        // `financially_complete` is retained as a compatibility label for any
+        // pre-release row; current financially complete closures use `closed`.
+        return ['closed', 'financially_complete', 'closed_with_outstanding_financials', 'manually_closed'];
     }
 
     /** Financial and manual closure are separate audited decisions, not dropdown values. */
@@ -400,6 +404,7 @@ class Project extends Model
             'on_hold' => 'On Hold',
             'completed' => 'Completed',
             'closed' => 'Financially Closed',
+            'financially_complete' => 'Financially Complete',
             'closed_with_outstanding_financials' => 'Closed with Outstanding Financials',
             'manually_closed' => 'Manually closed',
             'cancelled' => 'Cancelled',

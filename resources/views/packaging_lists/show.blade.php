@@ -64,8 +64,37 @@
             <tfoot><tr><td><strong>Total</strong><span class="master-sub">{{ $list->cartons->count() }} carton {{ \Illuminate\Support\Str::plural('block', $list->cartons->count()) }}</span></td><td class="is-num"><strong>{{ number_format($list->total_cartons) }}</strong></td><td></td><td class="is-num"><strong>{{ number_format($list->totalQuantity(),0) }}</strong></td><td></td><td class="is-num"><strong>{{ number_format((float)$list->total_net_weight,1) }} kg</strong></td><td class="is-num"><strong>{{ number_format((float)$list->total_gross_weight,1) }} kg</strong></td><td class="is-num"><strong>{{ number_format($list->totalChargeableWeight(),1) }} kg</strong></td><td class="is-num"><strong>{{ number_format((float)$list->total_cbm,4) }}</strong></td></tr></tfoot>
         </table></div>
     </section>
-    <section class="master-card master-card--flat master-section pl-verification-card" id="plWorkflowChecks">
-        <div class="master-section-head"><div><h2 class="master-section-title">Automatic workflow checks</h2><p class="master-sub">These checks run automatically when the list is saved, confirmed, or evaluated by the project workflow.</p></div><span class="pl-verification-status is-{{ $verificationInspection['failed'] > 0 ? 'failed' : ($verificationInspection['warnings'] > 0 ? 'warning' : 'passed') }}">{{ $verificationInspection['failed'] > 0 ? 'Issues found' : 'Ready' }}</span></div>
+    @if (($editHistory ?? collect())->isNotEmpty())
+        <section class="master-card master-card--flat master-section pl-edit-history" aria-labelledby="plEditHistoryTitle">
+            <div class="master-section-head">
+                <div>
+                    <h2 class="master-section-title" id="plEditHistoryTitle">Immutable edit history</h2>
+                    <p class="master-sub">Each edit preserves the exact before-and-after packing content and any dispatched-shipment allocations that depended on it.</p>
+                </div>
+                <span class="master-chip">{{ $editHistory->count() }} {{ \Illuminate\Support\Str::plural('record', $editHistory->count()) }}</span>
+            </div>
+            <div class="pl-edit-history-list">
+                @foreach ($editHistory as $edit)
+                    <details class="pl-edit-history-entry">
+                        <summary><strong>{{ $edit->created_at?->format('d M Y, H:i') }}</strong><span>{{ $edit->actor_name ?: $edit->actor?->name ?: 'Internal Team' }} · SHA-256 {{ substr($edit->content_hash, 0, 16) }}</span></summary>
+                        @if ($edit->change_reason)<p><strong>Reason:</strong> {{ $edit->change_reason }}</p>@endif
+                        @if (! empty($edit->downstream_evidence))
+                            <div class="master-alert warning"><strong>Dispatched-shipment evidence retained</strong><span>{{ collect($edit->downstream_evidence)->pluck('shipment_number')->filter()->unique()->implode(', ') ?: 'Allocation details are included below.' }}</span></div>
+                        @endif
+                        <div class="master-grid is-even">
+                            <details><summary>Before content</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto">{{ json_encode($edit->before_snapshot, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre></details>
+                            <details><summary>After content</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto">{{ json_encode($edit->after_snapshot, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre></details>
+                        </div>
+                        @if (! empty($edit->downstream_evidence))
+                            <details><summary>Downstream allocation snapshot ({{ count($edit->downstream_evidence) }})</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto">{{ json_encode($edit->downstream_evidence, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre></details>
+                        @endif
+                    </details>
+                @endforeach
+            </div>
+        </section>
+    @endif
+    <section class="master-card master-card--flat master-section pl-verification-card" id="plPackingChecks">
+        <div class="master-section-head"><div><h2 class="master-section-title">Automatic packing checks</h2><p class="master-sub">These checks run when the list is saved or marked confirmed. They are advisory evidence, not a project workflow gate.</p></div><span class="pl-verification-status is-{{ $verificationInspection['failed'] > 0 ? 'failed' : ($verificationInspection['warnings'] > 0 ? 'warning' : 'passed') }}">{{ $verificationInspection['failed'] > 0 ? 'Issues found' : 'Ready' }}</span></div>
         <div class="pl-verification-summary"><div><span>Passed</span><strong>{{ $verificationInspection['passed'] }}</strong></div><div><span>Warnings</span><strong>{{ $verificationInspection['warnings'] }}</strong></div><div><span>Failed</span><strong>{{ $verificationInspection['failed'] }}</strong></div></div>
         <div class="pl-automated-checks">@foreach($verificationInspection['checks'] as $check)<div class="pl-check is-{{ $check['status'] }}"><i class="fa-solid {{ $check['status']==='pass' ? 'fa-circle-check' : ($check['status']==='warning' ? 'fa-triangle-exclamation' : 'fa-circle-xmark') }}"></i><div><strong>{{ $check['label'] }}</strong><span>{{ $check['message'] }}</span></div></div>@endforeach</div>
     </section>

@@ -4,10 +4,14 @@ namespace Tests\Feature;
 
 use App\Models\Client;
 use App\Models\PackagingList;
+use App\Models\PackagingListEditHistory;
 use App\Models\PackagingListItem;
 use App\Models\Product;
 use App\Models\Project;
 use App\Models\ProjectProduct;
+use App\Models\Shipment;
+use App\Models\ShipmentItem;
+use App\Models\ShipmentPackingAllocation;
 use App\Models\User;
 use App\Services\PackagingListProjectComparison;
 use App\Services\PackagingListVerifier;
@@ -47,6 +51,7 @@ class PackagingProjectComparisonTest extends TestCase
             '2026_10_21_100000_add_packing_group_to_packaging_list_cartons',
             '2026_10_21_110000_add_print_columns_to_packaging_lists',
             '2026_10_21_120000_add_print_settings_to_packaging_lists',
+            '2026_11_06_140000_create_packaging_list_edit_histories',
         ] as $migration) {
             (require database_path('migrations/'.$migration.'.php'))->up();
         }
@@ -306,6 +311,69 @@ class PackagingProjectComparisonTest extends TestCase
             ->assertDontSee('Mark as Confirmed')->assertDontSee('data-confirm-title="Confirm packaging list"', false);
         $this->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])->assertForbidden();
         $this->assertSame('draft', $list->fresh()->status);
+    }
+
+    public function test_dispatched_packing_evidence_blocks_status_and_deletion_but_allows_acknowledged_content_edits_with_history(): void
+    {
+        $project = $this->project();
+        $product = $this->projectProduct($project, 'Amber bottle 100 ml');
+        $this->projectProduct($project, 'Carton insert');
+        $list = $this->list($project);
+        $item = $this->line($list, 'Amber bottle 100 ml', $product);
+        $shipment = Shipment::create([
+            'shipment_number' => 'SHP-DISPATCHED-EDIT', 'identity_name' => 'Buyer',
+            'project_id' => $project->id, 'status' => Shipment::STATUS_IN_TRANSIT,
+        ]);
+        $shipmentItem = ShipmentItem::create([
+            'shipment_id' => $shipment->id, 'project_product_id' => $product->id,
+            'product_name' => $product->product_name, 'quantity' => 10, 'unit' => 'pcs',
+        ]);
+        $allocation = ShipmentPackingAllocation::create([
+            'shipment_item_id' => $shipmentItem->id, 'packaging_list_item_id' => $item->id,
+            'project_product_id' => $product->id, 'allocated_quantity' => 10,
+        ]);
+        $list->update(['shipment_id' => $shipment->id, 'status' => 'confirmed']);
+
+        $this->from(route('packaging-lists.show', $list))
+            ->patch(route('packaging-lists.status', $list), ['status' => 'cancelled'])
+            ->assertSessionHasErrors('status');
+        $this->assertSame('confirmed', $list->fresh()->status);
+        $this->from(route('packaging-lists.show', $list))
+            ->delete(route('packaging-lists.destroy', $list))->assertSessionHasErrors('status');
+        $this->assertDatabaseHas('shipment_packing_allocations', ['id' => $allocation->id]);
+
+        $payload = $this->payload($list, [$product->id]);
+        $this->from(route('packaging-lists.edit', $list))
+            ->put(route('packaging-lists.update', $list), $payload)
+            ->assertSessionHasErrors('downstream_evidence_acknowledged');
+        $payload['downstream_evidence_acknowledged'] = '1';
+        $payload['change_reason'] = 'short';
+        $this->put(route('packaging-lists.update', $list), $payload)->assertSessionHasErrors('change_reason');
+        $payload['status'] = 'cancelled';
+        $payload['change_reason'] = 'The package label was corrected after dispatch review.';
+        $this->put(route('packaging-lists.update', $list), $payload)->assertSessionHasErrors('status');
+        $this->assertDatabaseHas('shipment_packing_allocations', ['id' => $allocation->id]);
+
+        $payload['status'] = 'confirmed';
+        $payload['cartons'][0]['items'][0]['project_product_id'] = null;
+        $payload['cartons'][0]['items'][0]['item_description'] = 'Revised retail pack description';
+        $response = $this->from(route('packaging-lists.edit', $list))
+            ->put(route('packaging-lists.update', $list), $payload)
+            ->assertRedirect(route('packaging-lists.show', $list))->assertSessionHasNoErrors();
+        $response->assertSessionHas('warning', fn ($warning) => str_contains($warning, 'Current automatic packing checks need review'));
+
+        $edit = PackagingListEditHistory::query()->firstOrFail();
+        $this->assertSame('The package label was corrected after dispatch review.', $edit->change_reason);
+        $this->assertSame($allocation->id, $edit->downstream_evidence[0]['allocation_id']);
+        $this->assertSame($shipment->shipment_number, $edit->downstream_evidence[0]['shipment_number']);
+        $this->assertSame('Amber bottle 100 ml', $edit->before_snapshot['cartons'][0]['items'][0]['attributes']['item_description']);
+        $this->assertSame('Revised retail pack description', $edit->after_snapshot['cartons'][0]['items'][0]['attributes']['item_description']);
+        $this->assertNotEmpty($edit->after_snapshot['automatic_check_warnings']);
+        $this->assertDatabaseMissing('shipment_packing_allocations', ['id' => $allocation->id]);
+        $this->assertSame('in_transit', $shipment->fresh()->status);
+        $this->get(route('packaging-lists.show', $list))->assertOk()
+            ->assertSee('Immutable edit history')->assertSee('Dispatched-shipment evidence retained')
+            ->assertSee('Revised retail pack description');
     }
 
     private function payload(PackagingList $list, array $ids): array

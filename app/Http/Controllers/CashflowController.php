@@ -203,10 +203,7 @@ class CashflowController extends Controller
             return $entry;
         });
 
-        $returnTo = app(\App\Services\ProjectWorkflowReturn::class)->from($request);
-        return $returnTo
-            ? redirect()->to($returnTo)->with('success', 'Receipt saved. Workflow sources were recalculated.')
-            : redirect()->route('cashflows.show', $entry)->with('success', 'Cashflow entry created successfully.');
+        return redirect()->route('cashflows.show', $entry)->with('success', 'Cashflow entry created successfully.');
     }
 
     public function quickStore(Request $request): RedirectResponse

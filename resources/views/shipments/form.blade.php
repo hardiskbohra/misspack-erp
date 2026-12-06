@@ -43,7 +43,6 @@
             class="master-card master-card--flat master-form-card" enctype="multipart/form-data"
             data-party-lookup-url="{{ route('shipments.party-lookup') }}">
             @csrf
-            @if(!$isEdit && request('return_to'))<input type="hidden" name="return_to" value="{{ request('return_to') }}">@endif
             @if($isEdit) @method('PUT') @endif
             @if($errors->any())<div class="master-alert error"><strong>Please correct the shipment before saving.</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
@@ -325,7 +324,7 @@
 
             <div class="master-section">
                 <h3 class="master-section-title">Shipment photos</h3>
-                <p class="master-sub" style="margin:-4px 0 10px;">Operational documents belong to the project workflow checklist. Keep only shipment photographs here.</p>
+                <p class="master-sub" style="margin:-4px 0 10px;">Project documents are managed on the project Documents tab. Keep only shipment photographs here.</p>
                 <div class="master-photo-upload-box">
                     <div class="master-photo-upload-grid">
                 

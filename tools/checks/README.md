@@ -58,8 +58,8 @@ node tools/checks/projects-check.cjs  # the projects list is the shared master-l
                                       # shell — while the client portal's classes stay put — and
                                       # the record page: the shared shell and tab links, one list
                                       # of tab names behind both the strip and the URL, one panel
-                                      # per request, workflow-owned project state, update
-                                      # URLs the server writes, the shell's facts, tables and empty
+                                      # per request, manager-controlled published project state,
+                                      # update URLs the server writes, the shell's facts, tables and empty
                                       # states, well-formed panels, a tone for every state the
                                       # models offer — light and dark, the feedback tab drawn as
                                       # a record panel instead of borrowing another sheet's
@@ -68,15 +68,14 @@ node tools/checks/projects-check.cjs  # the projects list is the shared master-l
                                       # client following a project through the login portal
                                       # rather than the removed token link
 node tools/checks/project-workflow-check.cjs
-                                      # the standard project-execution foundation: independent
-                                      # product steps, workflow-owned calculated progress,
-                                      # structured Proforma payment policy, auditable gate
-                                      # snapshots and manager overrides, and the workflow command
-                                      # centre on the project record
+                                      # the internal workflow UI/routes are retired while
+                                      # historical rows remain intact, administrator state is
+                                      # separate, financial closure is workflow-independent, and
+                                      # shipment identity/quantity blockers stay distinct from warnings
 node tools/checks/project-simplification-check.cjs
-                                      # milestones are fully retired and every manual progress
-                                      # write path is removed; workflow calculation is the sole
-                                      # publisher of project progress
+                                      # milestones are retired, normal project forms cannot write
+                                      # status/progress, manager overrides are audited, and legacy
+                                      # workflow recalculation cannot publish project state
 node tools/checks/notes-check.cjs     # the notes module: a note is private to the login that wrote
                                       # it — one owner scope and one row door (a 404 for anybody
                                       # else), one writer, one colour vocabulary with a rule and
@@ -91,8 +90,8 @@ node tools/checks/recurring-check.cjs # standing cashflow rules: a rule is not a
                                       # that is never editable once it has posted
 node tools/checks/settings-check.cjs   # the settings module: one list behind the hub and
                                       # the rail, every module keeping its own rules and
-                                      # writes, the five pages that used to *be* the
-                                      # settings gone, and every old URL still opening with
+                                      # writes, the retired workflow-policy area and five pages
+                                      # that used to *be* settings gone, and every old URL still opening with
                                       # the tab it carried
 node tools/checks/employees-check.cjs # the employee side of the user module: the office door is
                                       # on the whole admin group, no personal route takes a user id,

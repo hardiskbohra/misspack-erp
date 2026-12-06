@@ -10,9 +10,9 @@ One row is a test design requirement, **not a measured coverage percentage**. A 
 | REQ-VENDOR | Vendor master and payable profile | 8 | 12 | 15 |
 | REQ-PRODUCT | Products and price calculator | 3 | 3 | 0 |
 | REQ-LEAD | Leads and sales follow-up | 3 | 3 | 0 |
-| REQ-PROJECT | Project master and product lanes | 3 | 6 | 3 |
-| REQ-WORKFLOW | Execution, approvals, gates and financial closure | 3 | 10 | 10 |
-| REQ-QC | Quality inspection and sampling | 3 | 3 | 0 |
+| REQ-PROJECT | Project master, product lanes and administrator state | 3 | 7 | 4 |
+| REQ-WORKFLOW | Historical workflow calculations, readiness and financial closure | 3 | 11 | 11 |
+| REQ-QC | Historical quality-inspection evidence and shipment readiness | 3 | 3 | 3 |
 | REQ-PACK | Packaging lists, verification and print labels | 3 | 5 | 4 |
 | REQ-SHIP | Shipments, dispatch and delivery | 4 | 16 | 15 |
 | REQ-SALES | Proformas, cash invoices and tax invoices | 3 | 39 | 39 |
@@ -23,12 +23,12 @@ One row is a test design requirement, **not a measured coverage percentage**. A 
 | REQ-ASSET | Asset register, allocation and depreciation | 3 | 3 | 3 |
 | REQ-ORG | Organisation, addresses and banking identity | 3 | 3 | 0 |
 | REQ-SERVICE | Office services and linked spending | 3 | 3 | 0 |
-| REQ-TASK | Tasks and coordinator queues | 3 | 3 | 0 |
+| REQ-TASK | Tasks and assignments | 3 | 3 | 0 |
 | REQ-NOTE | Private notes | 3 | 3 | 3 |
 | REQ-FEEDBACK | Feedback scores and closure | 3 | 3 | 0 |
 | REQ-BRIEF | Office briefings, alerts and watchers | 3 | 9 | 6 |
 | REQ-SEARCH | Global search and navigation | 3 | 3 | 0 |
-| REQ-SETTINGS | Settings, workflow policy and master options | 3 | 3 | 0 |
+| REQ-SETTINGS | Settings directory and module-owned master options | 3 | 3 | 0 |
 | REQ-CPORTAL | Client portal authentication and data isolation | 3 | 3 | 2 |
 | REQ-VPORTAL | Vendor portal and secure share links | 3 | 3 | 1 |
 | REQ-DASH | Overview and module dashboard reporting | 4 | 6 | 6 |

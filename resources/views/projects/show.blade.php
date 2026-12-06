@@ -51,7 +51,6 @@
                             <span class="master-chip">Administrator-set status</span>
                         @endif
                         <span class="master-badge health-{{ $project->health }}">{{ $healthWord }}</span>
-                        <span class="master-chip">{{ $project->stageLabel() }}</span>
                         @if (in_array($project->priority, ['high', 'urgent'], true))
                             <span class="master-chip project-priority-chip is-{{ $project->priority }}">{{ $project->priorityLabel() }}</span>
                         @endif
@@ -94,11 +93,8 @@
                 <span class="project-attention-icon" aria-hidden="true"><i class="fa-solid fa-triangle-exclamation"></i></span>
                 <div class="project-attention-copy">
                     <strong>Target date passed {{ $daysLate }} {{ \Illuminate\Support\Str::plural('day', $daysLate) }} ago</strong>
-                    <span>{{ $workflowOpenRuleCount }} open rules · {{ $workflowOpenCheckCount }} open checks · {{ $money($totals['outstanding']) }} outstanding</span>
+                    <span>{{ $money($totals['outstanding']) }} outstanding</span>
                 </div>
-                <a class="master-btn master-btn-soft master-btn-sm" href="{{ $recordUrl('workflow') }}#workflow-actions">
-                    <i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Open workflow
-                </a>
             </div>
         @endif
 
@@ -151,16 +147,14 @@
                         href="{{ $recordUrl($key) }}">
                         {{ $label }}
                         @if (($tabCounts[$key] ?? 0) > 0)
-                            <span class="master-tab-count" @if($key === 'workflow') title="{{ $workflowOpenRuleCount }} open rules · {{ $workflowOpenCheckCount }} open checks · {{ $projectExceptions->count() }} exceptions" aria-label="{{ $workflowOpenRuleCount }} open rules, {{ $workflowOpenCheckCount }} open checks, {{ $projectExceptions->count() }} exceptions" @endif>{{ number_format($tabCounts[$key]) }}</span>
+                            <span class="master-tab-count">{{ number_format($tabCounts[$key]) }}</span>
                         @endif
                     </a>
                 @endforeach
             </nav>
 
             <div class="master-tabs-panels">
-                @if ($tab === 'workflow')
-                    @include('projects.partials.record-workflow')
-                @elseif ($tab === 'products')
+                @if ($tab === 'products')
                     @include('projects.partials.record-products')
                 @elseif ($tab === 'payments')
                     @include('projects.partials.record-money')
@@ -189,14 +183,10 @@
 
 @push('styles')
     <link rel="stylesheet" href="{{ $assetVer('assets/css/projects.css') }}">
-    @if($tab === 'workflow' && $workflowReceiptInvoice)
-        <link rel="stylesheet" href="{{ $assetVer('assets/css/sales-invoices.css') }}">
-    @endif
+
 @endpush
 
 @push('scripts')
     <script src="{{ $assetVer('assets/js/projects.js') }}"></script>
-    @if($tab === 'workflow' && $workflowReceiptInvoice)
-        <script src="{{ $assetVer('assets/js/sales-invoices.js') }}"></script>
-    @endif
+
 @endpush

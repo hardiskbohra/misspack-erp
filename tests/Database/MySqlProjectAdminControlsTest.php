@@ -33,7 +33,7 @@ class MySqlProjectAdminControlsTest extends TestCase
         config(['cache.default' => 'array', 'session.driver' => 'array', 'hashing.bcrypt.rounds' => 4]);
     }
 
-    public function test_native_manual_state_bypass_and_closure_preserve_financial_snapshot(): void
+    public function test_native_manual_state_bypass_and_outstanding_closure_preserve_financial_snapshot(): void
     {
         $db = DB::connection();
         $manager = new DatabaseTransactionsManager([$db->getName()]);
@@ -55,12 +55,14 @@ class MySqlProjectAdminControlsTest extends TestCase
             app(ProjectAdminState::class)->update($project, $actor, 'on_hold', 73, 'The administrator reviewed this project state.');
             $step = $workflow->steps()->where('step_key', 'project_setup')->firstOrFail();
             app(ProjectWorkflowBypass::class)->bypass($project, $step, $actor, 'The administrator accepted this particular risk.');
-            $closure = app(ProjectFinancialClosure::class)->manualClose($project, $actor, 'The unfinished work and balances remain with the accounts team.');
-            $this->assertSame('manually_closed', $project->fresh()->status);
+            $closure = app(ProjectFinancialClosure::class)->close($project, (int) $actor->id, true,
+                'The unfinished work and balances remain with the accounts team.', now()->addDays(30)->toDateString());
+            $this->assertSame(\App\Models\ProjectFinancialClosure::TYPE_OUTSTANDING, $project->fresh()->status);
             $this->assertSame(73, $project->fresh()->progress_percent);
             $this->assertSame('skipped', $step->fresh()->status);
+            $this->assertSame(\App\Models\ProjectFinancialClosure::TYPE_OUTSTANDING, $closure->closure_type);
             $this->assertTrue($closure->financial_snapshot['has_outstanding_financials']);
-            $this->assertNotEmpty($closure->financial_snapshot['open_operational_steps']);
+            $this->assertSame([], $closure->financial_snapshot['open_operational_steps']);
             $this->assertEqualsWithDelta(125.574, $closure->financial_snapshot['totals']['receivables']['INR'], 0.000001);
             $this->assertSame('125.574', $invoice->fresh()->getRawOriginal('total_amount'));
             $this->assertSame($actor->id, $closure->approved_by);
@@ -82,7 +84,7 @@ class MySqlProjectAdminControlsTest extends TestCase
         try {
             $workflow = app(ProjectWorkflowExecution::class)->start($project, $actor->id);
             $workflow->steps()->update(['status' => 'completed']);
-            $this->assertSame('in_progress', $project->fresh()->status);
+            $this->assertSame('planned', $project->fresh()->status);
             DB::beginTransaction();
             Project::query()->whereKey($project->id)->lockForUpdate()->firstOrFail();
             $php = getenv('TEST_PHP_BINARY') ?: PHP_BINARY;
@@ -95,8 +97,8 @@ class MySqlProjectAdminControlsTest extends TestCase
             $this->assertSame("READY\n", fgets($pipes[1]));
             usleep(300000);
             $this->assertTrue(proc_get_status($process)['running'], 'The calculation must wait for the project decision lock.');
-            // This is the committed terminal state produced by manual closure.
-            DB::table('projects')->where('id', $project->id)->update(['status' => 'manually_closed', 'stage' => 'closure', 'completed_at' => now()]);
+            // This is the committed terminal state produced by financial closure.
+            DB::table('projects')->where('id', $project->id)->update(['status' => 'closed', 'stage' => 'closed', 'completed_at' => now()]);
             DB::commit();
             $output = stream_get_contents($pipes[1]);
             $error = stream_get_contents($pipes[2]);
@@ -104,8 +106,8 @@ class MySqlProjectAdminControlsTest extends TestCase
             $exit = proc_close($process); $process = null;
             $this->assertSame(0, $exit, $error);
             $this->assertStringContainsString('RECALCULATED', $output);
-            $this->assertSame('manually_closed', $project->fresh()->status);
-            $this->assertSame('closure', $project->fresh()->stage);
+            $this->assertSame('closed', $project->fresh()->status);
+            $this->assertSame('closed', $project->fresh()->stage);
             $this->assertSame(100, $workflow->fresh()->calculated_progress);
         } finally {
             while (DB::transactionLevel() > 0) DB::rollBack();

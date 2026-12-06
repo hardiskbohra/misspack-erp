@@ -11,7 +11,7 @@
 <section class="cp-card cp-filter-card">
     <form method="GET" action="{{ route('client-portal.projects.index') }}">
         <div class="core-filter-toolbar">
-            <div class="master-field"><label class="master-label" for="project-search">Search projects</label><input class="master-input" id="project-search" name="search" value="{{ $search }}" placeholder="Project number, name or stage"></div>
+            <div class="master-field"><label class="master-label" for="project-search">Search projects</label><input class="master-input" id="project-search" name="search" value="{{ $search }}" placeholder="Project number, name or status"></div>
             <x-filter-trigger drawer="portalProjectFiltersDrawer" :count="(filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0)" />
         </div>
         <x-drawer id="portalProjectFiltersDrawer" title="Filter projects" eyebrow="Project filters" subtitle="Narrow published projects by status." size="medium">
@@ -28,8 +28,8 @@
                 <span class="cp-project-icon"><i class="fa-solid fa-briefcase"></i></span>
                 <div class="cp-project-card-copy">
                     <div class="cp-project-card-top"><div><span class="cp-product-number">{{ $project->project_number }}</span><h2><a href="{{ route('client-portal.projects.show', $project) }}">{{ $project->name }}</a></h2></div></div>
-                    <div class="cp-project-meta"><span><i class="fa-regular fa-calendar"></i> Started {{ optional($project->start_date)->format('d M Y') ?: 'not set' }}</span><span><i class="fa-solid fa-bullseye"></i> Target {{ optional($project->target_date)->format('d M Y') ?: 'not set' }}</span><span><i class="fa-solid fa-layer-group"></i> {{ $project->stageLabel() }}</span></div>
-                    <div class="cp-project-progress"><div><span>{{ $project->stageLabel() }}@if($project->manual_progress_percent !== null) · Set by office @endif</span><strong>{{ (int) ($project->progress_percent ?? 0) }}%</strong></div><div class="cp-progress-track"><span style="width:{{ (int) ($project->progress_percent ?? 0) }}%"></span></div></div>
+                    <div class="cp-project-meta"><span><i class="fa-regular fa-calendar"></i> Started {{ optional($project->start_date)->format('d M Y') ?: 'not set' }}</span><span><i class="fa-solid fa-bullseye"></i> Target {{ optional($project->target_date)->format('d M Y') ?: 'not set' }}</span><span><i class="fa-solid fa-layer-group"></i> {{ $project->statusLabel() }}</span></div>
+                    <div class="cp-project-progress"><div><span>Progress published by the office</span><strong>{{ (int) ($project->progress_percent ?? 0) }}%</strong></div><div class="cp-progress-track"><span style="width:{{ (int) ($project->progress_percent ?? 0) }}%"></span></div></div>
                 </div>
             </div>
             <div class="cp-project-card-action"><span class="cp-badge status-{{ $project->status }}">{{ $project->statusLabel() }}</span><a class="master-btn master-btn-soft" href="{{ route('client-portal.projects.show', $project) }}">Open project <i class="fa-solid fa-arrow-right"></i></a></div>

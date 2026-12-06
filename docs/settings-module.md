@@ -48,8 +48,11 @@ company, changed rarely, read by every screen. Moving the right-hand column into
 Settings would have made the module a second copy of the application.
 
 The rule is enforced by where the screens live, not by a paragraph: this module
-has no models of its own, and `SettingsController` writes nothing. The workflow
-area configures organisation defaults; it does not store project actions or decisions.
+has no models of its own, and `SettingsController` writes nothing. Project
+workflow configuration is no longer exposed as a Settings area. Its former
+controller, route and screen are retired; legacy `OfficeSetting` values remain
+available to compatibility code and current shipment-readiness checks, but no
+Settings page can mutate them.
 
 ---
 
@@ -61,7 +64,6 @@ area configures organisation defaults; it does not store project actions or deci
 | **Briefings** | what raises an alert for the whole office, whether it pops up, who is emailed, and which desk each watcher holds | `OfficeBriefingSettingController` |
 | **Leads** | the dropdown master data a lead is filed with — status, source, priority, finish, printing, currency, incoterm, capacity unit | `LeadSettingController` |
 | **Feedback** | the scorecard: the lines a client scores, which are also the list the report groups by and the "needs attention" queue scores against | `FeedbackController` |
-| **Workflow** | organisation defaults for required dispatch evidence, approval and exception deadlines, and the standard QC checklist | `WorkflowSettingController` |
 | **Cashflow** | the accounts money moves through, the categories rows are filed under, and the option lists the entry forms are filled from | `CashflowSettingController` |
 | **Fixed assets** | the classes the register is grouped by, and the depreciation recipe each class hands to its assets — the useful life, the method and the residual value | `AssetSettingController` |
 | **Taxes & HSN** | the HSN/SAC rate master — the codes and GST rates the invoice and purchase forms offer, and the reference the e-invoice payload is checked against | `TaxSettingController` |

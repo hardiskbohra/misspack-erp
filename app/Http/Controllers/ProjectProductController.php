@@ -30,7 +30,7 @@ class ProjectProductController extends Controller
     public function update(Request $request, ProjectProduct $projectProduct): RedirectResponse
     {
         $data = $request->validate([
-            'status' => ['required', Rule::in(array_keys(ProjectProduct::statusOptions()))],
+            'status' => ['nullable', Rule::in(array_keys(ProjectProduct::internalStatusOptions()))],
             'expected_ready_date' => ['nullable', 'date'],
             'actual_ready_date' => ['nullable', 'date'],
             'production_completed_quantity' => ['required', 'numeric', 'min:0', 'max:'.$projectProduct->quantity],
@@ -38,26 +38,16 @@ class ProjectProductController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
+        if (($data['status'] ?? null) === null) {
+            unset($data['status']);
+        }
+
         DB::transaction(function () use ($projectProduct, $data) {
             $project = Project::query()->whereKey($projectProduct->project_id)->lockForUpdate()->firstOrFail();
-            $workflow = $project->workflow;
-            if ($workflow) app(\App\Services\ProjectWorkflowExecution::class)->sync($workflow);
             $projectProduct = ProjectProduct::query()->whereKey($projectProduct->id)->lockForUpdate()->firstOrFail();
             if ((int) $projectProduct->project_id !== (int) $project->id || (float) $data['production_completed_quantity'] > (float) $projectProduct->quantity) {
                 throw ValidationException::withMessages(['production_completed_quantity' => 'The product or quantity changed. Reload before saving.']);
             }
-            if ($data['status'] === 'in_production' && $projectProduct->status !== 'in_production'
-                && $workflow && app(\App\Services\ProjectWorkflowSalesScope::class)->contains((int) $project->id, (int) $projectProduct->id, true)) {
-                $evaluations = app(\App\Services\ProjectWorkflowGates::class)->evaluateAll($workflow, Auth::id());
-                $advanceGate = collect($evaluations)->firstWhere('gate_key', \App\Services\ProjectWorkflowGates::GATE_ADVANCE);
-                $advanceGate?->loadMissing('activeOverride');
-                if (! $advanceGate || ! in_array($advanceGate->effectiveResult(), ['passed', 'overridden'], true)) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Production is blocked until the required Proforma advance is received or a manager records a current workflow override.',
-                    ]);
-                }
-            }
-
             $old = $projectProduct->toArray();
             if ((float) $projectProduct->production_completed_quantity !== (float) $data['production_completed_quantity']
                 || (string) $projectProduct->production_evidence !== (string) ($data['production_evidence'] ?? '')) {
@@ -66,7 +56,6 @@ class ProjectProductController extends Controller
             }
             $projectProduct->update($data);
             $this->writeLog($project, 'product_updated', 'Product updated', $projectProduct->product_name.' details were updated.', ['old' => $old, 'new' => $projectProduct->fresh()->toArray()], $projectProduct->id);
-            if ($workflow) app(\App\Services\ProjectOperationalReadiness::class)->evaluateAll($workflow, Auth::id());
         });
 
         return back()->with('success', 'Project product updated successfully.');

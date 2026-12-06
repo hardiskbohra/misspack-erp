@@ -366,7 +366,7 @@ const recordFiles = walk('resources/views/projects/partials')
     .filter(file => /record-[a-z-]+\.blade\.php$/.test(file));
 const recordSource = Object.fromEntries(recordFiles.map(file => [file, read(file)]));
 const recordViews = showView + '\n' + Object.values(recordSource).join('\n');
-const retiredViews = ''; // Milestones were retired in favor of workflow controls.
+const retiredViews = ''; // Legacy workflow and milestone panels are retired from the project record.
 /* The feedback tab is a record panel too: the ask is issued from the project,
    so its chrome is the record page's, not the feedback sheet's. */
 const feedbackTab = read('resources/views/projects/partials/feedback-tab.blade.php');
@@ -459,8 +459,8 @@ const branchKeys = [...showView.matchAll(/@(?:if|elseif) \(\$tab === '([a-z_]+)'
 const tallyBlock = controller.match(/'tabCounts' => \[([\s\S]*?)\n            \],/)?.[1] || '';
 
 check('every tab in the strip has a panel, and every panel a tab',
-    stripKeys.length === 11
-    && branchKeys.length === 10
+    stripKeys.length === 10
+    && branchKeys.length === 9
     && stripKeys.filter(key => key !== 'overview').every(key => branchKeys.includes(key))
     && branchKeys.every(key => stripKeys.includes(key))
     /* The Invoices chip counts the four sections it opens — the same four
@@ -477,14 +477,14 @@ check('one panel is rendered per request',
     !/data-tab-panel=/.test(showView)
     && !/pd-tab-(panel|btn)/.test(showView + recordViews + retiredViews)
     && !/function initTabs/.test(script)
-    && showIncludes.length === 11
-    && ['record-overview', 'record-workflow', 'record-products', 'record-money', 'record-shipments', 'record-documents',
+    && showIncludes.length === 10
+    && ['record-overview', 'record-products', 'record-money', 'record-shipments', 'record-documents',
         'record-invoices', 'record-comments', 'record-activity', 'record-logs', 'feedback-tab']
         .every(name => showIncludes.includes('projects.partials.' + name))
     && (showView.match(/@elseif \(\$tab === '/g) || []).length === 9);
 
 check('every panel is a panel of the shared kind',
-    recordFiles.length === 10
+    recordFiles.length === 9
     && Object.values(recordSource).every(text => /class="master-tab-panel"/.test(text))
     && Object.values(recordSource).every(text => /id="project-panel-[a-z]+"/.test(text))
     && Object.values(recordSource).every(text => /role="tabpanel"/.test(text)));
@@ -543,7 +543,7 @@ const nestingErrors = (file, source) => {
 const nesting = recordFiles.flatMap(file => nestingErrors(file, read(file)));
 
 check('every panel is well formed',
-    recordFiles.length === 10 && nesting.length === 0,
+    recordFiles.length === 9 && nesting.length === 0,
     nesting.slice(0, 3).join(' | '));
 
 /* The wrapper is the panel's only child: the cards inside it stack on the
@@ -884,14 +884,14 @@ check('the client follows a project in the login portal, not through a token lin
     && /route\('client-portal\.login'\)/.test(recordViews)
     && /where\('show_client_portal', true\)/.test(read('app/Http/Controllers/ClientPortalProjectController.php')));
 
-check('project status stage and progress are workflow-controlled only',
+check('published project state is an audited admin decision, not a legacy workflow cache',
     ! /projectStatusDrawer|projects\.status\.update/.test(showView)
     && ! /name="(?:status|stage|progress_percent)"/.test(showView + read('resources/views/projects/form.blade.php'))
-    && /Workflow status/.test(read('resources/views/projects/form.blade.php'))
-    && /Workflow stage/.test(read('resources/views/projects/form.blade.php'))
-    && /'progress_percent' => \$calculatedProgress/.test(read('app/Services/ProjectWorkflowExecution.php'))
-    && /'stage' => \$terminalDecision/.test(read('app/Services/ProjectWorkflowExecution.php'))
-    && /'status' => \$terminalDecision/.test(read('app/Services/ProjectWorkflowExecution.php')));
+    && /projects\.admin-state/.test(routes)
+    && /canOverrideProjects\(\)/.test(read('app/Http/Controllers/ProjectAdminController.php'))
+    && ['manual_status', 'manual_progress_percent', 'admin_state_changed'].every(value => read('app/Services/ProjectAdminState.php').includes(value))
+    && /Administrator controls/.test(read('resources/views/projects/partials/admin-controls.blade.php'))
+    && ! /\$project->(?:fill|forceFill|update)\(/.test(read('app/Services/ProjectWorkflowExecution.php')));
 
 check('the record page is written down',
     /record page/i.test(read('docs/projects-module.md'))

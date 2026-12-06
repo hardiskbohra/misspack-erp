@@ -25,14 +25,13 @@ class ClientPortalProjectController extends ClientPortalBaseController
         $projects = collect();
         if ($this->projectsAvailable()) {
             $projects = \App\Models\Project::query()
-                ->with('workflow:id,project_id,calculated_progress')
                 ->where('client_id', $client->id)
                 ->where('show_client_portal', true)
                 ->when($search, function ($query) use ($search) {
                     $query->where(function ($nested) use ($search) {
                         $nested->where('project_number', 'like', "%{$search}%")
                             ->orWhere('name', 'like', "%{$search}%")
-                            ->orWhere('stage', 'like', "%{$search}%");
+                            ->orWhere('status', 'like', "%{$search}%");
                     });
                 })
                 ->when($status !== 'all', function ($query) use ($status) {
@@ -53,7 +52,6 @@ class ClientPortalProjectController extends ClientPortalBaseController
         $project = $this->findProjectForClient($request, $project);
 
         $load = [
-            'workflow:id,project_id,calculated_progress',
             'products',
             'publicTrackingUpdates.product',
             'clientPortalAttachments.product',

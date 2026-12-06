@@ -77,6 +77,8 @@ class ShipmentPaymentWarningTest extends TestCase
             'quantity_per_carton' => 5, 'total_quantity' => 5, 'unit' => 'pcs']);
         ProjectQualityInspection::create(['project_id' => $this->project->id, 'project_product_id' => $this->product->id,
             'inspected_quantity' => 1, 'passed_quantity' => 1, 'result' => 'passed', 'checklist' => [],
+            'evidence_path' => 'fake/qc.pdf', 'evidence_original_name' => 'qc.pdf', 'evidence_mime' => 'application/pdf',
+            'evidence_size' => 0, 'evidence_hash' => str_repeat('e', 64),
             'content_hash' => str_repeat('a', 64), 'inspected_at' => now()]);
         ProjectAttachment::create(['project_id' => $this->project->id, 'category' => 'delivery_challan',
             'file_path' => 'fake/challan.pdf', 'original_name' => 'challan.pdf']);
@@ -212,8 +214,8 @@ class ShipmentPaymentWarningTest extends TestCase
         $step = $this->workflow->steps()->where('step_key', 'dispatch_balance')->firstOrFail();
         $this->assertSame('blocked', $step->status);
         $this->assertStringContainsString('Shipment tracking may continue', $step->blocked_reason);
-        $this->actingAs($this->admin)->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk()
-            ->assertSee('Shipment tracking may continue');
+        $this->actingAs($this->admin)->get('/projects/'.$this->project->id.'?tab=overview')->assertOk()
+            ->assertDontSee('Workflow command centre')->assertDontSee('Shipment tracking may continue');
     }
 
     public function test_unpaid_balance_and_pending_sales_approvals_warn_separately_without_changing_facts(): void

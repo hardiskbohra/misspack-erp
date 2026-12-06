@@ -6,6 +6,7 @@
 <section class="master-tab-panel" id="project-panel-overview" role="tabpanel" aria-labelledby="project-tab-overview">
     <div class="project-blocks">
         @include('projects.partials.admin-controls')
+        @include('projects.partials.financial-closure')
         <div class="project-detail-grid">
             <section class="master-card master-card--flat project-detail-card" aria-labelledby="project-snapshot-heading">
                 <div class="master-section-head">
@@ -40,9 +41,8 @@
                 <div class="master-section-head">
                     <div>
                         <h2 class="master-section-title" id="project-progress-heading">Progress</h2>
-                        <p class="master-sub">{{ $project->manual_progress_percent !== null ? 'Administrator-set progress' : 'Calculated by the Workflow Control Center' }}</p>
+                        <p class="master-sub">Administrator-managed project progress</p>
                     </div>
-                    <div class="master-section-meta"><a class="master-btn master-btn-soft master-btn-sm" href="{{ $recordUrl('workflow') }}"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Open workflow</a></div>
                 </div>
                 <div class="project-progress-block">
                     <div class="project-progress-row">
@@ -51,15 +51,10 @@
                         </span>
                         <strong>{{ $progress }}%</strong>
                     </div>
-                    @if ($project->manual_progress_percent !== null)
-                        <p class="project-fact-note">Administrator-set. Calculated workflow: {{ $workflow?->calculated_progress ?? 0 }}%. Steps and source records are unchanged.</p>
-                    @else
-                        <p class="project-fact-note">Only completed or administrator-overridden workflow controls contribute to calculated progress.</p>
-                    @endif
+                    <p class="project-fact-note">Status and progress are set by an authorized administrator. Operational records, receipts and shipment history remain unchanged.</p>
                 </div>
                 <div class="master-facts">
                     <div class="master-info"><span>Products</span><strong>{{ number_format($project->products->count()) }}</strong></div>
-                    <div class="master-info"><span>Workflow controls</span><strong>{{ number_format($workflow?->steps?->count() ?? 0) }}</strong></div>
                     <div class="master-info"><span>Shipments</span><strong>{{ number_format($project->shipments->count()) }}</strong></div>
                     <div class="master-info"><span>Activity updates</span><strong>{{ number_format($project->trackingUpdates->count()) }}</strong></div>
                 </div>

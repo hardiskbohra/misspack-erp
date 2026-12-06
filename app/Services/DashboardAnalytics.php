@@ -40,10 +40,9 @@ class DashboardAnalytics
                 $this->ageing('purchase', $currency),
             ],
             'projects' => [
-                $this->group('Workflow stages', 'project_workflows', 'calculated_stage', null, $period, 'projects.index'),
+                $this->group('Project status', 'projects', 'status', null, $period, 'projects.index'),
                 $this->owners('Project ownership', 'projects', 'assigned_to', $period, 'projects.index'),
                 $this->group('Project priorities', 'projects', 'priority', null, $period, 'projects.index'),
-                $this->group('Exception categories', 'project_exceptions', 'category', null, $period, 'projects.index', fn ($q) => $q->whereIn('status', ['open', 'acknowledged'])),
                 $this->projectClients($period, $currency),
                 $this->projectValues($currency),
             ],
@@ -65,7 +64,6 @@ class DashboardAnalytics
                 $this->owners('Open task workload', 'tasks', 'assignee_id', $period, 'tasks.index'),
                 $this->timeliness($period),
                 $this->group('Task intake by category', 'tasks', 'category', 'created_at', $period, 'tasks.index'),
-                $this->owners('Exception ownership', 'project_exceptions', 'owner_id', $period, 'projects.exceptions.index'),
                 $this->group('Feedback activity', 'feedback_requests', 'status', 'created_at', $period, 'feedback.index'),
             ],
             default => [],
@@ -179,7 +177,7 @@ class DashboardAnalytics
     private function owners(string $title, string $table, string $owner, array $period, string $route): array
     {
         $panel = $this->group($title, $table, $owner, null, $period, $route, function ($q) use ($table) {
-            $q->whereNotIn('status', $table === 'project_exceptions' ? ['resolved'] : ['completed', 'done', 'closed', 'cancelled', 'closed_with_outstanding_financials']);
+            $q->whereNotIn('status', $table === 'project_exceptions' ? ['resolved'] : ['completed', 'done', 'closed', 'cancelled', 'financially_complete', 'closed_with_outstanding_financials', 'manually_closed']);
         });
         if ($this->has('users', ['name'])) {
             $names = DB::table('users')->pluck('name', 'id');

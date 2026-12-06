@@ -334,3 +334,10 @@ exclusion and existing desktop/mobile wizard behaviour. Contracts pass. See
   No production database or real external delivery was used.
 - Acceptance criteria, test-first evidence, exact commands and deployment/
   guarded rollback precautions: [invoice-auto-rounding.md](invoice-auto-rounding.md).
+
+
+## Prior branch-head verification before the project-workflow retirement follow-up
+
+The PR #10 update for head commit `dae08600deebb1d1edb24cd8b789a982b100b92c` reports a complete portable PHPUnit run of **956 tests / 23,332 assertions** (no failures and one existing mock-transport notice) and strict native MySQL 8.0.14 results of **77 tests / 782 assertions**. The corresponding push and pull-request GitHub Actions PHPUnit/MySQL jobs were reported successful: [push run](https://github.com/hardiskbohra/misspack-erp/actions/runs/45953509327) and [pull-request run](https://github.com/hardiskbohra/misspack-erp/actions/runs/45953515572). Both runs warned that `.work/*.xml` was absent, so no XML test artifacts were uploaded; the workflow also reported the Node 20 actions deprecation.
+
+These are prior-commit results, recorded from the PR hand-off, not rerun or independently reproduced here. They do not certify the current uncommitted project-workflow changes. The test-design catalogue and source links remain design/evidence indexes, not runtime coverage claims.

@@ -69,7 +69,7 @@ class ProjectProducts
         return $this->materialise($projectId, $invoice, 'purchase');
     }
 
-    /** Serialize product writes with workflow synchronization in project-first order. */
+    /** Serialize project-product writes with source-document changes. */
     private function materialise(int $projectId, Model $invoice, string $source): int
     {
         return DB::transaction(function () use ($projectId, $invoice, $source) {
@@ -122,8 +122,8 @@ class ProjectProducts
             $row = $source === 'sales'
                 ? $this->resolveSales($projectId, $line, $name)
                 : $this->resolve($projectId, $line, $name);
-            // A legacy sales line with conflicting matches must stay visible as
-            // unresolved rather than changing an arbitrary product and its gates.
+            // A legacy sales line with conflicting matches stays unresolved
+            // rather than changing an arbitrary project product.
             if (! $row) continue;
 
             $row->fill($source === 'sales'
@@ -140,42 +140,25 @@ class ProjectProducts
             $touched++;
         }
 
-        // Removing every line or cancelling a sales invoice also changes scope.
-        if ($touched > 0 || $source === 'sales') $this->refreshWorkflow($projectId);
-
         return $touched;
     }
 
-    /** Lock affected projects in a stable order and capture the old scope before
-     * a sales source changes. This also safely initializes unmarked legacy rows. */
+    /** Serialize source-document product writes with the project row only. */
     public function prepareSalesChange(array $projectIds): void
     {
         $ids = collect($projectIds)->map(fn ($id) => (int) $id)->filter()->unique()->sort()->values()->all();
         if ($ids === [] || ! Schema::hasTable('projects')) return;
         \App\Models\Project::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
-        if (! Schema::hasTable('project_workflows')) return;
-        foreach (\App\Models\ProjectWorkflow::query()->whereIn('project_id', $ids)->orderBy('project_id')->lockForUpdate()->get() as $workflow) {
-            app(ProjectWorkflowExecution::class)->sync($workflow);
-        }
     }
 
+    /** Compatibility hook for older callers; retired workflows are read-only history. */
     public function refreshWorkflow(int $projectId): void
     {
-        if ($projectId <= 0 || ! Schema::hasTable('project_workflows')) return;
-        // A transaction may have taken its repeatable-read snapshot before a
-        // concurrently started workflow released the project lock.
-        $workflow = \App\Models\ProjectWorkflow::query()->where('project_id', $projectId)->lockForUpdate()->first();
-        if (! $workflow) return;
-        $execution = app(ProjectWorkflowExecution::class);
-        $execution->sync($workflow);
-        $execution->recalculate($workflow);
-        if (Schema::hasTable('project_quality_inspections')) {
-            app(ProjectOperationalReadiness::class)->evaluateAll($workflow, auth()->id());
-        }
+        // Intentionally no-op: project status and progress are administrator-managed.
     }
 
     /**
-     * Sales workflow ownership must never be inferred from a conflicting link
+     * Project product ownership must never be inferred from a conflicting link
      * or an ambiguous legacy catalogue/name match. Current reads are important
      * after waiting for the project lock under MySQL repeatable read.
      */
@@ -198,7 +181,7 @@ class ProjectProducts
 
     /**
      * A purchase line's existing product, catalogue ID, name, or a new row.
-     * The purchase matching behaviour remains independent of sales workflow.
+     * Purchase matching remains independent of sales-document matching.
      */
     private function resolve(int $projectId, Model $line, string $name): ProjectProduct
     {

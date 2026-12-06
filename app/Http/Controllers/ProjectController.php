@@ -6,7 +6,6 @@ use App\Models\Project;
 use App\Models\ProjectLog;
 use App\Models\ProjectProduct;
 use App\Models\User;
-use App\Services\ProjectWorkflowExecution;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -26,7 +25,6 @@ class ProjectController extends Controller
      */
     private const SHOW_TABS = [
         'overview' => 'Overview',
-        'workflow' => 'Workflow',
         'products' => 'Products',
         'payments' => 'Payments',
         'shipments' => 'Shipments',
@@ -50,7 +48,7 @@ class ProjectController extends Controller
            is worth and may spend — so the list loads the cashflow entries and
            the four document relations, one query each instead of a query per
            project per figure. The row's quick view reads the same totals. */
-        $with = ['products', 'workflow', 'cashflowEntries', 'assignedUser'];
+        $with = ['products', 'cashflowEntries', 'assignedUser'];
         if (Schema::hasTable('cashflow_allocations')) {
             $with[] = 'cashflowAllocations.cashflowEntry';
         }
@@ -89,7 +87,8 @@ class ProjectController extends Controller
             'in_progress' => (int) ($statusCounts['in_progress'] ?? 0),
             'waiting' => (int) ($statusCounts['waiting_client'] ?? 0) + (int) ($statusCounts['waiting_vendor'] ?? 0),
             'completed' => (int) ($statusCounts['completed'] ?? 0) + (int) ($statusCounts['closed'] ?? 0)
-                + (int) ($statusCounts['closed_with_outstanding_financials'] ?? 0) + (int) ($statusCounts['manually_closed'] ?? 0),
+                + (int) ($statusCounts['financially_complete'] ?? 0) + (int) ($statusCounts['closed_with_outstanding_financials'] ?? 0)
+                + (int) ($statusCounts['manually_closed'] ?? 0),
         ];
 
         return view('projects.index', array_merge($this->sharedData(), compact(
@@ -117,7 +116,7 @@ class ProjectController extends Controller
         ]));
     }
 
-    public function store(Request $request, ProjectWorkflowExecution $workflowExecution): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
         $data = $this->validatedData($request);
         $data['project_number'] = $data['project_number'] ?: $this->makeProjectNumber();
@@ -125,10 +124,9 @@ class ProjectController extends Controller
         $data['created_by'] = Auth::id();
 
 
-        $project = DB::transaction(function () use ($data, $workflowExecution) {
+        $project = DB::transaction(function () use ($data) {
             $project = Project::create($data);
-            $workflowExecution->start($project, Auth::id());
-            $this->writeLog($project, 'created', 'Project created', 'Project was created with the standard execution workflow.', null, $project->toArray(), false);
+            $this->writeLog($project, 'created', 'Project created', 'Project record was created.', null, $project->toArray(), false);
 
             return $project;
         });
@@ -136,7 +134,7 @@ class ProjectController extends Controller
         return redirect()->route('projects.show', $project)->with('success', 'Project created successfully.');
     }
 
-    public function quickStore(Request $request, ProjectWorkflowExecution $workflowExecution): RedirectResponse
+    public function quickStore(Request $request): RedirectResponse
     {
         $data = $request->validate([
             'client_id' => ['required', 'integer'],
@@ -147,7 +145,7 @@ class ProjectController extends Controller
             'priority' => ['nullable', Rule::in(array_keys(Project::priorityOptions()))],
         ]);
 
-        $project = DB::transaction(function () use ($data, $workflowExecution) {
+        $project = DB::transaction(function () use ($data) {
             $project = Project::create([
                 'project_number' => $this->makeProjectNumber(),
                 'client_id' => $data['client_id'],
@@ -162,8 +160,7 @@ class ProjectController extends Controller
                 'created_by' => Auth::id(),
             ]);
 
-            $workflowExecution->start($project, Auth::id());
-            $this->writeLog($project, 'created', 'Quick project created', 'Project and its standard execution workflow were created from quick create.', null, $project->toArray(), false);
+            $this->writeLog($project, 'created', 'Quick project created', 'Project record was created from quick create.', null, $project->toArray(), false);
 
             return $project;
         });
@@ -188,7 +185,6 @@ class ProjectController extends Controller
         }
         if ($this->productModelAvailable()) {
             $with[] = 'products.product';
-            if (Schema::hasTable('project_quality_inspections')) $with[] = 'products.qualityInspections.inspector';
         }
         if ($this->cashflowEntryModelAvailable() && Schema::hasColumn('cashflow_entries', 'project_id')) {
             $with[] = 'cashflowEntries';
@@ -196,11 +192,6 @@ class ProjectController extends Controller
         if (Schema::hasTable('cashflow_allocations')) {
             $with[] = 'cashflowAllocations.cashflowEntry';
         }
-        if (Schema::hasTable('project_exceptions')) {
-            $with[] = 'exceptions.owner';
-            $with[] = 'exceptions.product';
-        }
-
         if ($this->shipmentModelAvailable()) {
             $with[] = 'shipments.items.projectProduct';
             if (Schema::hasTable('shipment_delivery_receipts')) {
@@ -232,14 +223,30 @@ class ProjectController extends Controller
         }
 
         $project->load($with);
+        // The internal project record no longer exposes workflow, approval,
+        // QC, exception or bypass history. Keep those audit rows in storage,
+        // but limit this page's generic log tab to ordinary project activity.
+        $project->setRelation('logs', $project->logs->reject(function (ProjectLog $log): bool {
+            $details = json_encode([
+                'description' => $log->description,
+                'old_values' => $log->old_values,
+                'new_values' => $log->new_values,
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '';
+            $label = strtolower($log->event_type.' '.$log->title.' '.$log->description.' '.$details);
+
+            return str_contains($label, 'workflow')
+                || str_contains($label, 'approval')
+                || str_contains($label, 'quality')
+                || str_contains($label, 'exception')
+                || str_contains($label, 'gate_override')
+                || str_contains($label, 'override_gate')
+                || preg_match('/(^|[^a-z])qc([^a-z]|$)/i', $label) === 1;
+        })->values());
         if (! $project->relationLoaded('shipments')) {
             $project->setRelation('shipments', collect());
         }
         if (! $project->relationLoaded('feedbackRequests')) {
             $project->setRelation('feedbackRequests', collect());
-        }
-        if (! $project->relationLoaded('exceptions')) {
-            $project->setRelation('exceptions', collect());
         }
         foreach (array_keys($this->documentRelations()) as $relation) {
             if (! $project->relationLoaded($relation)) {
@@ -247,54 +254,12 @@ class ProjectController extends Controller
             }
         }
 
-        $workflow = null;
-        $workflowReceiptInvoice = null;
-        if (Schema::hasTable('project_workflows')) {
-            $workflowWith = ['steps.product', 'steps.owner', 'reporter', 'commercialInvoice.convertedInvoice', 'evaluations.activeOverride.approver', 'evaluations.evaluator', 'evaluations.product', 'approvals.product', 'approvals.currentVersion.attachment', 'approvals.versions.attachment', 'approvals.versions.clientUser', 'approvals.overrides.approver'];
-            if (Schema::hasTable('project_financial_closures')) {
-                $workflowWith[] = 'financialClosures.approver';
-            }
-            $workflow = $project->workflow()->with($workflowWith)->first();
-            if ($workflow) {
-                app(ProjectWorkflowExecution::class)->recalculate($workflow);
-                // Recalculation synchronizes current sales-item lanes; reload the
-                // view's relations so newly added or excluded products are accurate.
-                $workflow->load($workflowWith);
-                $publishedState = $workflow->project()->first(['status', 'stage', 'progress_percent', 'completed_at']);
-                $project->forceFill($publishedState?->only(['status', 'stage', 'progress_percent', 'completed_at']) ?? []);
-                $baselineInvoice = $workflow->commercialInvoice;
-                $workflowReceiptInvoice = $baselineInvoice?->isSuperseded()
-                    ? $baselineInvoice->convertedInvoice
-                    : $baselineInvoice;
-                if ($baselineInvoice?->hasMonetaryConversions()) {
-                    $documents = $baselineInvoice->settlementDocuments()->where('status', '!=', 'cancelled');
-                    $workflowReceiptInvoice = $documents->first(fn ($document) => $document->balanceDue() > 0.01)
-                        ?? $documents->first();
-                }
-            }
-            $project->setRelation('workflow', $workflow);
-        }
-        $financialClosureSnapshot = $workflow && Schema::hasTable('project_financial_closures')
+        $financialClosureSnapshot = Schema::hasTable('project_financial_closures')
             ? app(\App\Services\ProjectFinancialClosure::class)->snapshot($project)
             : null;
-        $salesProductIds = $workflow
-            ? app(\App\Services\ProjectWorkflowSalesScope::class)->products($project->id)->pluck('id')->map(fn ($id) => (int) $id)->all()
-            : [];
-        // Reuse the already eager-loaded product relations in the workflow view.
-        $workflowSalesProducts = $project->products->whereIn('id', $salesProductIds)->values();
-        $workflowUnmatchedSalesItems = $workflow && $tab === 'workflow'
-            ? app(\App\Services\ProjectWorkflowSalesScope::class)->unmatched($project->id)
+        $closureHistory = Schema::hasTable('project_financial_closures')
+            ? $project->financialClosures()->with('approver')->get()
             : collect();
-        $projectExceptions = $project->exceptions->whereIn('status', [\App\Models\ProjectException::STATUS_OPEN, \App\Models\ProjectException::STATUS_ACKNOWLEDGED])
-            ->filter(fn ($exception) => $exception->project_product_id === null || in_array((int) $exception->project_product_id, $salesProductIds, true))->values();
-        $openWorkflowSteps = $workflow?->steps?->where('is_required', true)->whereNotIn('status', ['completed', 'skipped', 'cancelled']) ?? collect();
-        $workflowOpenCheckCount = $openWorkflowSteps->count();
-        $workflowOpenRuleCount = $openWorkflowSteps->unique('step_key')->count();
-        $workflowDuplicateGroups = $workflow?->steps?->groupBy(fn ($step) => $step->step_key.':'.($step->project_product_id ?? 'project'))
-            ->filter(fn ($steps) => $steps->count() > 1)->values() ?? collect();
-        $workflowMatrix = $workflow && $tab === 'workflow'
-            ? app(\App\Services\ProjectWorkflowMatrix::class)->build($workflow, $projectExceptions)
-            : null;
 
         $cashflowCount = $project->relationLoaded('cashflowEntries') ? $project->cashflowEntries->count() : 0;
         if ($project->relationLoaded('cashflowAllocations')) {
@@ -303,23 +268,12 @@ class ProjectController extends Controller
 
         return view('projects.show', array_merge($this->sharedData(), [
             'project' => $project,
-            'workflow' => $workflow,
-            'workflowReceiptInvoice' => $workflowReceiptInvoice,
             'financialClosureSnapshot' => $financialClosureSnapshot,
-            'projectExceptions' => $projectExceptions,
-            'workflowMatrix' => $workflowMatrix,
-            'workflowSalesProducts' => $workflowSalesProducts,
-            'workflowUnmatchedSalesItems' => $workflowUnmatchedSalesItems,
-            'workflowOpenCheckCount' => $workflowOpenCheckCount,
-            'workflowOpenRuleCount' => $workflowOpenRuleCount,
-            'workflowDuplicateGroups' => $workflowDuplicateGroups,
-            'workflowStages' => ProjectWorkflowExecution::stageOptions(),
-            'workflowStepStatuses' => \App\Models\ProjectWorkflowStep::statusOptions(),
+            'closureHistory' => $closureHistory,
             'unallocatedCash' => app(\App\Services\UnallocatedCashflows::class)->forProject($project->id),
             'tabs' => self::SHOW_TABS,
             'tab' => $tab,
             'tabCounts' => [
-                'workflow' => $workflowOpenRuleCount + $projectExceptions->count(),
                 'products' => $project->products->count(),
                 'payments' => $cashflowCount,
                 'shipments' => $project->shipments->count(),
@@ -357,7 +311,7 @@ class ProjectController extends Controller
         DB::transaction(function () use ($project, $data) {
             $old = $project->only(['name', 'priority', 'health', 'target_date']);
             $project->update($data);
-            $this->writeLog($project, 'updated', 'Project updated', 'Project details were updated. Execution state is managed through workflow and administrator controls.', $old, $project->fresh()->toArray(), false);
+            $this->writeLog($project, 'updated', 'Project updated', 'Project details were updated. Status and progress are managed separately by an administrator.', $old, $project->fresh()->toArray(), false);
         });
 
         return redirect()->route('projects.show', $project)->with('success', 'Project updated successfully.');
@@ -365,21 +319,11 @@ class ProjectController extends Controller
 
     public function destroy(Project $project): RedirectResponse
     {
-        /*
-         * Projects own immutable workflow, closure and exception evidence.
-         * Hard deletion conflicts with those deliberately restrictive foreign
-         * keys and, more importantly, would erase the audit trail. Soft delete
-         * removes the project from normal ERP work while retaining every source
-         * record and ledger allocation under the original project identity.
-         */
+        /* Keep the project and its linked operational and financial evidence in place. */
         DB::transaction(fn () => $project->delete());
-        if (Schema::hasTable('project_exceptions')) {
-            app(\App\Services\ProjectExceptionRegistry::class)->synchronize(Auth::id());
-        }
-
         return redirect()
             ->route('projects.index')
-            ->with('success', 'Project deleted. Workflow, financial and audit evidence has been retained.');
+            ->with('success', 'Project archived from active lists. Financial and audit evidence has been retained.');
     }
 
     private function validatedData(Request $request, ?Project $project = null): array
@@ -422,7 +366,7 @@ class ProjectController extends Controller
             'priorityOptions' => Project::priorityOptions(),
             'healthOptions' => Project::healthOptions(),
             'currencyOptions' => Project::currencyOptions(),
-            'productStatusOptions' => \App\Models\ProjectProduct::statusOptions(),
+            'productStatusOptions' => \App\Models\ProjectProduct::internalStatusOptions(),
             'attachmentCategoryOptions' => \App\Models\ProjectAttachment::categoryOptions(),
             'trackingStatusOptions' => \App\Models\ProjectTrackingUpdate::statusOptions(),
         ];

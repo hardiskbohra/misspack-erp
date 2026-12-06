@@ -25,6 +25,7 @@ return new class extends Migration
         // soft-deleted projects. Reopen/clear them first or restore a backup.
         $active = DB::table('projects')->where(function ($query) {
             $query->whereNotNull('manual_status')->orWhereNotNull('manual_progress_percent')
+                ->orWhereNotNull('manual_status_previous')->orWhereNotNull('manual_progress_previous')
                 ->orWhere('status', 'manually_closed');
         })->exists();
         if ($active) {

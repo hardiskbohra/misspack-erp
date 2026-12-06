@@ -81,7 +81,7 @@
             <div>
                 <p class="master-stat-title">In progress</p>
                 <p class="master-stat-value">{{ number_format($stats['in_progress']) }}</p>
-                <p class="master-sub">Production and workflow running</p>
+                <p class="master-sub">Projects marked in progress</p>
             </div>
         </div>
         <div class="master-stat master-stat--flat orange">
@@ -248,7 +248,7 @@
                     <tr>
                         <th scope="col">Project</th>
                         <th scope="col">Client</th>
-                        <th scope="col">Stage</th>
+                        <th scope="col">Progress</th>
                         <th scope="col" class="ui-mobile-secondary">Owner</th>
                         <th scope="col">Target</th>
                         <th scope="col" class="is-num">Value</th>
@@ -262,7 +262,7 @@
                             $totals = $project->paymentTotals();
                             $statusClass = str_replace('_', '-', (string) $project->status);
                             $healthWord = \Illuminate\Support\Str::before($project->healthLabel(), ' /');
-                            $workflowProgress = max(0, min(100, (int) ($project->progress_percent ?? 0)));
+                            $publishedProgress = max(0, min(100, (int) ($project->progress_percent ?? 0)));
                             $isLate = $project->target_date
                                 && ! in_array($project->status, ['completed', 'cancelled', ...\App\Models\Project::closureStatuses()], true)
                                 && $project->target_date->lessThan($today);
@@ -282,13 +282,13 @@
                                         <i class="fa-solid fa-eye-slash" aria-hidden="true"></i> Portal hidden</span>
                                 @endunless
                             </td>
-                            <td data-label="Stage">
+                            <td data-label="Progress">
                                 <span class="project-table-stage">
-                                    <span>{{ $project->stageLabel() }}</span>
-                                    <strong>{{ $workflowProgress }}%</strong>
+                                    <span>Progress</span>
+                                    <strong>{{ $publishedProgress }}%</strong>
                                 </span>
                                 <span class="project-table-progress" aria-hidden="true">
-                                    <span style="width: {{ $workflowProgress }}%"></span>
+                                    <span style="width: {{ $publishedProgress }}%"></span>
                                 </span>
                                 @if ($project->manual_progress_percent !== null)<span class="master-sub">Administrator-set</span>@endif
                             </td>
@@ -329,11 +329,10 @@
                                                 data-drawer-subtitle="{{ $project->project_number }}"
                                                 data-drawer-client="{{ $project->clientName() }}"
                                                 data-drawer-assignee="{{ $project->assignedUser?->name ?: 'Unassigned' }}"
-                                                data-drawer-stage="{{ $project->stageLabel() }}"
                                                 data-drawer-status="{{ $project->statusLabel() }}"
                                                 data-drawer-health="{{ $project->healthLabel() }}"
                                                 data-drawer-priority="{{ $project->priorityLabel() }}"
-                                                data-drawer-progress="{{ $workflowProgress }}%"
+                                                data-drawer-progress="{{ $publishedProgress }}%"
                                                 data-drawer-start-date="{{ $project->start_date?->format('d M Y') ?? 'No start date' }}"
                                                 data-drawer-target-date="{{ $project->target_date?->format('d M Y') ?? 'No target date' }}"
                                                 data-drawer-estimated="{{ \App\Helpers\CommonHelper::amount($project->estimatedValue(), $project->currency) }}"
@@ -370,7 +369,7 @@
                                     <p class="master-list-empty-text">
                                         {{ $filtersActive
                                             ? 'Try a different search or clear the filters to see every project.'
-                                            : 'Create a project when an order is confirmed, and track its workflow, products, payments and feedback from one page.' }}
+                                            : 'Create a project when an order is confirmed, and track status, progress, products, payments and feedback from one page.' }}
                                     </p>
                                     <div class="master-list-empty-actions">
                                         @if ($filtersActive)
@@ -398,8 +397,7 @@
             <div class="core-drawer-fields">
                 <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Client</span><span class="core-drawer-field-value" data-drawer-bind="client"></span></div>
                 <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Owner</span><span class="core-drawer-field-value" data-drawer-bind="assignee"></span></div>
-                <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Stage</span><span class="core-drawer-field-value" data-drawer-bind="stage"></span></div>
-                <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Progress</span><span class="core-drawer-field-value" data-drawer-bind="progress"></span></div>
+                                <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Progress</span><span class="core-drawer-field-value" data-drawer-bind="progress"></span></div>
                 <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Status</span><span class="core-drawer-field-value" data-drawer-bind="status"></span></div>
                 <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Health</span><span class="core-drawer-field-value" data-drawer-bind="health"></span></div>
                 <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Priority</span><span class="core-drawer-field-value" data-drawer-bind="priority"></span></div>
@@ -435,7 +433,7 @@
                         <div>
                             <h2 class="master-modal-title" id="quickProjectTitle">Quick project</h2>
                             <p class="master-modal-subtitle" id="quickProjectDescription">
-                                Start the project with the essentials. Workflow, products and payments are managed on its page.</p>
+                                Start the project with the essentials. Status, products and payments are managed on its page.</p>
                         </div>
                     </div>
                     <button type="button" class="master-modal-close" data-close-modal="quickProjectModal"

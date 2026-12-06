@@ -49,16 +49,9 @@ class SalesInvoiceDependentLinks
         return $snapshot;
     }
 
-    /** Recompute gates after the invoice deletion has actually occurred. */
+    /** Workflow gate snapshots are historical; source edits no longer recalculate them. */
     public function refresh(array $snapshot, ?int $projectId): void
     {
-        $projects = collect($snapshot['workflows'])->pluck('project_id')->push($projectId)->filter()->unique();
-        foreach ($projects as $id) {
-            if (Schema::hasTable('project_gate_evaluations')) {
-                $workflow = \App\Models\ProjectWorkflow::where('project_id', $id)->lockForUpdate()->first();
-                if ($workflow) app(ProjectWorkflowGates::class)->evaluateAll($workflow, auth()->id());
-            }
-            app(ProjectProducts::class)->refreshWorkflow((int) $id);
-        }
+        // Retained as a compatibility hook for existing invoice reversal flows.
     }
 }

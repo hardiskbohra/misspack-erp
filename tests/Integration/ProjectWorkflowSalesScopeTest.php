@@ -12,6 +12,7 @@ use App\Models\Shipment;
 use App\Models\User;
 use App\Services\ProjectFinancialClosure;
 use App\Services\ProjectOperationalReadiness;
+use App\Services\ProjectWorkflowBypass;
 use App\Services\ProjectWorkflowExecution;
 use App\Services\ShipmentDispatchAuthorization;
 use Illuminate\Support\Facades\Artisan;
@@ -54,6 +55,13 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         $this->actingAs($this->admin);
     }
 
+    private function bypassStep(ProjectWorkflowStep $step, string $reason): void
+    {
+        app(ProjectWorkflowBypass::class)->bypass(
+            $this->project, $step, $this->admin, $reason, approvalSource: 0
+        );
+    }
+
     public function test_only_sales_items_create_active_product_rules_and_purchase_history_remains_intact(): void
     {
         $execution = app(ProjectWorkflowExecution::class);
@@ -72,22 +80,23 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         $historical->save();
         $this->assertSame(16, $workflow->fresh()->steps()->count());
         $this->assertSame('Existing purchase-only workflow history.', $historical->fresh()->notes);
-        $this->from('/projects/'.$this->project->id.'?tab=workflow')
-            ->post(route('projects.workflow.steps.bypass', [$this->project, $historical]), [
-                'reason' => 'This historical purchase-only step must not be bypassed.', 'approval_source' => 0,
-            ])->assertSessionHasErrors();
+        try {
+            app(\App\Services\ProjectWorkflowBypass::class)->bypass(
+                $this->project, $historical, $this->admin,
+                'This historical purchase-only step must not be bypassed.', approvalSource: 0
+            );
+            $this->fail('A historical purchase-only step cannot receive a new bypass.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('reason', $exception->errors());
+        }
         $snapshot = app(ProjectFinancialClosure::class)->snapshot($this->project->fresh());
-        $this->assertCount(1, collect($snapshot['open_operational_steps'])->where('step_key', 'artwork_approved'), 'Only the sales item contributes its artwork check.');
+        $this->assertSame([], $snapshot['open_operational_steps']);
+        $this->assertTrue($snapshot['workflow_retired']);
         $this->assertSame(1, $this->project->purchaseOrders()->count());
         $this->assertSame(2, $this->project->products()->count());
 
-        $response = $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk();
-        $dom = new \DOMDocument();
-        @$dom->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
-        $xpath = new \DOMXPath($dom);
-        $workflowText = $xpath->query('//*[@id="project-panel-workflow"]')->item(0)->textContent;
-        $this->assertStringContainsString('Sold carton', $workflowText);
-        $this->assertStringNotContainsString('Purchased board', $workflowText);
+        $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk()
+            ->assertDontSee('Workflow command centre')->assertDontSee('Start standard workflow');
         $this->get('/projects/'.$this->project->id.'?tab=products')->assertOk()->assertSee('Purchased board');
     }
 
@@ -102,7 +111,7 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         $sameName = ProjectProduct::create(['project_id' => $this->project->id, 'product_name' => 'Legacy sales box', 'quantity' => 3]);
         $execution->sync($workflow, $this->project->fresh());
         $this->assertSame(0, $workflow->fresh()->steps()->whereIn('project_product_id', [$legacy->id, $sameName->id])->count());
-        $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk()->assertSee('Unmatched sales invoice items need review');
+        $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk()->assertDontSee('Workflow command centre');
     }
 
     public function test_saving_an_invoice_does_not_assign_ambiguous_sales_lines_to_arbitrary_products(): void
@@ -126,7 +135,7 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         $this->assertEquals(5, $fourth->fresh()->quantity);
         $this->assertSame(0, $workflow->steps()->whereIn('project_product_id', [$first->id, $second->id, $third->id, $fourth->id])->count());
         $this->assertCount(2, app(\App\Services\ProjectWorkflowSalesScope::class)->unmatched($this->project->id));
-        $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk()->assertSee('Unmatched sales invoice items need review');
+        $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk()->assertDontSee('Workflow command centre');
     }
 
     public function test_saving_an_unchanged_project_preserves_an_unresolved_foreign_product_link(): void
@@ -176,9 +185,7 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         $execution = app(ProjectWorkflowExecution::class);
         $workflow = $execution->start($this->project, $this->admin->id);
         $step = $workflow->steps()->where('project_product_id', $this->sold->id)->where('step_key', 'artwork_approved')->firstOrFail();
-        $this->post(route('projects.workflow.steps.bypass', [$this->project, $step]), [
-            'reason' => 'Administrator accepted the original sales item risk.', 'approval_source' => 0,
-        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->bypassStep($step, 'Administrator accepted the original sales item risk.');
         $override = $workflow->evaluations()->where('project_product_id', $this->sold->id)->where('gate_key', 'artwork_approved')->firstOrFail()->activeOverride;
         $this->assertNotNull($override);
         $this->invoice->update(['status' => 'cancelled']);
@@ -256,8 +263,7 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         $workflow = app(ProjectWorkflowExecution::class)->start($this->project, $this->admin->id);
         $source = $workflow->steps()->where('project_product_id', $this->sold->id)->where('step_key', 'production_complete')->firstOrFail();
         $historical = $source->replicate(); $historical->project_product_id = $this->bought->id; $historical->save();
-        $this->from('/projects/'.$this->project->id.'?tab=workflow')
-            ->patch(route('projects.workflow.steps.update', [$this->project, $historical]), ['status' => 'completed'])->assertStatus(422);
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('projects.workflow.steps.update'));
         try {
             app(ProjectWorkflowExecution::class)->updateStep($historical, 'completed', $this->admin->id);
             $this->fail('A direct service call cannot alter a purchase-only control.');
@@ -265,9 +271,20 @@ class ProjectWorkflowSalesScopeTest extends TestCase
             $this->assertArrayHasKey('status', $exception->errors());
         }
         $this->assertSame('not_started', $historical->fresh()->status);
-        $this->post(route('projects.approvals.store', $this->project), ['project_product_id' => $this->bought->id,
-            'approval_type' => 'artwork', 'title' => 'Purchase-only artwork',
-            'approval_file' => \Illuminate\Http\UploadedFile::fake()->create('artwork.pdf', 1, 'application/pdf')])->assertStatus(422);
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('projects.approvals.store'));
+        $attachment = \App\Models\ProjectAttachment::create([
+            'project_id' => $this->project->id, 'project_product_id' => $this->bought->id,
+            'category' => 'artwork', 'file_path' => 'fake/purchase-only.pdf', 'original_name' => 'purchase-only.pdf',
+        ]);
+        try {
+            app(\App\Services\ProjectApprovals::class)->create(
+                $workflow, $this->bought->id, 'artwork', 'Purchase-only artwork', null, null,
+                $attachment, hash('sha256', 'purchase-only'), $this->admin->id
+            );
+            $this->fail('Purchase-only products cannot create client approval requests.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('project_product_id', $exception->errors());
+        }
         $this->assertSame(0, $workflow->approvals()->count());
         $this->put(route('projects.products.update', $this->bought), ['status' => 'in_production', 'production_completed_quantity' => 0])
             ->assertRedirect()->assertSessionHasNoErrors();
@@ -277,7 +294,7 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         $this->assertSame('planned', $this->sold->fresh()->status);
     }
 
-    public function test_unmatched_sales_lines_block_delivery_reconciliation_but_purchase_only_products_do_not(): void
+    public function test_unmatched_sales_lines_remain_visible_in_legacy_workflow_but_not_financial_closure(): void
     {
         $workflow = app(ProjectWorkflowExecution::class)->start($this->project, $this->admin->id);
         $this->invoice->update(['status' => 'cancelled']);
@@ -291,9 +308,12 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         $delivery = collect(app(ProjectOperationalReadiness::class)->evaluateAll($workflow))->firstWhere('gate_key', 'delivery_reconciled');
         $this->assertSame('blocked', $delivery->result);
         $this->assertContains($line->id, $delivery->details['unmatched_sales_line_ids']);
+        $this->assertContains($line->id, app(\App\Services\ProjectWorkflowSalesScope::class)
+            ->unmatched($this->project->id)->pluck('id')->all());
         $snapshot = app(ProjectFinancialClosure::class)->snapshot($this->project->fresh());
-        $this->assertFalse($snapshot['operationally_ready']);
-        $this->assertTrue(collect($snapshot['open_operational_steps'])->contains('step_key', 'unmatched_sales_items'));
+        $this->assertTrue($snapshot['workflow_retired']);
+        $this->assertTrue($snapshot['operationally_ready']);
+        $this->assertSame([], $snapshot['open_operational_steps']);
     }
 
     public function test_converted_cash_amount_lines_are_not_mistaken_for_unmatched_products(): void
@@ -304,7 +324,7 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         $workflow = app(ProjectWorkflowExecution::class)->start($this->project, $this->admin->id);
         $this->assertSame(16, $workflow->steps()->count());
         $this->assertCount(0, app(\App\Services\ProjectWorkflowSalesScope::class)->unmatched($this->project->id));
-        $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk()->assertDontSee('Unmatched sales invoice items need review');
+        $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk()->assertDontSee('Workflow command centre');
     }
 
     public function test_legacy_cross_project_link_is_never_matched_by_name_and_is_reported(): void
@@ -325,9 +345,7 @@ class ProjectWorkflowSalesScopeTest extends TestCase
     {
         $workflow = app(ProjectWorkflowExecution::class)->start($this->project, $this->admin->id);
         $soldStep = $workflow->steps()->where('project_product_id', $this->sold->id)->where('step_key', 'artwork_approved')->firstOrFail();
-        $this->post(route('projects.workflow.steps.bypass', [$this->project, $soldStep]), [
-            'reason' => 'Administrator accepted the original artwork risk.', 'approval_source' => 0,
-        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->bypassStep($soldStep, 'Administrator accepted the original artwork risk.');
         $soldEvaluation = $workflow->evaluations()->where('project_product_id', $this->sold->id)->where('gate_key', 'artwork_approved')->firstOrFail();
         $soldOverride = $soldEvaluation->activeOverride;
         // An old system generated this same bypass on a purchase-only row, before scope markers existed.
@@ -426,9 +444,7 @@ class ProjectWorkflowSalesScopeTest extends TestCase
     {
         $workflow = app(ProjectWorkflowExecution::class)->start($this->project, $this->admin->id);
         $step = $workflow->steps()->where('project_product_id', $this->sold->id)->where('step_key', 'artwork_approved')->firstOrFail();
-        $this->post(route('projects.workflow.steps.bypass', [$this->project, $step]), [
-            'reason' => 'Administrator accepted the original artwork risk.', 'approval_source' => 0,
-        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->bypassStep($step, 'Administrator accepted the original artwork risk.');
         $evaluation = $workflow->evaluations()->where('project_product_id', $this->sold->id)->where('gate_key', 'artwork_approved')->firstOrFail();
         $old = $evaluation->replicate(); $old->project_product_id = $this->bought->id; $old->save();
         $override = $evaluation->activeOverride->replicate(); $override->project_gate_evaluation_id = $old->id;
@@ -443,8 +459,8 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         $this->assertNull($override->fresh()->revoked_at, 'The historical decision is retained, not erased.');
         app(\App\Services\ProjectWorkflowNotifications::class)->run();
         $this->assertSame(0, \App\Models\OfficeAlert::where('fingerprint', 'like', 'workflow.override_%:'.$override->id.':%')->count());
-        $response = $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk();
-        $this->assertStringNotContainsString('Historic purchase override', $response->getContent());
+        $response = $this->get('/projects/'.$this->project->id.'?tab=logs')->assertOk()
+            ->assertDontSee('Historic purchase override');
     }
 
     public function test_a_duplicate_completed_approval_does_not_hide_an_unfinished_sales_check(): void
@@ -514,7 +530,7 @@ class ProjectWorkflowSalesScopeTest extends TestCase
         }
         $this->assertSame('open', $approval->fresh()->status);
         $this->assertSame(1, $approval->versions()->count());
-        $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk()->assertDontSee('Sales artwork');
+        $this->get('/projects/'.$this->project->id.'?tab=logs')->assertOk()->assertDontSee('Sales artwork');
     }
 
     public function test_calculated_progress_excludes_purchase_only_history_and_reincludes_sales_items(): void

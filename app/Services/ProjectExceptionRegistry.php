@@ -294,8 +294,8 @@ class ProjectExceptionRegistry
         ], [
             'event_key' => 'project.exception.escalated', 'title' => $exception->title,
             'body' => $reason, 'severity' => OfficeAlert::SEVERITY_CRITICAL, 'requires_ack' => true,
-            'team' => 'operations', 'action_url' => route('projects.exceptions.index', ['status' => 'active', 'focus' => $exception->id]),
-            'action_label' => 'Review exception', 'subject_type' => ProjectException::class,
+            'team' => 'operations', 'action_url' => route('projects.show', ['project' => $exception->project_id]),
+            'action_label' => 'Open project', 'subject_type' => ProjectException::class,
             'subject_id' => $exception->id, 'meta' => ['project_id' => $exception->project_id, 'level' => $exception->escalation_level],
         ]);
     }

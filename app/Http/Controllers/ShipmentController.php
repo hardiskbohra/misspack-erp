@@ -9,7 +9,6 @@ use App\Models\SalesInvoice;
 use App\Models\SavedView;
 use App\Models\Project;
 use App\Models\ProjectProduct;
-use App\Models\ProjectWorkflow;
 use App\Helpers\CommonHelper;
 use App\Helpers\DateRanges;
 use App\Models\Shipment;
@@ -25,7 +24,6 @@ use App\Services\ShipmentCommentFiles;
 use App\Services\ShipmentDocuments;
 use App\Services\ShipmentDispatchAuthorization;
 use App\Services\ShipmentPartyDirectory;
-use App\Services\ProjectWorkflowGates;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -190,18 +188,17 @@ class ShipmentController extends Controller
         $items = $data['items'] ?? [];
         unset($data['items'], $data['attachment_photos'], $data['notify_client'], $data['document_type']);
 
-        /* a shipment can be created already delivered: same rule, same default */
+        /* A shipment can be created at a later status; delivery dates still
+           receive the same defaults and validation as status updates. */
         $data = Shipment::withDeliveryDefaults($data);
         $this->assertDeliveryDateAllowed($data['drop_date'] ?? null, $data['pickup_date'] ?? null);
-        if (! empty($data['project_id']) && in_array($data['status'], Shipment::dispatchedStatuses(), true)) {
-            throw ValidationException::withMessages(['status' => 'Save the project shipment in Planning first, then update its status. Outstanding readiness checks will be shown as warnings.']);
-        }
         $probe = new Shipment(['status' => Shipment::STATUS_PLANNING, 'project_id' => $data['project_id'] ?? null]);
         $this->assertStatusChangeAllowed($probe, $data['status'], ['remarks' => $data['delay_reason'] ?? $data['notes'] ?? null]);
 
-        $shipment = DB::transaction(function () use ($request, $data, $items) {
-            // Planning lines are reservations used by dispatch quantity checks.
-            // Serialize their creation with status changes for this project.
+        $readinessWarning = null;
+        $balanceWarning = null;
+        $shipment = DB::transaction(function () use ($request, $data, $items, &$readinessWarning, &$balanceWarning) {
+            // Serialize project-product reservations with shipment status writes.
             $this->lockShipmentProjects([$data['project_id'] ?? null]);
             app(\App\Services\SalesInvoiceLinkGuard::class)->lockInvoices([$data['sales_invoice_id'] ?? null]);
             $data['shipment_number'] = $data['shipment_number'] ?: $this->makeShipmentNumber();
@@ -214,17 +211,21 @@ class ShipmentController extends Controller
             $this->storePhotoAttachments($request, $shipment);
             $this->addHistory($shipment, $shipment->status, 'Shipment created', $shipment->from_city ?: $shipment->from_country);
 
+            if ($shipment->project_id && in_array($shipment->status, Shipment::dispatchedStatuses(), true)) {
+                $authorization = app(ShipmentDispatchAuthorization::class);
+                $assessment = $authorization->inspectCurrent($shipment, $authorization->rowsFromShipment($shipment, true), true);
+                $this->assertTrackingAuthorization($assessment);
+                $readinessWarning = $this->dispatchReadinessWarning($shipment, $assessment);
+                $balanceWarning = $this->dispatchBalanceWarning($shipment);
+            }
+
             return $shipment;
         });
 
-        $this->refreshProjectReadiness($shipment);
+        $redirect = redirect()->route('shipments.show', $shipment)
+            ->with('success', 'Shipment created successfully. Create its packaging list from the Packaging Lists module when packing details are ready.');
 
-        $returnTo = app(\App\Services\ProjectWorkflowReturn::class)->from($request);
-        return $returnTo
-            ? redirect()->to($returnTo)->with('success', 'Shipment saved. Workflow sources were recalculated.')
-            : redirect()
-                ->route('shipments.show', $shipment)
-                ->with('success', 'Shipment created successfully. Create its packaging list from the Packaging Lists module when packing details are ready.');
+        return $this->withReadinessWarning($this->withBalanceWarning($redirect, $balanceWarning), $readinessWarning);
     }
 
     public function quickStore(Request $request): RedirectResponse
@@ -329,67 +330,47 @@ class ShipmentController extends Controller
         $readinessTransition = $shipment->status !== $data['status']
             && in_array($data['status'], Shipment::dispatchedStatuses(), true);
         $dispatchTransition = $shipment->status === Shipment::STATUS_PLANNING && $readinessTransition;
-        $authorizationCandidate = clone $shipment;
-        $authorizationCandidate->status = $data['status'];
-        if (array_key_exists('project_id', $data)) {
-            $authorizationCandidate->project_id = $data['project_id'];
-            $authorizationCandidate->unsetRelation('project');
-        }
-        // If the project is changed in this same edit, its own evidence and
-        // financial facts apply, not the previous project's cached relation.
-        $workflow = $authorizationCandidate->project?->workflow;
         $oldStatus = $shipment->status;
         $oldProjectId = (int) $shipment->project_id;
         $targetProjectId = (int) (array_key_exists('project_id', $data) ? $data['project_id'] : $oldProjectId);
         $balanceWarning = null;
         $readinessWarning = null;
 
-        $authorizationError = DB::transaction(function () use ($request, $shipment, $data, $items, $replaceItems, $oldStatus, $oldProjectId, $targetProjectId, $dispatchTransition, $readinessTransition, $workflow, &$balanceWarning, &$readinessWarning) {
-            // Lock both projects in deterministic order when a shipment is
-            // reassigned, even if neither currently has a workflow.
-            $projects = $this->lockShipmentProjects([$oldProjectId, $targetProjectId]);
+        DB::transaction(function () use ($request, $shipment, $data, $items, $replaceItems, $oldStatus, $oldProjectId, $targetProjectId, $dispatchTransition, $readinessTransition, &$balanceWarning, &$readinessWarning) {
+            // Lock both projects in deterministic order if the shipment is reassigned.
+            $this->lockShipmentProjects([$oldProjectId, $targetProjectId]);
             app(\App\Services\SalesInvoiceLinkGuard::class)->lockInvoices([$data['sales_invoice_id'] ?? null]);
             $current = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
             if ($current->status !== $oldStatus || (int) $current->project_id !== $oldProjectId) {
                 throw ValidationException::withMessages(['status' => 'The shipment status or project changed. Refresh the shipment before saving again.']);
             }
             $shipment->setRawAttributes($current->getAttributes(), true);
-            if ($readinessTransition) {
-                $currentWorkflow = $targetProjectId && $projects->has($targetProjectId)
-                    ? ProjectWorkflow::query()->where('project_id', $targetProjectId)->lockForUpdate()->first() : null;
-                if ((int) ($currentWorkflow?->id ?? 0) !== (int) ($workflow?->id ?? 0)) {
-                    throw ValidationException::withMessages(['status' => 'The project workflow changed. Refresh the shipment before saving again.']);
-                }
-                $workflow = $currentWorkflow;
-            }
             $data['show_client_portal'] = $request->boolean('show_client_portal');
-            if ($dispatchTransition && $workflow) {
+
+            if ($readinessTransition && $targetProjectId > 0) {
                 $authorization = app(ShipmentDispatchAuthorization::class);
                 $candidate = clone $shipment;
                 $candidate->fill($data);
                 $candidate->unsetRelation('project');
-                // Match syncItems' defaults while inspecting the proposed rows;
-                // no shipment or line changes are written if a real control fails.
+                // Inspect the proposed lines without requiring or mutating a
+                // project workflow. Initial product/quantity failures still block;
+                // packing, QC, approval and paperwork findings remain warnings.
                 $rows = $replaceItems
                     ? array_map(fn ($item) => array_merge($item, ['quantity' => $item['quantity'] ?? 1, 'unit' => $item['unit'] ?? 'pcs']), $items)
                     : $authorization->rowsFromShipment($shipment, true);
-                $lockedAssessment = $authorization->evaluateForTracking($candidate, $workflow, $rows, Auth::id(), true);
-                try {
-                    $this->assertTrackingAuthorization($lockedAssessment);
-                } catch (ValidationException $error) {
-                    // Commit the factual failed check so a manager can review
-                    // the risk, without saving the proposed shipment edit.
-                    return $error;
+                $assessment = $authorization->inspectCurrent($candidate, $rows, true);
+                if ($dispatchTransition) {
+                    $this->assertTrackingAuthorization($assessment);
+                    $readinessWarning = $this->dispatchReadinessWarning($candidate, $assessment);
+                    $balanceWarning = $this->dispatchBalanceWarning($candidate);
+                } else {
+                    $readinessWarning = $this->dispatchReadinessWarning($candidate, $assessment, true);
                 }
-                $readinessWarning = $this->dispatchReadinessWarning($candidate, $lockedAssessment);
-                $balanceWarning = $this->dispatchBalanceWarning($candidate, $workflow);
             }
+
             $shipment->update($data);
             if ($oldStatus === Shipment::STATUS_PLANNING && $replaceItems) {
                 $this->syncItems($shipment, $items);
-            }
-            if ($readinessTransition && ! $dispatchTransition && $workflow) {
-                $readinessWarning = $this->laterDispatchReadinessWarning($shipment, $workflow);
             }
             $this->storePhotoAttachments($request, $shipment, $request->boolean('is_public'));
 
@@ -397,16 +378,11 @@ class ShipmentController extends Controller
                 $this->addHistory($shipment, $shipment->status, 'Status changed from '.Shipment::statusOptions()[$oldStatus].' to '.$shipment->statusLabel(), null);
                 $this->notifyClientOfStatus($shipment, $oldStatus, $request->boolean('notify_client', true));
             }
-
-            return null;
         });
-        if ($authorizationError) throw $authorizationError;
 
         if ($oldStatus !== $shipment->status) {
             ShipmentStatusChanged::dispatch($shipment->fresh(), $oldStatus);
         }
-        $this->refreshProjectReadiness($shipment->fresh());
-
         $redirect = redirect()
             ->route('shipments.show', $shipment)
             ->with('success', 'Shipment updated successfully.');
@@ -449,9 +425,6 @@ class ShipmentController extends Controller
         });
         if ($publicFiles) Storage::disk('public')->delete($publicFiles);
         $removed = app(ShipmentCommentFiles::class)->remove($privateFiles);
-        if ($project?->workflow) {
-            app(\App\Services\ProjectOperationalReadiness::class)->evaluateAll($project->workflow, Auth::id());
-        }
 
         return redirect()->route('shipments.index')->with($removed ? 'success' : 'warning', $removed
             ? 'Shipment deleted successfully.'
@@ -512,7 +485,6 @@ class ShipmentController extends Controller
 
         $readinessTransition = $shipment->status !== $data['status'] && in_array($data['status'], Shipment::dispatchedStatuses(), true);
         $dispatchTransition = $shipment->status === Shipment::STATUS_PLANNING && $readinessTransition;
-        $workflow = $shipment->project?->workflow;
 
         $oldStatus = $shipment->status;
         $oldProjectId = (int) $shipment->project_id;
@@ -520,55 +492,40 @@ class ShipmentController extends Controller
         $balanceWarning = null;
         $readinessWarning = null;
 
-        $authorizationError = DB::transaction(function () use ($shipment, $data, $attributes, $oldStatus, $oldProjectId, $notify, $dispatchTransition, $readinessTransition, $workflow, $expectedStatus, &$balanceWarning, &$readinessWarning) {
-            $projects = $this->lockShipmentProjects([$oldProjectId]);
+        DB::transaction(function () use ($shipment, $data, $attributes, $oldStatus, $oldProjectId, $notify, $dispatchTransition, $readinessTransition, $expectedStatus, &$balanceWarning, &$readinessWarning) {
+            $this->lockShipmentProjects([$oldProjectId]);
             $current = Shipment::whereKey($shipment->id)->lockForUpdate()->firstOrFail();
             if ($expectedStatus !== null) $this->assertListStatusCurrent($current, $expectedStatus);
             if ($current->status !== $oldStatus || (int) $current->project_id !== $oldProjectId) {
                 throw ValidationException::withMessages(['status' => 'The shipment status or project changed. Refresh the shipment before saving again.']);
             }
             $shipment->setRawAttributes($current->getAttributes(), true);
-            if ($readinessTransition) {
-                $currentWorkflow = $oldProjectId && $projects->has($oldProjectId)
-                    ? ProjectWorkflow::query()->where('project_id', $oldProjectId)->lockForUpdate()->first() : null;
-                if ((int) ($currentWorkflow?->id ?? 0) !== (int) ($workflow?->id ?? 0)) {
-                    throw ValidationException::withMessages(['status' => 'The project workflow changed. Refresh the shipment before saving again.']);
-                }
-                $workflow = $currentWorkflow;
-            }
-            if ($dispatchTransition && $workflow) {
+
+            if ($readinessTransition && $oldProjectId > 0) {
                 $authorization = app(ShipmentDispatchAuthorization::class);
-                $candidate = clone $shipment; $candidate->status = $data['status'];
-                $lockedAssessment = $authorization->evaluateForTracking($candidate, $workflow, $authorization->rowsFromShipment($shipment, true), Auth::id(), true);
-                try {
-                    $this->assertTrackingAuthorization($lockedAssessment);
-                } catch (ValidationException $error) {
-                    // Preserve the locked, reviewable gate without creating
-                    // a tracking entry or changing the shipment status.
-                    return $error;
+                $candidate = clone $shipment;
+                $candidate->status = $data['status'];
+                $assessment = $authorization->inspectCurrent($candidate, $authorization->rowsFromShipment($shipment, true), true);
+                if ($dispatchTransition) {
+                    $this->assertTrackingAuthorization($assessment);
+                    $readinessWarning = $this->dispatchReadinessWarning($shipment, $assessment);
+                    $balanceWarning = $this->dispatchBalanceWarning($shipment);
+                } else {
+                    $readinessWarning = $this->dispatchReadinessWarning($shipment, $assessment, true);
                 }
-                $readinessWarning = $this->dispatchReadinessWarning($shipment, $lockedAssessment);
-                $balanceWarning = $this->dispatchBalanceWarning($shipment, $workflow);
             }
+
             $shipment->histories()->create($data);
             $shipment->update($attributes);
-            if ($readinessTransition && ! $dispatchTransition && $workflow) {
-                $readinessWarning = $this->laterDispatchReadinessWarning($shipment, $workflow);
-            }
 
             if ($oldStatus !== $shipment->status) {
                 $this->notifyClientOfStatus($shipment, $oldStatus, $notify);
             }
-
-            return null;
         });
-        if ($authorizationError) throw $authorizationError;
 
         if ($oldStatus !== $shipment->status) {
             ShipmentStatusChanged::dispatch($shipment->fresh(), $oldStatus);
         }
-        $this->refreshProjectReadiness($shipment->fresh());
-
         $message = 'Tracking history added successfully.';
 
         if ($wasDefaulted) {
@@ -619,14 +576,13 @@ class ShipmentController extends Controller
         }
     }
 
-    /** Packing, QC, approvals and paperwork remain factual readiness issues, not tracking blockers. */
+    /** Product identity and positive quantities remain hard checks at first dispatch. */
     private function assertTrackingAuthorization(array $assessment): void
     {
-        $evaluation = $assessment['evaluation'];
-        $evaluation->loadMissing('activeOverride');
-        if ($assessment['blocking_issues'] !== [] && $evaluation->effectiveResult() !== 'overridden') {
+        $blockingIssues = (array) ($assessment['blocking_issues'] ?? []);
+        if ($blockingIssues !== []) {
             throw ValidationException::withMessages([
-                'status' => implode(' ', $assessment['blocking_issues']).' Review the shipment product and quantity before trying again.',
+                'status' => implode(' ', $blockingIssues).' Review the shipment product and quantity before trying again.',
             ]);
         }
     }
@@ -634,26 +590,14 @@ class ShipmentController extends Controller
     /** @return array{message: string, issues: array}|null */
     private function dispatchReadinessWarning(Shipment $shipment, array $assessment, bool $includeBlocking = false): ?array
     {
-        $evaluation = $assessment['evaluation'] ?? null;
-        $evaluation?->loadMissing('activeOverride');
-        $issues = $assessment['warnings'];
-        // An existing manager decision, or a later tracking change that was
-        // never gated, does not make other outstanding controls complete.
-        if ($includeBlocking || $evaluation?->effectiveResult() === 'overridden') {
-            $issues = array_values(array_unique(array_merge($issues, $assessment['blocking_issues'])));
+        $issues = (array) ($assessment['warnings'] ?? []);
+        if ($includeBlocking) {
+            $issues = array_values(array_unique(array_merge($issues, (array) ($assessment['blocking_issues'] ?? []))));
         }
         if ($issues === []) return null;
 
         return ['message' => 'Shipment '.$shipment->shipment_number.' was saved with outstanding dispatch checks. Please follow up on these items.',
             'issues' => $issues];
-    }
-
-    private function laterDispatchReadinessWarning(Shipment $shipment, ProjectWorkflow $workflow): ?array
-    {
-        $assessment = app(ShipmentDispatchAuthorization::class)->assessLaterStatus($shipment, $workflow, Auth::id());
-
-        // Do not introduce new blockers for shipments already beyond Planning.
-        return $this->dispatchReadinessWarning($shipment, $assessment, true);
     }
 
     /** @param array{message: string, issues: array}|null $warning */
@@ -663,41 +607,36 @@ class ShipmentController extends Controller
     }
 
     /**
-     * Capture a financial snapshot under the same project lock as the status
-     * write. Receipt writers do not all share that lock, so this is advice at
-     * evaluation time, not a reservation. A financial override never pays a debt.
+     * A shipment can proceed without workflow documents, but its current
+     * project receivables remain visible as an advisory to Operations/Accounts.
+     * The closure snapshot reads current invoices and ledger allocations only;
+     * it does not write or recalculate any workflow state.
      *
      * @return array{message: string, detail: ?string}|null
      */
-    private function dispatchBalanceWarning(Shipment $shipment, ProjectWorkflow $workflow): ?array
+    private function dispatchBalanceWarning(Shipment $shipment): ?array
     {
-        $evaluations = app(ProjectWorkflowGates::class)->evaluateAll($workflow, Auth::id());
-        $balance = collect($evaluations)->firstWhere('gate_key', ProjectWorkflowGates::GATE_DISPATCH_BALANCE);
-        if ($balance?->result === 'passed') {
-            return null;
-        }
+        if (! $shipment->project_id) return null;
+        $project = Project::query()->find((int) $shipment->project_id);
+        if (! $project) return null;
+
+        $snapshot = app(\App\Services\ProjectFinancialClosure::class)->snapshot($project, true);
+        $openReceivables = collect($snapshot['receivables'] ?? [])
+            ->filter(fn ($row) => (float) ($row['outstanding'] ?? 0) >= 0.001);
+        if ($openReceivables->isEmpty()) return null;
 
         $canViewFinancials = Auth::user()?->hasPermission('sales.view') || Auth::user()?->hasPermission('projects.view');
-        if (! $balance || ! data_get($balance->details, 'invoice_usable', false)) {
-            $detail = ! $canViewFinancials ? null : (data_get($balance?->details, 'baseline_invoice_id')
-                ? 'The selected Proforma or its continuing tax invoice is cancelled or unavailable.'
-                : 'No project Proforma is selected.');
-
-            return ['message' => 'Shipment '.$shipment->shipment_number.' was saved, but its Proforma balance cannot be verified. Please review it with Accounts.',
-                'detail' => $detail];
-        }
-
-        // Operations staff can act on the warning without gaining access to
-        // invoice amounts that their sales/project permissions do not expose.
         $detail = null;
         if ($canViewFinancials) {
-            $currency = trim((string) $workflow->commercialInvoice()->value('currency'));
-            $shortfall = CommonHelper::decimal((float) data_get($balance->details, 'shortfall', 0));
-            $detail = 'Recorded shortfall: '.($currency !== '' ? $currency.' ' : '').$shortfall.'.';
+            $detail = $openReceivables->groupBy('currency')->map(fn ($rows, $currency) =>
+                CommonHelper::amount((float) $rows->sum('outstanding'), (string) $currency)
+            )->values()->implode(' · ');
         }
 
-        return ['message' => 'Shipment '.$shipment->shipment_number.' was saved with an outstanding Proforma balance. Please follow up with Accounts; the amount remains due.',
-            'detail' => $detail];
+        return [
+            'message' => 'Shipment '.$shipment->shipment_number.' was saved while project receivables remain outstanding. Please follow up with Accounts; the balances remain due.',
+            'detail' => $detail,
+        ];
     }
 
     /** @param array{message: string, detail: ?string}|null $warning */
@@ -875,9 +814,8 @@ class ShipmentController extends Controller
         $warnings = ['balance' => null, 'readiness' => null];
         if (! $shipment) return $warnings;
 
-        // The history transaction may have opened a repeatable-read snapshot
-        // before waiting on the project/shipment locks. Derive the status from
-        // the latest committed history, not from that earlier snapshot.
+        // Derive the live status from the latest committed history under the
+        // shipment lock; workflow rows are not a prerequisite for dispatch.
         $latestHistory = $shipment->histories()->lockForUpdate()->first();
         if (! $latestHistory) return $warnings;
 
@@ -885,28 +823,23 @@ class ShipmentController extends Controller
         $readinessTransition = $shipment->status !== $latestHistory->status
             && in_array($latestHistory->status, Shipment::dispatchedStatuses(), true);
         $dispatchTransition = $shipment->status === Shipment::STATUS_PLANNING && $readinessTransition;
-        // Read a workflow that may have started while the history edit waited
-        // for the project lock, rather than reusing the earlier snapshot.
-        $workflow = $readinessTransition && $shipment->project
-            ? ProjectWorkflow::query()->where('project_id', $shipment->project_id)->lockForUpdate()->first() : null;
-        if ($dispatchTransition && $workflow) {
-            // History edits/deletions derive a status under the same policy as
-            // a new tracking entry, without treating warnings as completed or bypassing valid lines.
+        if ($readinessTransition && $shipment->project_id) {
             $authorization = app(ShipmentDispatchAuthorization::class);
             $candidate = clone $shipment;
             $candidate->status = $latestHistory->status;
-            $assessment = $authorization->evaluateForTracking($candidate, $workflow, $authorization->rowsFromShipment($shipment, true), Auth::id(), true);
-            $this->assertTrackingAuthorization($assessment);
-            $warnings['readiness'] = $this->dispatchReadinessWarning($shipment, $assessment);
-            $warnings['balance'] = $this->dispatchBalanceWarning($shipment, $workflow);
+            $assessment = $authorization->inspectCurrent($candidate, $authorization->rowsFromShipment($shipment, true), true);
+            if ($dispatchTransition) {
+                $this->assertTrackingAuthorization($assessment);
+                $warnings['readiness'] = $this->dispatchReadinessWarning($shipment, $assessment);
+                $warnings['balance'] = $this->dispatchBalanceWarning($shipment);
+            } else {
+                $warnings['readiness'] = $this->dispatchReadinessWarning($shipment, $assessment, true);
+            }
         }
 
         /* The status is derived from history here, so the delivery default
            has to follow it: a history edit can make the row delivered. */
         $shipment->update(Shipment::withDeliveryDefaults(['status' => $latestHistory->status], $shipment));
-        if ($readinessTransition && ! $dispatchTransition && $workflow) {
-            $warnings['readiness'] = $this->laterDispatchReadinessWarning($shipment, $workflow);
-        }
 
         return $warnings;
     }
@@ -1537,25 +1470,6 @@ class ShipmentController extends Controller
         return round($inr + $legacyInr, 2);
     }
 
-    private function refreshProjectReadiness(Shipment $shipment): void
-    {
-        if ($workflow = $shipment->project?->workflow) {
-            app(\App\Services\ProjectOperationalReadiness::class)->evaluateAll($workflow, Auth::id());
-            if ($shipment->status === Shipment::STATUS_PLANNING) {
-                $authorization = app(ShipmentDispatchAuthorization::class);
-                $authorization->evaluate($shipment, $workflow, $authorization->rowsFromShipment($shipment), Auth::id());
-            }
-        }
-    }
-
-    private function dispatchAuthorizationEvaluation(Shipment $shipment): ?\App\Models\ProjectGateEvaluation
-    {
-        $workflow = $shipment->project?->workflow;
-        if (! $shipment->exists || ! $workflow) return null;
-        $evaluation = $workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->with('activeOverride.approver')->latest('evaluated_at')->latest('id')->first();
-        return (int)data_get($evaluation?->details, 'shipment_id') === (int)$shipment->id ? $evaluation : null;
-    }
-
     private function projectShipmentItemDefaults(Project $project): \Illuminate\Support\Collection
     {
         $products = $project->products()->where('status', '!=', 'cancelled')->orderBy('sort_order')->get();
@@ -1613,7 +1527,6 @@ class ShipmentController extends Controller
             'invoiceOptions' => $this->invoiceOptions($shipment),
             'projectProductOptions' => $productOptions,
             'shipmentItemsFrozen' => $shipment->exists && $shipment->status !== Shipment::STATUS_PLANNING,
-            'dispatchAuthorizationEvaluation' => $this->dispatchAuthorizationEvaluation($shipment),
             'paymentModeOptions' => CashflowEntry::paymentModeOptions(),
             'paidAccounts' => $this->paidAccounts(),
             /* the rate each currency was last billed at — offered as the

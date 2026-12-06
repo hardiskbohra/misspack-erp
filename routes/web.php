@@ -30,7 +30,6 @@ use App\Http\Controllers\CashflowSettingController;
 use App\Http\Controllers\AssetSettingController;
 use App\Http\Controllers\FixedAssetController;
 use App\Http\Controllers\SettingsController;
-use App\Http\Controllers\WorkflowSettingController;
 use App\Http\Controllers\PartyStatementController;
 use App\Http\Controllers\ClientPortalStatementController;
 use App\Http\Controllers\PriceCalculatorController;
@@ -43,11 +42,6 @@ use App\Http\Controllers\ProjectAttachmentController;
 use App\Http\Controllers\ProjectCommentController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\ProjectAdminController;
-use App\Http\Controllers\ProjectApprovalController;
-use App\Http\Controllers\ProjectWorkflowController;
-use App\Http\Controllers\ProjectCoordinatorQueueController;
-use App\Http\Controllers\ProjectExceptionController;
-use App\Http\Controllers\ProjectQualityInspectionController;
 use App\Http\Controllers\ProjectProductController;
 use App\Http\Controllers\ProjectTrackingController;
 use App\Http\Controllers\ShipmentCommentController;
@@ -242,8 +236,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/settings/briefings', [OfficeBriefingSettingController::class, 'index'])->name('settings.briefings');
         Route::put('/settings/briefings', [OfficeBriefingSettingController::class, 'update'])->name('settings.briefings.update');
 
-        Route::get('/settings/workflow', [WorkflowSettingController::class, 'index'])->name('settings.workflow');
-        Route::put('/settings/workflow', [WorkflowSettingController::class, 'update'])->name('settings.workflow.update');
 
         // Leads — the dropdown master data the lead forms offer.
         Route::get('/settings/leads', [LeadSettingController::class, 'index'])->name('settings.leads');
@@ -502,31 +494,11 @@ Route::middleware('auth')->group(function () {
         Route::resource('leads', LeadController::class);
 
         // Project Management
-        Route::get('/projects/work-queue', [ProjectCoordinatorQueueController::class, 'index'])->name('projects.work-queue.index');
-        Route::patch('/projects/{project}/work-queue/{step}', [ProjectCoordinatorQueueController::class, 'update'])->name('projects.work-queue.update');
-        Route::get('/projects/exceptions', [ProjectExceptionController::class, 'index'])->name('projects.exceptions.index');
-        Route::post('/projects/exceptions/refresh', [ProjectExceptionController::class, 'refresh'])->name('projects.exceptions.refresh');
-        Route::patch('/projects/exceptions/{exception}/acknowledge', [ProjectExceptionController::class, 'acknowledge'])->name('projects.exceptions.acknowledge');
-        Route::patch('/projects/exceptions/{exception}/escalate', [ProjectExceptionController::class, 'escalate'])->name('projects.exceptions.escalate');
         Route::post('/projects/quick', [ProjectController::class, 'quickStore'])->name('projects.quickStore');
         Route::patch('/projects/{project}/admin-state', [ProjectAdminController::class, 'state'])->name('projects.admin-state');
-        Route::post('/projects/{project}/workflow', [ProjectWorkflowController::class, 'start'])->name('projects.workflow.start');
-        Route::patch('/projects/{project}/workflow/report', [ProjectWorkflowController::class, 'report'])->name('projects.workflow.report');
-        Route::post('/projects/{project}/workflow/evaluate', [ProjectWorkflowController::class, 'evaluate'])->name('projects.workflow.evaluate');
-        Route::post('/projects/{project}/workflow/financial-closure/evaluate', [\App\Http\Controllers\ProjectFinancialClosureController::class, 'evaluate'])->name('projects.workflow.financial-closure.evaluate');
-        Route::post('/projects/{project}/workflow/financial-closure/close', [\App\Http\Controllers\ProjectFinancialClosureController::class, 'close'])->name('projects.workflow.financial-closure.close');
-        Route::post('/projects/{project}/workflow/financial-closure/close-outstanding', [\App\Http\Controllers\ProjectFinancialClosureController::class, 'closeOutstanding'])->name('projects.workflow.financial-closure.close-outstanding');
-        Route::post('/projects/{project}/workflow/financial-closure/manual-close', [\App\Http\Controllers\ProjectFinancialClosureController::class, 'manualClose'])->name('projects.workflow.financial-closure.manual-close');
-        Route::post('/projects/{project}/workflow/financial-closure/reopen', [\App\Http\Controllers\ProjectFinancialClosureController::class, 'reopen'])->name('projects.workflow.financial-closure.reopen');
-        Route::post('/projects/{project}/products/{product}/quality-inspections', [ProjectQualityInspectionController::class, 'store'])->name('projects.quality-inspections.store');
-        Route::post('/projects/{project}/workflow/gates/{evaluation}/override', [ProjectWorkflowController::class, 'override'])->name('projects.workflow.gates.override');
-        Route::patch('/projects/{project}/workflow/overrides/{override}/revoke', [ProjectWorkflowController::class, 'revokeOverride'])->name('projects.workflow.overrides.revoke');
-        Route::patch('/projects/{project}/workflow/steps/{step}', [ProjectWorkflowController::class, 'updateStep'])->name('projects.workflow.steps.update');
-        Route::post('/projects/{project}/workflow/steps/{step}/bypass', [ProjectAdminController::class, 'bypass'])->name('projects.workflow.steps.bypass');
-        Route::post('/projects/{project}/approvals', [ProjectApprovalController::class, 'store'])->name('projects.approvals.store');
-        Route::post('/projects/{project}/approvals/{approval}/versions', [ProjectApprovalController::class, 'addVersion'])->name('projects.approvals.versions.store');
-        Route::post('/projects/{project}/approvals/{approval}/override', [ProjectApprovalController::class, 'override'])->name('projects.approvals.override');
-        Route::patch('/projects/{project}/approvals/{approval}/override/revoke', [ProjectApprovalController::class, 'revokeOverride'])->name('projects.approvals.override.revoke');
+        Route::post('/projects/{project}/closures/financially-complete', [\App\Http\Controllers\ProjectFinancialClosureController::class, 'close'])->name('projects.closures.close');
+        Route::post('/projects/{project}/closures/with-outstanding-balances', [\App\Http\Controllers\ProjectFinancialClosureController::class, 'closeOutstanding'])->name('projects.closures.close-outstanding');
+        Route::post('/projects/{project}/closures/reopen', [\App\Http\Controllers\ProjectFinancialClosureController::class, 'reopen'])->name('projects.closures.reopen');
 
         /* One route: a project product is created by the invoice or purchase
            document that mentions it (`App\Services\ProjectProducts`) and is not

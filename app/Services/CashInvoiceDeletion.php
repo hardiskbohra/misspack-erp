@@ -115,14 +115,6 @@ class CashInvoiceDeletion
             if (! $cash->delete()) {
                 throw ValidationException::withMessages(['invoice' => 'The Cash Invoice could not be deleted. No reversal was saved.']);
             }
-            if ($workflow = $pi->project?->workflow) {
-                $workflows->push($workflow);
-            }
-            foreach ($workflows->unique('id') as $workflow) {
-                app(ProjectWorkflowGates::class)->evaluateAll($workflow, Auth::id());
-            }
-            app(ProjectProducts::class)->refreshWorkflow((int) $pi->project_id);
-
             return $pi;
         });
     }

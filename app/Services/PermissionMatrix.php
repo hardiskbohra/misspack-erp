@@ -10,10 +10,10 @@ class PermissionMatrix
 {
     public const GROUPS = [
         'dashboard' => ['label' => 'Dashboards', 'description' => 'Module reporting'],
-        'work' => ['label' => 'Work management', 'description' => 'Tasks, coordinator queue, exceptions and feedback'],
+        'work' => ['label' => 'Work management', 'description' => 'Tasks and feedback'],
         'sales' => ['label' => 'Sales', 'description' => 'Clients, leads, products and sales invoices'],
         'purchase' => ['label' => 'Purchase', 'description' => 'Vendors, services and purchase documents'],
-        'projects' => ['label' => 'Projects', 'description' => 'Projects, workflow and operational execution'],
+        'projects' => ['label' => 'Projects', 'description' => 'Project records, status and operations'],
         'operations' => ['label' => 'Operations', 'description' => 'Shipments, tracking, Packaging Lists and stock reconciliation'],
         'finance' => ['label' => 'Finance', 'description' => 'Cashflow, statements, recurring entries and assets'],
         'people' => ['label' => 'People & payroll', 'description' => 'Users, salary, payslips and employee documents'],
@@ -21,7 +21,7 @@ class PermissionMatrix
     ];
 
     public const SENSITIVE = [
-        'projects.override' => ['label' => 'Override project controls', 'description' => 'Manager gate, approval, exception and closure decisions'],
+        'projects.override' => ['label' => 'Override project controls', 'description' => 'Administrator project-state and closure decisions'],
         'settings.manage' => ['label' => 'Manage organisation settings', 'description' => 'Company-wide configuration and master values'],
         'audit.view' => ['label' => 'View audit register', 'description' => 'Security and activity evidence across the ERP'],
         'permissions.manage' => ['label' => 'Manage access profiles', 'description' => 'Grant and revoke office permissions for other users'],
@@ -57,10 +57,9 @@ class PermissionMatrix
         if (in_array($route, ['dashboard', 'dashboards.index'], true)) return null;
         if ($route === 'users.permissions.update') return 'permissions.manage';
         if (Str::is([
-            'projects.*override*', 'projects.approvals.override*', 'projects.financial-closure.*',
-            'projects.admin-state', 'projects.workflow.steps.bypass',
-            'projects.workflow.financial-closure.manual-close', 'projects.workflow.financial-closure.close-outstanding',
-            'projects.workflow.financial-closure.reopen', 'projects.exceptions.escalate',
+            'projects.*override*',
+            'projects.admin-state', 'projects.closures.close-outstanding',
+            'projects.closures.reopen',
         ], $route)) return 'projects.override';
         if (Str::is(['vendors.portal.*','vendors.shares.*','clients.portal.*'], $route)) return 'portals.manage';
         if (Str::is('audit.*', $route)) return 'audit.view';
@@ -68,7 +67,7 @@ class PermissionMatrix
 
         $group = match (true) {
             Str::is(['dashboard','dashboards.*'], $route) => 'dashboard',
-            Str::is(['tasks.*','projects.work-queue.*','projects.exceptions.*','feedback.*','briefings.*','office-alerts.*'], $route) => 'work',
+            Str::is(['tasks.*','feedback.*','briefings.*','office-alerts.*'], $route) => 'work',
             Str::is(['clients.*','leads.*','products.*','sales-invoices.*','price-calculator.*'], $route) => 'sales',
             Str::is(['vendors.*','purchase-invoices.*','office-services.*'], $route) => 'purchase',
             Str::is(['projects.*'], $route) => 'projects',

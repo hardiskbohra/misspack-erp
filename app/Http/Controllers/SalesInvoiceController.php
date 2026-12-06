@@ -326,10 +326,6 @@ class SalesInvoiceController extends Controller
         });
 
         $this->refreshInvoiceMoney($salesInvoice);
-        if ($workflow = $salesInvoice->project?->workflow) {
-            app(\App\Services\ProjectWorkflowGates::class)->evaluateAll($workflow, Auth::id());
-        }
-
         return back()->with('success', 'Receipt of '.\App\Helpers\CommonHelper::amount($entry->credit_amount, $entry->currency)
             .' recorded against '.$salesInvoice->invoice_number.'.');
     }
@@ -545,9 +541,6 @@ class SalesInvoiceController extends Controller
             $pi->save();
             $this->refreshInvoiceMoney($pi);
             $this->refreshInvoiceMoney($cash);
-            if ($workflow = $pi->project?->workflow) {
-                app(\App\Services\ProjectWorkflowGates::class)->evaluateAll($workflow, Auth::id());
-            }
             return $cash;
         });
         return redirect()->route('sales-invoices.show', $cash)->with('success', 'Cash invoice created. Only the selected receipts were transferred; any PI remainder stays open.');
@@ -891,10 +884,7 @@ class SalesInvoiceController extends Controller
             return $invoice;
         });
 
-        $returnTo = app(\App\Services\ProjectWorkflowReturn::class)->from($request);
-        return $returnTo
-            ? redirect()->to($returnTo)->with('success', 'Sales invoice saved. Workflow sources were recalculated.')
-            : redirect()->route('sales-invoices.show', $invoice)->with('success', 'Sales invoice created successfully.');
+        return redirect()->route('sales-invoices.show', $invoice)->with('success', 'Sales invoice created successfully.');
     }
 
     public function show(SalesInvoice $salesInvoice): View
@@ -1032,9 +1022,6 @@ class SalesInvoiceController extends Controller
                 $this->syncItemsAndTotals($salesInvoice, $items);
                 app(SalesInvoiceConversionEdit::class)->assertSourceReconciles($salesInvoice->fresh());
             }
-            if ($previousProjectId !== (int) $salesInvoice->project_id) {
-                app(ProjectProducts::class)->refreshWorkflow($previousProjectId);
-            }
             $this->storeAttachments($request, $salesInvoice);
             if ($before !== null) {
                 $audit->record('sales-invoices.updated', $salesInvoice, ['before' => $before, 'after' => $audit->snapshot($salesInvoice->fresh())]);
@@ -1147,7 +1134,6 @@ class SalesInvoiceController extends Controller
                 throw ValidationException::withMessages(['invoice' => 'The invoice project changed. Reload before marking it sent.']);
             }
             $invoice->update(['status' => 'sent', 'sent_at' => now(), 'show_client_portal' => true]);
-            app(ProjectProducts::class)->refreshWorkflow($expectedProjectId);
         });
         return back()->with('success', 'Invoice marked as sent and visible to client portal.');
     }
@@ -1576,7 +1562,6 @@ class SalesInvoiceController extends Controller
            its product row before it writes. */
         if ($invoice->isConvertedCash()) {
             // A financial cash-conversion line is not a manufactured product.
-            app(ProjectProducts::class)->refreshWorkflow((int) $invoice->project_id);
         } else {
             app(ProjectProducts::class)->fromSalesInvoice($invoice);
         }
@@ -1860,7 +1845,6 @@ class SalesInvoiceController extends Controller
                         break;
                 }
             }
-            foreach (array_unique($changedProjects) as $projectId) app(ProjectProducts::class)->refreshWorkflow($projectId);
         });
 
         $message = $done.' '.Str::plural('invoice', $done).' — '

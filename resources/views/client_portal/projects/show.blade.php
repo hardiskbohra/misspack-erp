@@ -19,7 +19,7 @@
         <a class="cp-back-link" href="{{ route('client-portal.projects.index') }}"><i class="fa-solid fa-arrow-left"></i> Projects</a>
         <p class="cp-eyebrow">{{ $project->project_number }}</p>
         <h1>{{ $project->name }}</h1>
-        <p><i class="fa-regular fa-calendar"></i> Started {{ optional($project->start_date)->format('d M Y') ?: 'not set' }} · {{ $project->stageLabel() }}</p>
+        <p><i class="fa-regular fa-calendar"></i> Started {{ optional($project->start_date)->format('d M Y') ?: 'not set' }} · {{ $project->statusLabel() }}</p>
     </div>
     <div class="cp-record-actions">
         <button type="button" class="master-btn master-btn-soft" id="openAddCommentModal2"><i class="fa-regular fa-comment"></i> Add comment</button>
@@ -29,7 +29,6 @@
 
 <div class="pd-metrics cp-project-detail-metrics">
     <div class="pd-metric"><span>Status</span><strong>{{ $project->statusLabel() }}</strong></div>
-    <div class="pd-metric"><span>Stage</span><strong>{{ $project->stageLabel() }}</strong></div>
     <div class="pd-metric"><span>Progress{{ $project->manual_progress_percent !== null ? ' · Set by office' : '' }}</span><strong>{{ (int) ($project->progress_percent ?? 0) }}%</strong></div>
     <div class="pd-metric"><span>Target date</span><strong>{{ optional($project->target_date)->format('d M Y') ?: 'Not set' }}</strong></div>
     <div class="pd-metric"><span>Products</span><strong>{{ $project->products->count() }}</strong></div>

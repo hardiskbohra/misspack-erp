@@ -56,9 +56,7 @@ class ProjectAttachmentController extends Controller
         }
 
         $this->writeLog($project, 'attachment_uploaded', 'Attachment uploaded', $count.' attachment(s) uploaded.', ['count' => $count], $request->has('is_public'));
-        $this->refreshDispatchReadiness($project);
-
-        return back()->with('success', 'Attachment uploaded and workflow readiness refreshed.');
+        return back()->with('success', 'Attachment uploaded successfully.');
     }
 
     public function update(Request $request, ProjectAttachment $projectAttachment): RedirectResponse
@@ -78,9 +76,7 @@ class ProjectAttachmentController extends Controller
         ]);
 
         $this->writeLog($projectAttachment->project, 'attachment_updated', 'Attachment updated', 'Attachment visibility/details updated.', ['attachment_id' => $projectAttachment->id], $projectAttachment->is_public);
-        $this->refreshDispatchReadiness($projectAttachment->project);
-
-        return back()->with('success', 'Attachment updated and workflow readiness refreshed.');
+        return back()->with('success', 'Attachment updated successfully.');
     }
 
     public function destroy(ProjectAttachment $projectAttachment): RedirectResponse
@@ -95,21 +91,7 @@ class ProjectAttachmentController extends Controller
         $projectAttachment->delete();
 
         $this->writeLog($project, 'attachment_deleted', 'Attachment deleted', 'An attachment was deleted.', null, false);
-        $this->refreshDispatchReadiness($project);
-
-        return back()->with('success', 'Attachment deleted and workflow readiness refreshed.');
-    }
-
-    private function refreshDispatchReadiness(Project $project): void
-    {
-        $workflow = $project->workflow;
-        if (! $workflow) {
-            return;
-        }
-
-        // Recheck the represented shipment after paperwork changes; initialize
-        // a Planning gate only if no shipment has been represented yet.
-        app(\App\Services\ShipmentDispatchAuthorization::class)->refreshCurrentOrInitialize($workflow, Auth::id());
+        return back()->with('success', 'Attachment deleted successfully.');
     }
 
     private function validateAllowedFile($file): void

@@ -1,9 +1,10 @@
 # The projects module
 
 A project is the office's record of an order being made: the client it belongs
-to, the products and workflow controls it is built from, the money that moves against
-it, and the feedback that closes it. This file is the design of record for the
-screens that list and open it. `tools/checks/projects-check.cjs` is its guard,
+to, the products and shipment records it involves, the money that moves against
+it, and the feedback the client can provide. Legacy workflow evidence is retained
+for compatibility, but the project record no longer exposes internal workflow
+controls. This file is the design of record for the screens that list and open it. `tools/checks/projects-check.cjs` is its guard,
 run with `node tools/checks/projects-check.cjs` before any commit that touches
 `resources/views/projects/`, `public/assets/css/projects.css`,
 `public/assets/js/projects.js`, or the controller's `index()` and `show()`.
@@ -67,16 +68,17 @@ button. It is now the shared record page:
 ├── .project-attention            only when the target date has passed
 ├── .master-stats                 four .master-stat--flat figures
 └── .master-tabs-card
-    ├── nav.master-tabs            twelve links, each ?tab=key, each with its count
+    ├── nav.master-tabs            ten links, each ?tab=key, each with its count
     └── .master-tabs-panels        one panel per request
 ```
 
 - **The tabs are links.** `SHOW_TABS` in `ProjectController` is the one list —
   the view draws the strip from it and the controller validates `?tab=` against
-  it (an unknown tab lands on the overview). Because every sub-action redirects
-  `back()`, adding a product, a workflow control, an attachment or a comment returns to the
-  tab it was posted from; and a panel can be shared, bookmarked, or opened in a
-  new window. The old `initTabs` handler and the ten-panel render are gone.
+  it (an unknown or retired `workflow` tab lands on the overview). Because each
+  sub-action redirects `back()`, editing a project product, adding a document or
+  comment, or recording an activity returns to the tab it was posted from; a
+  panel can be shared, bookmarked, or opened in a new window. Internal workflow
+  controls are not a tab or route on this record.
 - **The panels are the shell's.** Each is a `section.master-tab-panel` holding
   `master-card master-card--flat` cards laid out by `.project-blocks` (the
   guideline's 16px between cards), and each panel is *well formed*: the wrapper
@@ -86,13 +88,14 @@ button. It is now the shared record page:
   empty blocks are `master-empty-state`, tables are `master-table` inside
   `master-table-wrap` with scoped headers, and dialogs are the shared
   `.master-modal`, closed through `[data-close-modal]`.
-- **Workflow calculation and administrator decisions are separate.** The stage and
-  calculated progress remain derived from workflow evidence. On the overview, an
-  administrator with `projects.override` may set or clear a persistent published
-  status and/or progress with a reason; create/edit forms cannot submit these fields.
-  The view distinguishes the published values from the calculated workflow. Manual
-  closure is a distinct audited decision, not proof of financial completion. Health,
-  priority and planning dates remain ordinary editable project metadata.
+- **Published status and progress are administrator-managed.** On the overview,
+  an administrator with the `projects.override` permission may set or clear a
+  persistent status and/or progress value with a reason. The prior published value is retained so clearing
+  the override can restore it. Project create/edit forms cannot submit these
+  fields, and historical workflow recalculation never overwrites them. Closing is
+  a separate financial decision with an immutable source snapshot; it does not
+  settle invoices, bills or cash allocations. Health, priority and planning dates
+  remain ordinary editable project metadata.
 - **Update URLs come from the server.** Each edit dialog carries
   `data-update-url="{{ route(...) }}"` with an `__ID__` placeholder and
   `projects.js` binds it through `bindUpdateUrl()`: a hand-built
@@ -100,12 +103,12 @@ button. It is now the shared record page:
   `[data-modal-open="id"]` binder opens the same dialog from a second door (an
   empty state), so an empty table is never a dead end.
 - **One colour vocabulary.** The `.status-*` and `.health-*` tones are scoped to
-  `.project` and shared by both pages, so a status reads the same in the list, in
-  the record header, in a workflow control badge and in the log.
+  `.project` and shared by both pages, so a status reads the same in the list,
+  in the record header, in the administrator controls and in the log.
 - **The feedback tab is a record panel, not a copy of the feedback module.** The
   ask is issued from here (one live link per kind, refused while it is open), the
   answers are read here, and every door leads into `feedback.*` — that is where the
-  queue lives. Its chrome is this page's vocabulary like the other ten panels:
+  queue lives. Its chrome is this page's vocabulary like the other project tabs:
   `feedback.css` (`.fb-*`) is only loaded by the feedback pages, so a class from
   that sheet landing here would arrive with no rules at all.
 
@@ -199,15 +202,15 @@ first to mention, because the client's invoice owns that figure once it exists. 
 matched to its row before anything is written — the row it already points at
 (`project_product_id`), then the same product, then the same name — so re-saving an invoice
 updates a product instead of adding a second one. Nothing is ever deleted: a project product
-carries workflow controls, comments and attachments, and a line dropped from a draft invoice must
-not take the job's work with it. And `total_amount` is still only written by
+carries historical execution evidence, comments and attachments, and a line dropped from a draft
+invoice must not take the job's work with it. And `total_amount` is still only written by
 `ProjectProduct::saving` — quantity × rate, once — because a second arithmetic is how the two
 start disagreeing.
 
 The tab has **no add door and no delete door**. Adding by hand is what made the same product
-exist twice in the first place, and deleting is the wrong verb for a row that carries
-workflow controls, comments and attachments — a line dropped from a draft invoice must not take the
-job's work with it. Gone with them: `ProjectProductController::store()` and `destroy()`, the
+exist twice in the first place, and deleting is the wrong verb for a row with historical execution
+evidence, comments and attachments — a line dropped from a draft invoice must not take the job's
+work with it. Gone with them: `ProjectProductController::store()` and `destroy()`, the
 two routes, the add modal, the row's delete form, and the `$products` / `$vendors` master
 lists the modals fed (the controller's `productModelAvailable()` / `vendorModelAvailable()`
 guards went too; `products.vendor` is eager-loaded instead, so the tab still names the vendor).
@@ -220,7 +223,11 @@ are the documents'), the empty state offers the two doors that *do* fill it — 
 invoice* and *Record a purchase* — and `ProjectProduct::saving` remains the only writer of
 `total_amount`.
 
-The Workflow tab is the sole authority for **calculated** project progress. A separately labelled, persistent administrator override may publish a different percentage until cleared; it does not change the source controls. Project forms and activity updates cannot write execution state.
+Project progress is a published project field, not a live calculation from legacy
+workflow steps. An administrator with `projects.override` may set or clear it,
+with the prior value saved for restoration and every change audited. Project create/edit
+forms and tracking updates cannot submit status or progress; the overview's
+administrator controls are the only write path.
 
 ## How the sheet is scoped
 
@@ -253,8 +260,8 @@ module's size, so a chip click keeps its page context.
 
 ## What the module sheet owns
 
-`public/assets/css/projects.css` is loaded by the office list, the project form,
-the tabbed project page and the workflow controls tab. It owns:
+`public/assets/css/projects.css` is loaded by the office list, the project form
+and the tabbed project record. It owns:
 
 - the domain's colour — `.status-*`, `.health-*` and `.band-*` tones, the
   priority chip, the late date, and their `:root[data-theme="dark"]`
@@ -284,8 +291,7 @@ the tabbed project page and the workflow controls tab. It owns:
   because a section head already spaces the table above it;
 - **nothing else.** A rule that names a `master-*` / `core-*` class must also
   name one of this module's scopes — `.project`, `.project-index`,
-  `.project-show`, `.project-form-page`, `.pd-page`, a `pf-*` class,
-  or a workflow modal's id. A bare `.master-field input` (`padding: 10px
+  `.project-show` or `.project-form-page`. A bare `.master-field input` (`padding: 10px
   11px`) used to beat the shell's `.master-input` (`padding: 10px 14px`) on
   every projects screen, so the same control was a different size here than
   everywhere else; the legacy page's field geometry and the form's label
@@ -296,7 +302,7 @@ One screen is still outside this file's scope: the form
 (`projects/form.blade.php`, `pf-*`). The client's own view of a project is the
 login portal's screen (`client_portal/projects/show.blade.php`), which loads the
 portal's own sheets — there is no second, public copy of the record any more.
-Everything the record page renders is in scope. The Workflow panel owns the execution matrix, current-action cards, production and QC modals, and the calculated progress displayed throughout the office and client views.
+Everything the record page renders is in scope. The overview owns administrator state controls and the financial-closure snapshot; shipment readiness and dispatch evidence are managed on the shipment, packaging and document surfaces.
 
 ## Checks
 

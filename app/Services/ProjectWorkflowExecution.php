@@ -190,25 +190,9 @@ class ProjectWorkflowExecution
                 'status' => $next ? 'active' : 'completed',
             ]);
             if ($workflow->isDirty()) $workflow->save();
-            // Keep calculated evidence on the workflow. An explicitly authorised
-            // project override publishes separately until an administrator clears it;
-            // it never changes a step or makes a gate pass. Closure and legacy
-            // cancellation are terminal decisions, not ordinary workflow statuses.
-            $terminalDecision = in_array($project->status, Project::closureStatuses(), true)
-                || ($project->status === 'cancelled' && $project->manual_status === null);
-            $publishedStatus = $terminalDecision
-                ? $project->status
-                : ($project->manual_status ?? ($next ? 'in_progress' : 'completed'));
-            $projectState = [
-                'progress_percent' => $project->manual_progress_percent ?? $calculatedProgress,
-                'stage' => $terminalDecision ? $project->stage : ($next?->stage_key ?: 'completed'),
-                'status' => $publishedStatus,
-                'completed_at' => $terminalDecision
-                    ? $project->completed_at
-                    : ($publishedStatus === 'completed' ? ($project->completed_at ?: now()) : null),
-            ];
-            $project->forceFill($projectState);
-            if ($project->isDirty()) $project->save();
+            // Workflow snapshots are retained for historical context only.
+            // The project status and progress are administrator-owned fields and
+            // are never published or recalculated from these legacy workflow rows.
 
             // Keep the locking-read steps in this return value; a fresh ordinary
             // SELECT could fall back to an older repeatable-read snapshot.

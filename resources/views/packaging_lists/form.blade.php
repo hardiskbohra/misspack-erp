@@ -31,6 +31,30 @@
     @if($errors->any())<div class="master-alert error"><strong>Please correct the highlighted information.</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     <form id="packagingListForm" method="POST" action="{{ $list->exists ? route('packaging-lists.update',$list) : route('packaging-lists.store') }}" class="master-card master-card--flat master-form-card">
         @csrf @if($list->exists) @method('PUT') @endif
+        @if (! empty($downstreamEvidence))
+            <div class="master-alert warning" role="alert">
+                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                <div>
+                    <strong>This packing content is evidence for dispatched shipments.</strong>
+                    <span>Saving will replace carton and item rows. The dispatched shipment and delivery records will not be changed, but their live packing allocations will be detached. A durable before-and-after snapshot, including the current allocations, will be saved.</span>
+                    <ul>
+                        @foreach (collect($downstreamEvidence)->groupBy('shipment_number') as $shipmentNumber => $allocations)
+                            <li>{{ $shipmentNumber ?: 'Shipment #'.($allocations->first()['shipment_id'] ?? 'unknown') }} · {{ $allocations->count() }} allocation(s)</li>
+                        @endforeach
+                    </ul>
+                </div>
+            </div>
+            <label class="pl-downstream-ack">
+                <input type="checkbox" name="downstream_evidence_acknowledged" value="1" required @checked(old('downstream_evidence_acknowledged'))>
+                <span>I understand that this changes packing evidence already consumed by a dispatched shipment; shipment status, quantities, receipts and other downstream records are not changed.</span>
+            </label>
+        @endif
+        @if ($list->exists)
+            <label class="master-field" for="packaging-edit-reason">
+                <span class="master-label">Reason for this edit @if (! empty($downstreamEvidence))<b class="master-required">*</b>@else<span class="master-sub">(optional)</span>@endif</span>
+                <textarea class="master-textarea" id="packaging-edit-reason" name="change_reason" rows="2" maxlength="2000" @if (! empty($downstreamEvidence)) required minlength="10" @endif placeholder="Explain what changed and why">{{ old('change_reason') }}</textarea>
+            </label>
+        @endif
         <input type="hidden" name="source_type" value="{{ old('source_type',$list->source_type) }}">
         <input type="hidden" name="source_id" value="{{ old('source_id',$list->source_id) }}">
         <input type="hidden" name="purchase_invoice_id" value="{{ old('purchase_invoice_id',$list->purchase_invoice_id) }}">

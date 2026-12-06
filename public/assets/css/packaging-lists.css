@@ -104,3 +104,13 @@
 .pl-confirmation-notice .master-sub { margin: 8px 0 0; }
 .pl-confirmation-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .pl-confirmation-actions form { margin: 0; }
+
+.pl-downstream-ack { display:flex; grid-column:1/-1; gap:10px; align-items:flex-start; padding:12px; border:1px solid color-mix(in srgb,var(--master-red) 35%,var(--mc-border)); border-radius:10px; background:color-mix(in srgb,var(--master-red) 5%,var(--mc-card)); color:var(--mc-text); font-size:12px; line-height:1.5; }
+.pl-downstream-ack input { flex:0 0 auto; margin-top:3px; }
+.pl-edit-history-list { display:grid; gap:10px; }
+.pl-edit-history-entry { min-width:0; padding:12px; border:1px solid var(--mc-border); border-radius:10px; background:var(--mc-card); }
+.pl-edit-history-entry > summary { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; cursor:pointer; list-style:none; }
+.pl-edit-history-entry > summary::-webkit-details-marker { display:none; }
+.pl-edit-history-entry > summary strong { color:var(--mc-text); }
+.pl-edit-history-entry > summary span { color:var(--mc-text-2); font-size:11px; overflow-wrap:anywhere; }
+.pl-edit-history-entry pre { padding:10px; border:1px solid var(--mc-border); border-radius:8px; background:var(--mc-card-soft); color:var(--mc-text-2); font-size:10px; }

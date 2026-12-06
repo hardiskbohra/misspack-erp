@@ -387,7 +387,7 @@
             </section>
 
             <section class="master-card master-card--flat master-section">
-                <div class="master-section-head"><div><h3 class="master-section-title">Delivery receipt reconciliation</h3><p class="master-sub">Accepted quantities drive project delivery readiness. Short, damaged, rejected and returned quantities remain open until replacement receipts reconcile them.</p></div><span class="master-chip">{{ $shipment->deliveryReceipts->count() }} receipt{{ $shipment->deliveryReceipts->count()===1?'':'s' }}</span></div>
+                <div class="master-section-head"><div><h3 class="master-section-title">Delivery receipt reconciliation</h3><p class="master-sub">Accepted quantities reconcile this shipment. Short, damaged, rejected and returned quantities remain open until replacement receipts reconcile them.</p></div><span class="master-chip">{{ $shipment->deliveryReceipts->count() }} receipt{{ $shipment->deliveryReceipts->count()===1?'':'s' }}</span></div>
                 <div class="master-table-wrap">
                     <table class="master-table"><thead><tr><th>Product</th><th class="is-num">Dispatched</th><th class="is-num">Net accepted</th><th class="is-num">Remaining</th><th>Status</th></tr></thead><tbody>
                         @each('shipments.partials.delivery-reconciliation-row', $shipment->items, 'item')

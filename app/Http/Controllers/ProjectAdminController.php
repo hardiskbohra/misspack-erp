@@ -3,9 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Project;
-use App\Models\ProjectWorkflowStep;
 use App\Services\ProjectAdminState;
-use App\Services\ProjectWorkflowBypass;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,23 +22,7 @@ class ProjectAdminController extends Controller
         $state->update($project, Auth::user(), $data['manual_status'] ?: null,
             $data['manual_progress_percent'] === null ? null : (int) $data['manual_progress_percent'], trim($data['reason']));
 
-        return back()->with('success', 'Administrator project state saved. Workflow calculations and source records remain separate.');
+        return back()->with('success', 'Administrator project status and progress saved.');
     }
 
-    public function bypass(Request $request, Project $project, ProjectWorkflowStep $step, ProjectWorkflowBypass $bypass): RedirectResponse
-    {
-        abort_unless(Auth::user()?->canOverrideProjects(), 403);
-        abort_unless($step->workflow?->project_id === $project->id, 404);
-        $data = $request->validate([
-            'reason' => ['required', 'string', 'min:10', 'max:2000'],
-            'expected_resolution_date' => ['nullable', 'date'],
-            'approval_source' => ['nullable', 'integer', 'min:0'],
-            'approval_version' => ['nullable', 'integer', 'min:1'],
-        ]);
-        $bypass->bypass($project, $step, Auth::user(), trim($data['reason']), $data['expected_resolution_date'] ?? null,
-            isset($data['approval_source']) ? (int) $data['approval_source'] : null,
-            isset($data['approval_version']) ? (int) $data['approval_version'] : null);
-
-        return back()->with('warning', 'Administrator bypass recorded for this control. The underlying source remains unchanged.');
-    }
 }

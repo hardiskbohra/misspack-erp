@@ -12,6 +12,7 @@ use App\Models\ProjectWorkflow;
 use App\Models\ProjectWorkflowStep;
 use App\Models\Shipment;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class ShipmentDispatchAuthorization
 {
@@ -90,10 +91,22 @@ class ShipmentDispatchAuthorization
         return $this->inspectForTracking($shipment, $workflow, $rows, $lockSources)['details'];
     }
 
-    /** @return array{details: array, warnings: array, blocking_issues: array} */
-    public function inspectForTracking(Shipment $shipment, ProjectWorkflow $workflow, array $rows, bool $lockSources = false): array
+    /** Current operational evidence can be inspected without a project workflow. */
+    public function inspectCurrent(Shipment $shipment, array $rows, bool $lockSources = false): array
     {
-        $issues = []; $warnings = []; $blockingIssues = []; $lineEvidence = []; $productQuantities = [];
+        // Old workflow approvals remain available as advisory history when the
+        // legacy tables exist, but they are never required to dispatch.
+        $workflow = $shipment->project_id && Schema::hasTable('project_workflows') && Schema::hasTable('project_workflow_steps')
+            ? ProjectWorkflow::query()->where('project_id', $shipment->project_id)->first()
+            : null;
+
+        return $this->inspectForTracking($shipment, $workflow, $rows, $lockSources);
+    }
+
+    /** @return array{details: array, warnings: array, blocking_issues: array} */
+    public function inspectForTracking(Shipment $shipment, ?ProjectWorkflow $workflow, array $rows, bool $lockSources = false): array
+    {
+        $issues = []; $warnings = []; $blockingIssues = []; $lineEvidence = []; $productQuantities = []; $lineCount = 0;
         $addIssue = static function (string $message, bool $blocksTracking = false) use (&$issues, &$warnings, &$blockingIssues): void {
             $issues[] = $message;
             if ($blocksTracking) $blockingIssues[] = $message;
@@ -127,6 +140,7 @@ class ShipmentDispatchAuthorization
 
         foreach (array_values($rows) as $index => $row) {
             if (blank($row['product_name'] ?? null)) continue;
+            $lineCount++;
             $productId = (int) ($row['project_product_id'] ?? 0);
             $shipmentQuantity = round((float) ($row['quantity'] ?? 0), 3);
             $packed = round((float) $validPackingItems->where('project_product_id', $productId)->sum('total_quantity'), 3);
@@ -141,8 +155,11 @@ class ShipmentDispatchAuthorization
         }
 
         $currentScope = DB::transactionLevel() > 0;
-        $salesProductIds = app(ProjectWorkflowSalesScope::class)->products($workflow->project_id, $currentScope)
-            ->when($currentScope, fn ($query) => $query->lockForUpdate())->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $projectId = (int) ($workflow?->project_id ?? $shipment->project_id);
+        $salesProductIds = $projectId > 0
+            ? app(ProjectWorkflowSalesScope::class)->products($projectId, $currentScope)
+                ->when($currentScope, fn ($query) => $query->lockForUpdate())->pluck('id')->map(fn ($id) => (int) $id)->all()
+            : [];
         $productEvidence = [];
         foreach ($productQuantities as $productId => $currentQuantity) {
             $linkedPackedQuantity = round((float) $validPackingItems->where('project_product_id', $productId)->sum('total_quantity'), 3);
@@ -162,8 +179,10 @@ class ShipmentDispatchAuthorization
                 $addIssue(($productName ?: 'Shipment product').' refers to a cancelled project product. Choose an active product.', true);
             }
             $projectQuantity = round((float) $product->quantity, 3);
-            $latestQc = ProjectQualityInspection::query()->where('project_product_id', $productId)
-                ->when($lockSources, fn ($query) => $query->lockForUpdate())->latest('inspected_at')->latest('id')->first();
+            $latestQc = Schema::hasTable('project_quality_inspections')
+                ? ProjectQualityInspection::query()->where('project_product_id', $productId)
+                    ->when($lockSources, fn ($query) => $query->lockForUpdate())->latest('inspected_at')->latest('id')->first()
+                : null;
             $qcSamplePassed = $latestQc && in_array($latestQc->result, ['passed', 'passed_with_observations'], true);
             $passedQc = round((float) ($latestQc?->passed_quantity ?: 0), 3);
             $qcAuthorized = $qcSamplePassed ? $projectQuantity : 0.0;
@@ -178,11 +197,12 @@ class ShipmentDispatchAuthorization
                 ? $reservedQuery->lockForUpdate()->get(['shipment_items.quantity'])->sum('quantity')
                 : $reservedQuery->sum('shipment_items.quantity')), 3);
             $salesItem = in_array((int) $productId, $salesProductIds, true);
-            $steps = $salesItem ? app(ProjectWorkflowSalesScope::class)->steps($workflow->allSteps(), $currentScope)
+            $steps = $salesItem && $workflow ? app(ProjectWorkflowSalesScope::class)->steps($workflow->allSteps(), $currentScope)
                 ->where('project_product_id', $productId)->whereIn('step_key', ['artwork_approved','pps_approved'])
                 ->when($currentScope, fn ($query) => $query->lockForUpdate())->get()->groupBy('step_key') : collect();
-            // Never select an arbitrary duplicate as the sole approval evidence.
-            $approvalsReady = $salesItem ? collect(['artwork_approved','pps_approved'])->every(function ($key) use ($steps) {
+            // Approval controls are historical workflow evidence. They may warn
+            // when an old workflow exists, but never become a workflow-free prerequisite.
+            $approvalsReady = $salesItem && $workflow ? collect(['artwork_approved','pps_approved'])->every(function ($key) use ($steps) {
                 $checks = $steps->get($key, collect());
                 return $checks->isNotEmpty() && $checks->every(fn ($step) => in_array($step->status, ['completed','skipped'], true));
             }) : null;
@@ -197,7 +217,7 @@ class ShipmentDispatchAuthorization
                 $addIssue(($productName ?: 'Shipment product').' has '.number_format($reservedElsewhere + $currentQuantity, 3)
                     .' allocated across shipments, exceeding its project product quantity of '.number_format($projectQuantity, 3).'.');
             }
-            if ($salesItem && ! $approvalsReady) $addIssue('Artwork and PPS approvals are not complete for a shipment product.');
+            if ($salesItem && $workflow && ! $approvalsReady) $addIssue('Artwork and PPS approvals are not complete for a shipment product.');
             $productEvidence[] = [
                 'project_product_id'=>$productId, 'workflow_sales_item'=>$salesItem, 'current_shipment_quantity'=>$currentQuantity,
                 'reserved_elsewhere'=>$reservedElsewhere, 'qc_passed_quantity'=>$passedQc,
@@ -206,6 +226,9 @@ class ShipmentDispatchAuthorization
                 'qc_available_quantity'=>round(max($qcAuthorized-$reservedElsewhere, 0), 3),
                 'approvals_ready'=>$approvalsReady,
             ];
+        }
+        if ($lineCount === 0) {
+            $addIssue('Add at least one project product line with a positive quantity before dispatch.', true);
         }
 
         $paperwork = $this->documents->summary($shipment, $lockSources);

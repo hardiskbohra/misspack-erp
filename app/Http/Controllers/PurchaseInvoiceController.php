@@ -341,11 +341,8 @@ class PurchaseInvoiceController extends Controller
 
         $this->afterSave($invoice);
 
-        $returnTo = app(\App\Services\ProjectWorkflowReturn::class)->from($request);
-        return $returnTo
-            ? redirect()->to($returnTo)->with('success', $invoice->typeLabel().' saved. Workflow sources were recalculated.')
-            : redirect()->route($invoice->routePrefix().'.show', $invoice)
-                ->with('success', $invoice->typeLabel().' '.$invoice->invoice_number.' created.');
+        return redirect()->route($invoice->routePrefix().'.show', $invoice)
+            ->with('success', $invoice->typeLabel().' '.$invoice->invoice_number.' created.');
     }
 
     public function show(PurchaseInvoice $purchaseInvoice): View
