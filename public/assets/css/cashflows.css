@@ -575,7 +575,7 @@
 /* ==========================================================================
    CASHFLOW LIST — resources/views/cashflows/index.blade.php
    --------------------------------------------------------------------------
-   The chrome (chip bar and chips, saved views, applied strip, table bar,
+   The chrome (chip bar and chips, applied strip, table bar,
    density switch, grouped divider, pinned grid, totals row, empty state,
    mobile card) is public/assets/css/master-list.css, shared with the shipment
    list. What is left here is what only a ledger has — the date column, the
@@ -1117,7 +1117,7 @@
    --------------------------------------------------------------------------
    The matrix is the module's own form: money down the side, time across the
    top, every figure a link to the rows behind it. Only the report's cells live
-   here — the chip bar, the applied strip, the saved views, the totals row and
+   here — the chip bar, the applied strip, the totals row and
    the empty state all come from master-list.css, so the report is the ledger's
    sibling rather than a second dialect.
    ========================================================================== */

@@ -9,7 +9,6 @@ use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceAttachment;
 use App\Models\SalesInvoiceItem;
 use App\Models\SalesInvoiceReminder;
-use App\Models\SavedView;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use App\Mail\SalesInvoiceMail;
@@ -39,14 +38,10 @@ use App\Services\SalesInvoicePaymentReassignment;
 use App\Services\SalesInvoiceDependentLinks;
 use App\Services\SalesInvoiceConversionEdit;
 use App\Services\TaxInvoiceConversionDeletion;
-use App\Services\SavedViews;
 use App\Rules\ValidGstin;
 
 class SalesInvoiceController extends Controller
 {
-    /** Saved views belong to the screen that saved them. */
-    private const VIEW_MODULE = 'sales-invoices';
-
     /**
      * What the listing's bulk bar can do to a selection.
      *
@@ -64,14 +59,8 @@ class SalesInvoiceController extends Controller
         'delete_drafts' => 'Delete drafts only',
     ];
 
-    /** The saved view a link asked for, as the query string it was saved with. */
     public function index(Request $request): View
     {
-        // Jumping back into a saved view re-runs its filters.
-        if ($savedQuery = $this->resolveSavedView($request)) {
-            return redirect()->route('sales-invoices.index', $savedQuery);
-        }
-
         $filters = app(SalesInvoiceFilters::class)->fromRequest($request);
 
         /* The figures, the page totals and the rows each get a query of their own.
@@ -161,7 +150,6 @@ class SalesInvoiceController extends Controller
             'stats' => $stats,
             'pageTotals' => $pageTotals,
             'appliedChips' => app(SalesInvoiceFilters::class)->applied($filters),
-            'savedViews' => app(SavedViews::class)->forUser(Auth::id(), self::VIEW_MODULE),
             'ageingBuckets' => SalesInvoice::ageingBuckets(),
             'paymentLabels' => SalesInvoiceFilters::PAYMENT_LABELS,
             'chaseLabels' => SalesInvoiceFilters::CHASE_LABELS,
@@ -687,57 +675,6 @@ class SalesInvoiceController extends Controller
         if (abs((float) $invoice->balance_amount - $balance) > 0.0005) {
             $invoice->forceFill(['balance_amount' => $balance])->saveQuietly();
         }
-    }
-
-    public function storeSavedView(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:60'],
-            'is_shared' => ['nullable', 'boolean'],
-        ]);
-
-        app(SavedViews::class)->save(
-            Auth::id(),
-            self::VIEW_MODULE,
-            $data['name'],
-            $request->query(),
-            $request->boolean('is_shared')
-        );
-
-        return back()->with('success', 'View "'.$data['name'].'" saved.');
-    }
-
-    public function destroySavedView(Request $request, SavedView $savedView): RedirectResponse
-    {
-        abort_unless((int) $savedView->user_id === (int) Auth::id(), 403);
-
-        app(SavedViews::class)->delete(Auth::id(), $savedView->id);
-
-        return back()->with('success', 'Saved view removed.');
-    }
-
-    /**
-     * When the request carries ?saved_view=ID, the saved query is what should be
-     * rendered — this turns it back into the URL the list already speaks.
-     *
-     * @return array<string, string>
-     */
-    private function resolveSavedView(Request $request): array
-    {
-        $id = (int) $request->query('saved_view', 0);
-
-        if (! $id) {
-            return [];
-        }
-
-        $view = SavedView::query()
-            ->where('module', self::VIEW_MODULE)
-            ->where(function ($query) {
-                $query->where('user_id', Auth::id())->orWhere('is_shared', true);
-            })
-            ->find($id);
-
-        return $view ? app(SavedViews::class)->queryFor($view) : [];
     }
 
     /** The accounts a receipt can land in. */

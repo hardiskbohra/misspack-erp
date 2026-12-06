@@ -321,8 +321,6 @@ Route::middleware('auth')->group(function () {
         Route::get('/shipments/party-lookup', [ShipmentController::class, 'partyLookup'])->name('shipments.party-lookup');
         Route::get('/shipments/{shipment}/shipping-mark', [ShipmentController::class, 'shippingMark'])->name('shipments.shipping-mark');
         Route::get('/shipments/{shipment}/print/{document}', [ShipmentController::class, 'printPack'])->name('shipments.print');
-        Route::post('/shipments/saved-views', [ShipmentController::class, 'storeSavedView'])->name('shipments.saved-views.store');
-        Route::delete('/shipments/saved-views/{savedView}', [ShipmentController::class, 'destroySavedView'])->name('shipments.saved-views.destroy');
         Route::get('/shipments/stickers', [ShipmentController::class, 'stickers'])->name('shipments.stickers');
         Route::post('/shipments/{shipment}/costs', [ShipmentController::class, 'storeCost'])->name('shipments.costs.store');
         Route::put('/shipments/costs/{cost}', [ShipmentController::class, 'updateCost'])->name('shipments.costs.update');
@@ -374,20 +372,13 @@ Route::middleware('auth')->group(function () {
 
         // Client Management
         Route::post('/clients/quick', [ClientController::class, 'quickStore'])->name('clients.quickStore');
-        Route::post('/clients/saved-views', [ClientController::class, 'storeSavedView'])->name('clients.saved-views.store');
-        Route::delete('/clients/saved-views/{savedView}', [ClientController::class, 'destroySavedView'])->name('clients.saved-views.destroy');
         Route::patch('/clients/{client}/send-kyc', [ClientController::class, 'sendKyc'])->name('clients.sendKyc');
         Route::patch('/clients/{client}/status', [ClientController::class, 'updateStatus'])->name('clients.status.update');
         Route::get('/clients/{client}/payment-summary', [ClientController::class, 'paymentSummary'])->name('clients.paymentSummary');
         Route::resource('clients', ClientController::class);
 
         // Vendor Management
-        /* The list's own vocabulary routes come first: `/vendors/saved-views`
-           read by the resource route below is a vendor whose id is
-           "saved-views". */
         Route::post('/vendors/quick', [VendorController::class, 'quickStore'])->name('vendors.quickStore');
-        Route::post('/vendors/saved-views', [VendorController::class, 'storeSavedView'])->name('vendors.saved-views.store');
-        Route::delete('/vendors/saved-views/{savedView}', [VendorController::class, 'destroySavedView'])->name('vendors.saved-views.destroy');
 
         /* Acting on the list as a whole: one status change across ticked rows,
            and the payable book as a spreadsheet for the accountant. Both are
@@ -439,8 +430,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/sales-invoices/bulk', [SalesInvoiceController::class, 'bulk'])->name('sales-invoices.bulk');
         Route::post('/sales-invoices/{salesInvoice}/reminders', [SalesInvoiceController::class, 'logReminder'])->name('sales-invoices.reminders.store');
         Route::post('/sales-invoices/{salesInvoice}/email', [SalesInvoiceController::class, 'emailClient'])->name('sales-invoices.email');
-        Route::post('/sales-invoices/saved-views', [SalesInvoiceController::class, 'storeSavedView'])->name('sales-invoices.saved-views.store');
-        Route::delete('/sales-invoices/saved-views/{savedView}', [SalesInvoiceController::class, 'destroySavedView'])->name('sales-invoices.saved-views.destroy');
         Route::post('/sales-invoices/{salesInvoice}/e-invoice', [SalesInvoiceEInvoiceController::class, 'generate'])->name('sales-invoices.einvoice.generate');
         Route::post('/sales-invoices/{salesInvoice}/e-invoice/acknowledgement', [SalesInvoiceEInvoiceController::class, 'record'])->name('sales-invoices.einvoice.record');
         Route::post('/sales-invoices/{salesInvoice}/e-invoice/cancel', [SalesInvoiceEInvoiceController::class, 'cancel'])->name('sales-invoices.einvoice.cancel');
@@ -640,9 +629,6 @@ Route::middleware('auth')->group(function () {
             Route::patch('/{recurrence}/occurrences/{occurrence}/skip', [CashflowRecurrenceController::class, 'skipOccurrence'])
                 ->whereNumber('recurrence')->whereNumber('occurrence')->name('occurrences.skip');
         });
-
-        Route::post('/cashflows/saved-views', [CashflowController::class, 'storeSavedView'])->name('cashflows.saved-views.store');
-        Route::delete('/cashflows/saved-views/{savedView}', [CashflowController::class, 'destroySavedView'])->name('cashflows.saved-views.destroy');
         Route::post('/cashflows/quick', [CashflowController::class, 'quickStore'])->name('cashflows.quickStore');
         Route::post('/cashflows/accounts', [CashflowController::class, 'storeAccount'])->name('cashflows.accounts.store');
         Route::post('/cashflows/categories', [CashflowController::class, 'storeCategory'])->name('cashflows.categories.store');

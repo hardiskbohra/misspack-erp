@@ -1,5 +1,5 @@
 {
-    "note": "Declared routes and middleware only. Treat the checked-in JSON as current only when this export matches routes/web.php (`php tools/testing/export-routes.php --check`); a stale snapshot may include deleted routes. Even a matched export is not evidence of executed requests or correct record ownership.",
+    "note": "Manually filtered stale 506-route snapshot. The 10 obsolete filter-preset routes were removed, but retired internal workflow routes and other route changes remain; regenerate with `php tools/testing/export-routes.php` before treating this as current. Even a matched export is not evidence of executed requests or correct record ownership.",
     "routes": [
         {
             "name": null,
@@ -493,32 +493,6 @@
             ],
             "uri": "cashflows/reports/pdf",
             "action": "App\\Http\\Controllers\\CashflowController@downloadPdf",
-            "middleware": [
-                "web",
-                "auth",
-                "office"
-            ]
-        },
-        {
-            "name": "cashflows.saved-views.store",
-            "methods": [
-                "POST"
-            ],
-            "uri": "cashflows/saved-views",
-            "action": "App\\Http\\Controllers\\CashflowController@storeSavedView",
-            "middleware": [
-                "web",
-                "auth",
-                "office"
-            ]
-        },
-        {
-            "name": "cashflows.saved-views.destroy",
-            "methods": [
-                "DELETE"
-            ],
-            "uri": "cashflows/saved-views/{savedView}",
-            "action": "App\\Http\\Controllers\\CashflowController@destroySavedView",
             "middleware": [
                 "web",
                 "auth",
@@ -1445,32 +1419,6 @@
             ],
             "uri": "clients/quick",
             "action": "App\\Http\\Controllers\\ClientController@quickStore",
-            "middleware": [
-                "web",
-                "auth",
-                "office"
-            ]
-        },
-        {
-            "name": "clients.saved-views.store",
-            "methods": [
-                "POST"
-            ],
-            "uri": "clients/saved-views",
-            "action": "App\\Http\\Controllers\\ClientController@storeSavedView",
-            "middleware": [
-                "web",
-                "auth",
-                "office"
-            ]
-        },
-        {
-            "name": "clients.saved-views.destroy",
-            "methods": [
-                "DELETE"
-            ],
-            "uri": "clients/saved-views/{savedView}",
-            "action": "App\\Http\\Controllers\\ClientController@destroySavedView",
             "middleware": [
                 "web",
                 "auth",
@@ -4150,32 +4098,6 @@
             ]
         },
         {
-            "name": "sales-invoices.saved-views.store",
-            "methods": [
-                "POST"
-            ],
-            "uri": "sales-invoices/saved-views",
-            "action": "App\\Http\\Controllers\\SalesInvoiceController@storeSavedView",
-            "middleware": [
-                "web",
-                "auth",
-                "office"
-            ]
-        },
-        {
-            "name": "sales-invoices.saved-views.destroy",
-            "methods": [
-                "DELETE"
-            ],
-            "uri": "sales-invoices/saved-views/{savedView}",
-            "action": "App\\Http\\Controllers\\SalesInvoiceController@destroySavedView",
-            "middleware": [
-                "web",
-                "auth",
-                "office"
-            ]
-        },
-        {
             "name": "sales-invoices.convert",
             "methods": [
                 "POST"
@@ -5227,32 +5149,6 @@
             ],
             "uri": "shipments/quick",
             "action": "App\\Http\\Controllers\\ShipmentController@quickStore",
-            "middleware": [
-                "web",
-                "auth",
-                "office"
-            ]
-        },
-        {
-            "name": "shipments.saved-views.store",
-            "methods": [
-                "POST"
-            ],
-            "uri": "shipments/saved-views",
-            "action": "App\\Http\\Controllers\\ShipmentController@storeSavedView",
-            "middleware": [
-                "web",
-                "auth",
-                "office"
-            ]
-        },
-        {
-            "name": "shipments.saved-views.destroy",
-            "methods": [
-                "DELETE"
-            ],
-            "uri": "shipments/saved-views/{savedView}",
-            "action": "App\\Http\\Controllers\\ShipmentController@destroySavedView",
             "middleware": [
                 "web",
                 "auth",
@@ -6466,32 +6362,6 @@
             ],
             "uri": "vendors/quick",
             "action": "App\\Http\\Controllers\\VendorController@quickStore",
-            "middleware": [
-                "web",
-                "auth",
-                "office"
-            ]
-        },
-        {
-            "name": "vendors.saved-views.store",
-            "methods": [
-                "POST"
-            ],
-            "uri": "vendors/saved-views",
-            "action": "App\\Http\\Controllers\\VendorController@storeSavedView",
-            "middleware": [
-                "web",
-                "auth",
-                "office"
-            ]
-        },
-        {
-            "name": "vendors.saved-views.destroy",
-            "methods": [
-                "DELETE"
-            ],
-            "uri": "vendors/saved-views/{savedView}",
-            "action": "App\\Http\\Controllers\\VendorController@destroySavedView",
             "middleware": [
                 "web",
                 "auth",

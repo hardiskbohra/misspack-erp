@@ -6,7 +6,16 @@
 {{-- The module's primary action lives in the header, so it stays reachable
      however far the list scrolls — the same place the cashflow ledger keeps
      its own. --}}
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="invoiceFiltersForm"
+        drawer="invoiceFiltersDrawer"
+        :count="count($appliedChips)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search invoice, client, GSTIN, PO..."
+        search-label="Search invoices" />
     <a class="master-btn master-btn-primary" href="{{ route('sales-invoices.create', ['type' => 'tax']) }}">+ New Tax Invoice</a>
     <a class="master-btn master-btn-soft" href="{{ route('sales-invoices.create', ['type' => 'proforma']) }}">New Proforma</a>
     <a class="master-btn master-btn-soft" href="{{ route('sales-invoices.create', ['type' => 'cash']) }}">New Cash Invoice</a>
@@ -20,14 +29,14 @@
 
 @php
     /* The applied strip is built from the same list of dimensions that filtered
-       the query, so a filter that arrived by link — a saved view, a client
+       the query, so a filter that arrived by link — a URL, a client
        record — is always visible and always removable. */
     $filtersActive = $appliedChips !== [];
 
     /* Removing an applied filter drops its query keys — one for a filter, both
        ends for a period. The service owns that mapping for the list and CSV. */
     $chipUrl = function (array $keys) {
-        $keep = collect(request()->except(array_merge($keys, ['page', 'saved_view'])))
+        $keep = collect(request()->except(array_merge($keys, ['page'])))
             ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
 
         return route('sales-invoices.index', $keep->all());
@@ -83,46 +92,10 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
-        <div class="master-list-bar">
-            <div class="master-list-saved">
-                @foreach ($savedViews as $view)
-                    <span class="master-list-saved-chip">
-                        <a href="{{ route('sales-invoices.index', ['saved_view' => $view->id]) }}"
-                            title="{{ $view->is_shared ? 'Shared view' : 'Your view' }}">{{ $view->name }}</a>
-                        @if ((int) $view->user_id === (int) auth()->id())
-                            <form method="POST" action="{{ route('sales-invoices.saved-views.destroy', $view) }}">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" title="Remove saved view">&times;</button>
-                            </form>
-                        @endif
-                    </span>
-                @endforeach
-                <button type="button" class="master-btn master-btn-soft master-btn-sm" id="toggleSaveView">☆ Save this view</button>
-                <form method="POST" action="{{ route('sales-invoices.saved-views.store', request()->except(['page', 'saved_view'])) }}"
-                    class="master-list-save-view" id="saveViewForm" hidden>
-                    @csrf
-                    <input class="master-input" name="name" placeholder="View name" maxlength="60"
-                        aria-label="Saved view name" required>
-                    <label class="master-check"><input type="checkbox" name="is_shared" value="1"> Share</label>
-                    <button class="master-btn master-btn-primary master-btn-sm">Save</button>
-                </form>
-            </div>
-        </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
 
-        <form method="GET" action="{{ route('sales-invoices.index') }}">
-            <div class="si-filter-toolbar" role="search" aria-label="Search and filter invoices">
-                <div class="master-search si-filter-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="search" value="{{ $search }}"
-                        placeholder="Search invoice, client, GSTIN, PO..." aria-label="Search invoices">
-                    <button class="si-search-submit" type="submit" aria-label="Search invoices">
-                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                    </button>
-                </div>
-                <x-filter-trigger drawer="invoiceFiltersDrawer" label="Filters" :count="count($appliedChips)" />
-            </div>
+        <form id="invoiceFiltersForm" method="GET" action="{{ route('sales-invoices.index') }}">
+
 
             <x-drawer id="invoiceFiltersDrawer" title="Filter invoices" eyebrow="Invoice filters"
                 subtitle="Refine the invoice list by type, customer, collection state, or date." size="medium">

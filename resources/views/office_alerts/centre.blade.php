@@ -30,6 +30,14 @@
     };
 @endphp
 
+@section('page-actions-class', 'topbar-page-actions--filters')
+@section('page-actions')
+    <x-list-filter-actions
+        form-id="officeAlertFiltersForm"
+        drawer="officeAlertFiltersDrawer"
+        :count="($filters['state'] !== 'open' ? 1 : 0) + ($filters['team'] !== 'all' ? 1 : 0) + ($filters['severity'] !== 'all' ? 1 : 0)" />
+@endsection
+
 @section('content')
 @push('styles')
     <link rel="stylesheet" href="{{ $assetVer('assets/css/office-briefing.css') }}">
@@ -64,12 +72,9 @@
         <div class="master-stat master-stat--flat green"><span class="icon"><i class="fa-solid fa-circle-check"></i></span><div><p class="master-stat-title">Resolved</p><p class="master-stat-value">{{ $stats['resolved'] }}</p></div></div>
     </div>
 
-    <section class="master-card master-card--flat" aria-label="Filter the centre">
-        <form method="GET" action="{{ route('office-alerts.centre') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <x-filter-trigger drawer="officeAlertFiltersDrawer" label="Filters"
-                    :count="($filters['state'] !== 'open' ? 1 : 0) + ($filters['team'] !== 'all' ? 1 : 0) + ($filters['severity'] !== 'all' ? 1 : 0)" />
-            </div>
+    <section class="master-card master-card--flat list-topbar-filter-card {{ $appliedFilters !== [] ? '' : 'list-topbar-filter-card--empty' }}" aria-label="Filter the centre">
+        <form id="officeAlertFiltersForm" method="GET" action="{{ route('office-alerts.centre') }}">
+
             <x-drawer id="officeAlertFiltersDrawer" title="Filter the centre" eyebrow="Briefing filters"
                 subtitle="Choose which tray, desk and severity to review." size="medium">
                 <section class="core-drawer-section">

@@ -770,10 +770,7 @@
     background: rgba(70, 212, 136, .12);
 }
 
-/* ---------------- Attention chips & saved views (list) ---------------- */
-
-/* .ship-save-view[hidden] used to need its own display:none here; the global
-   [hidden] rule in core.css now covers every element. */
+/* ---------------- Attention chips (list) ---------------- */
 
 /* ---------------- ETA states ---------------- */
 
@@ -1605,7 +1602,7 @@
    The list is the page an operator keeps open all day, so it is built for
    scanning rather than for decoration:
 
-     - one toolbar: saved views and the search/filter form share one card and
+     - the search/filter form shares one card and
        one inset, so the controls line up
      - dense rows: 50 rows a page should read as a table, not a brochure
      - the record number is the link and the product is the second line.
@@ -1627,8 +1624,8 @@
 
 /* ---------------- applied filters ----------------
    The controls above hold the values; this strip names what they are actually
-   filtering, one removable chip each. A filter that comes from a saved view or
-   a URL is no longer invisible — and every chip removes only its own key, so
+   filtering, one removable chip each. A filter that comes from a URL is
+   no longer invisible — and every chip removes only its own key, so
    undoing one filter never silently drops the others. */
 
 /* ---------------- table bar: the ordering caption + row density ---------------- */

@@ -25,7 +25,7 @@
        `->value('alias')` replaces the select list with the alias;
      - the receipt lands in the **ledger**, linked to the invoice, because that
        is where the bank line is reconciled and where the statement is built;
-     - the vocabulary routes (`/export`, `/saved-views`) are registered before
+     - the export route is registered before
        `Route::resource`, or `/sales-invoices/export` is an invoice called
        "export";
      - the sheet is loaded with a version, or the browser keeps serving the fork
@@ -312,8 +312,7 @@ check('the money filter asks the money, not a stored word',
 const chrome = [
     'class="si-index master-list"',
     'class="master-stats"',
-    'class="master-list-bar"',
-    'class="si-filter-toolbar"',
+    '<x-list-filter-actions',
     'class="master-list-applied-chip"',
     'class="master-list-applied"',
     'class="master-card master-table-card master-card--flat"',
@@ -335,9 +334,9 @@ const filterDrawer = filterDrawerStart >= 0 && filterDrawerEnd > filterDrawerSta
     ? view.slice(filterDrawerStart, filterDrawerEnd)
     : '';
 check('invoice filters move into the shared right drawer while search stays visible',
-    /<x-filter-trigger drawer="invoiceFiltersDrawer"/.test(view)
+    /<x-list-filter-actions[\s\S]*form-id="invoiceFiltersForm"[\s\S]*drawer="invoiceFiltersDrawer"[\s\S]*search-name="search"/.test(view)
     && /:count="count\(\$appliedChips\)"/.test(view)
-    && /name="search"/.test(view.slice(0, filterDrawerStart))
+    && /:search-value="\$search"/.test(view.slice(0, filterDrawerStart))
     && ['invoice_type', 'status', 'client_id', 'project_id', 'payment', 'chase', 'ageing', 'date_from', 'date_to']
         .every(name => filterDrawer.includes('name="' + name + '"'))
     && /Apply filters/.test(filterDrawer)
@@ -596,11 +595,10 @@ check('every route the screens link to is registered',
     'a menu item that 500s is worse than a missing one: ' + unregistered.join(', '));
 
 const exportAt = routes.indexOf("'/sales-invoices/export'");
-const savedAt = routes.indexOf("'/sales-invoices/saved-views'");
 const resourceAt = routes.indexOf("Route::resource('sales-invoices'");
 
-check('the vocabulary routes are registered before the resource route',
-    exportAt !== -1 && savedAt !== -1 && resourceAt !== -1 && exportAt < resourceAt && savedAt < resourceAt,
+check('the export route is registered before the resource route',
+    exportAt !== -1 && resourceAt !== -1 && exportAt < resourceAt,
     '/sales-invoices/export read by the resource route is an invoice called "export"');
 
 check('a receipt is a ledger entry, linked to the invoice it pays',

@@ -204,7 +204,9 @@ check('state, colour and search are drawer/form filters with removable applied s
     && /'q' => 'Search'/.test(filters)
     && /'state' => 'State'/.test(filters)
     && /'colour' => 'Colour'/.test(filters)
-    && ['name="q"', 'name="state"', 'name="colour"'].every(name => indexView.includes(name))
+    && ['name="state"', 'name="colour"'].every(name => indexView.includes(name))
+    && /<x-list-filter-actions[\s\S]*form-id="notesFiltersForm"[\s\S]*drawer="notesFiltersDrawer"[\s\S]*search-name="q"[\s\S]*:search-value="\$q"/.test(indexView)
+    && /name="\{\{ \$searchName \}\}"[\s\S]*form="\{\{ \$formId \}\}"/.test(read('resources/views/components/list-filter-actions.blade.php'))
     && /master-list-applied-chip/.test(indexView)
     && /\$chipUrl\(array_fill_keys\(\$chip\['query'\], null\)\)/.test(indexView),
     'each active criterion, including search, needs its own removable summary');
@@ -250,20 +252,22 @@ check('the periods reach back from the office\'s today, not the server\'s',
 /* ---------------------------------------------------------- 5. the page itself */
 
 check('the page is the shared master-list with drawer filters and applied summaries',
-    ['master-list', 'master-list-applied-chip', 'master-search', 'master-filter-row',
+    ['master-list', 'master-list-applied', 'master-list-applied-chip', 'list-topbar-filter-card',
         'master-table-wrap', 'master-table', 'master-list-empty']
         .every(className => has(indexView, className))
+    && has(indexView, '<x-list-filter-actions')
     && !/class="master-list-chips"/.test(indexView)
     && !/class="master-list-chip\s/.test(indexView));
 
 check('the secondary criteria open in the shared right drawer',
-    has(indexView, '<x-filter-trigger drawer="notesFiltersDrawer"')
+    /<x-list-filter-actions[\s\S]*form-id="notesFiltersForm"[\s\S]*drawer="notesFiltersDrawer"/.test(indexView)
     && has(indexView, '<x-drawer id="notesFiltersDrawer"')
     && has(indexView, '<x-slot:footer>'));
 
 check('state, colour, period and order live together in the filter drawer',
     ['state', 'colour', 'period', 'sort'].every(name => indexView.includes(`name="${name}"`))
-    && /<form method="GET"[\s\S]*name="q"[\s\S]*<x-drawer id="notesFiltersDrawer"[\s\S]*<\/x-drawer>\s*<\/form>/.test(indexView),
+    && /<form id="notesFiltersForm" method="GET"[\s\S]*<x-drawer id="notesFiltersDrawer"[\s\S]*<\/x-drawer>\s*<\/form>/.test(indexView)
+    && /<x-list-filter-actions[\s\S]*form-id="notesFiltersForm"[\s\S]*search-name="q"/.test(indexView),
     'the selected criteria and search must submit as one form');
 
 check('the applied summary can remove search, state and colour independently',

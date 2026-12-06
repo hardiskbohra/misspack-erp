@@ -423,8 +423,8 @@ check('the register offers what SQL can order, and says why the fifth order is m
     'a sort that has to compute every asset to order a page dies at a thousand assets');
 
 check('the register carries the shared drawer, applied filters, pagination and empty state',
-    has(src.index, '<x-filter-trigger')
-    && has(src.index, '<x-drawer')
+    /<x-list-filter-actions[\s\S]*form-id="assetFiltersForm"[\s\S]*drawer="assetFiltersDrawer"[\s\S]*search-name="q"/.test(src.index)
+    && /<form id="assetFiltersForm" method="GET"[\s\S]*<x-drawer id="assetFiltersDrawer"/.test(src.index)
     && has(src.index, 'master-list-applied-chip')
     && has(src.index, '<x-pagination')
     && has(src.index, 'master-list-empty'),

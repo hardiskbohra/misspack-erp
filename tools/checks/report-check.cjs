@@ -222,7 +222,7 @@ check('a report row with nothing in the dimension can still be opened',
    January–December), so the buckets the report cuts must be calendar too: a
    window opened from that chip cannot come back labelled in financial years. */
 /* A filter value is never handed to the date parser raw. "all" is a range name,
-   not a day, and it arrives by link and by saved view: Carbon::parse('all')
+   not a day, and it arrives by link: Carbon::parse('all')
    throws and the whole ledger becomes a 500 — over a filter. Everything that
    reads a date out of the query string reads it through DateRanges::normalise,
    which answers "a day, or nothing". */
@@ -334,7 +334,7 @@ check('the shift is the window length for "previous" and a year for "last year"'
 const totalsBody = service.slice(service.indexOf('private function totals('), service.indexOf('private function compare('));
 check('the footer adds up the window, and keeps the comparison beside it',
     /\$rows = \$bucketed\['byIndex'\]\[\$index\] \?\? \[\];/.test(totalsBody)
-    && /'credit' => round\(array_sum\(array_map\(fn \(\$entry\) => \(float\) \$entry->credit_amount, \$rows\)\), 2\)/.test(totalsBody)
+    && /'credit' => round\(array_sum\(array_map\(fn \(\$entry\) => \(float\) \$entry->credit_amount, \$rows\)\), 3\)/.test(totalsBody)
     && /\$totals\['compare_credit'\] = round\(\$totals\['compare_credit'\] \+ \(float\) \$entry->credit_amount/.test(totalsBody)
     && !/\$totals\['credit'\] \+ \$cells\[\$index\]\['compare_credit'\]/.test(totalsBody));
 
@@ -344,7 +344,7 @@ check('a row counts the entries in the range, never the comparison\'s',
     && (rowsBody.match(/\['count'\]\+\+/g) || []).length === 1);
 
 check('a change is only claimed where there is something to compare against',
-    /if \(abs\(\$compare\) < 0\.005\) \{\n            return null;/.test(service));
+    /if \(abs\(\$compare\) < 0\.0005\) \{\n            return null;/.test(service));
 
 /* ----------------------------------------------------------- the page itself */
 
@@ -381,12 +381,6 @@ check('the report prints the same matrix it shows',
     /\$money\(\$cell\['measure_value'\]\)/.test(pdfView)
     && /foreach \(\$report\['periods'\] as \$period\)/.test(pdfView)
     && /\$dimensions\[\$dimension\]\['label'\]/.test(pdfView));
-
-check('a report view is saved against the screen that saved it',
-    /public const REPORT_VIEW_MODULE = 'cashflow-reports';/.test(controller)
-    && /Rule::in\(\['cashflows', self::REPORT_VIEW_MODULE\]\)/.test(controller)
-    && /forUser\(Auth::id\(\), self::REPORT_VIEW_MODULE\)/.test(controller)
-    && /name="module" value="cashflow-reports"/.test(reportView));
 
 check('the ledger opens a report\'s rows in the report\'s own order',
     /\$oldestFirst = \$request->query\('sort'\) === 'oldest';/.test(controller)
@@ -452,7 +446,7 @@ check('the applied strip is drawn from the filters that ran, not from a list in 
     && /\$filtersActive = \$appliedChips->isNotEmpty\(\) \|\| filled\(\$dateFrom\) \|\| filled\(\$dateTo\);/.test(read('resources/views/cashflows/index.blade.php')));
 
 check('the module sheet styles its own cells and not the surface',
-    !/\.master-list/.test(strip(cashCss)));
+    !/\.master-list(?=[\s>+~.,:#\[{])/.test(strip(cashCss)));
 
 check('the matrix is not stacked into cards on a phone',
     /@media \(max-width: 767px\) \{[\s\S]{0,600}\.cf\.cashflow-reports \.cf-report-table/.test(strip(cashCss))

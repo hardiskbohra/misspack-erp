@@ -348,9 +348,10 @@ const cardSections = indexView.match(/<section class="master-card[^"]*"/g) || []
 
 check('the search card and the records card are two blocks, in that order',
     cardSections.length === 2
-    && cardSections[0] === '<section class="master-card master-card--flat"'
+    && cardSections[0].startsWith('<section class="master-card master-card--flat list-topbar-filter-card')
     && cardSections[1] === '<section class="master-card master-table-card master-card--flat"'
-    && /core-filter-toolbar[\s\S]*?<x-drawer id="feedbackFiltersDrawer"[\s\S]*?<\/x-drawer>/.test(indexView)
+    && /<x-list-filter-actions[\s\S]*form-id="feedbackFiltersForm"[\s\S]*drawer="feedbackFiltersDrawer"[\s\S]*search-name="q"/.test(indexView)
+    && /<form id="feedbackFiltersForm" method="GET"[\s\S]*?<x-drawer id="feedbackFiltersDrawer"[\s\S]*?<\/x-drawer>\s*<\/form>/.test(indexView)
     && /master-list-toolbar[\s\S]*?master-table-wrap[\s\S]*?x-pagination[\s\S]*?<\/section>/.test(indexView)
     && !/master-table-card[\s\S]*?(master-list-bar|core-filter-toolbar)/.test(indexView)
     && !/master-table-card/.test(sheet),

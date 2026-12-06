@@ -347,20 +347,23 @@ check('the entry page can point back at the rule that posted it',
 /* -------------------------------------------------------- 6. the page (the design) */
 
 check('the index is the shared master-list with drawer filters and applied summaries',
-    ['master-list', 'master-list-applied-chip', 'master-search', 'master-filter-row',
+    ['master-list', 'master-list-applied-chip', 'master-list-applied',
         'master-table-wrap', 'master-table', 'master-list-empty']
         .every(className => has(indexView, className))
+    && has(indexView, '<x-list-filter-actions')
     && !/class="master-list-chips"/.test(indexView)
     && !/class="master-list-chip\s/.test(indexView));
 
 check('the secondary criteria open in the shared right drawer',
-    has(indexView, '<x-filter-trigger drawer="recurringFiltersDrawer"')
+    has(indexView, '<x-list-filter-actions')
+    && has(indexView, 'drawer="recurringFiltersDrawer"')
     && has(indexView, '<x-drawer id="recurringFiltersDrawer"')
     && has(indexView, '<x-slot:footer>'));
 
 check('state, frequency, plan window and order live in the filter drawer',
     ['state', 'frequency', 'window', 'sort'].every(name => indexView.includes(`name="${name}"`))
-    && /<form method="GET"[\s\S]*name="q"[\s\S]*<x-drawer id="recurringFiltersDrawer"[\s\S]*<\/x-drawer>\s*<\/form>/.test(indexView),
+    && /<form id="recurringFiltersForm" method="GET"[\s\S]*<x-drawer id="recurringFiltersDrawer"[\s\S]*<\/x-drawer>\s*<\/form>/.test(indexView)
+    && /<x-list-filter-actions[\s\S]*form-id="recurringFiltersForm"[\s\S]*drawer="recurringFiltersDrawer"[\s\S]*search-name="q"/.test(indexView),
     'the selected criteria and search must submit as one form');
 
 check('search and state are independently removable from the applied summary',
@@ -542,7 +545,7 @@ check('the periods reach back from the office\'s today, not the server\'s',
 
 const recurringRoutes = routes.slice(
     routes.indexOf("Route::prefix('cashflows/recurring')->name('cashflows.recurring.')->group(function ()"),
-    routes.indexOf("Route::post('/cashflows/saved-views'"),
+    routes.indexOf("Route::resource('cashflows'"),
 );
 check('the module\'s routes are declared before the cashflow resource route',
     routes.indexOf("Route::prefix('cashflows/recurring')") > -1

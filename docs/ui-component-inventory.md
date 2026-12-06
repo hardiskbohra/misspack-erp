@@ -40,7 +40,6 @@ New views should prefer `core-*` classes. Existing `master-*`, `cf-*`, `cp-*`, `
 | Filterable table | Shared | Primary search stays visible; criteria live in the shared, theme-aware right drawer, and applied criteria appear in a removable summary that preserves sibling query values |
 | Selectable table | Partial | `.master-list-pick` and bulk controls on some lists; not available on every data table |
 | Table controls | Removed | The list toolbar carries the module's own actions only; the reader-local row-height and column-visibility controls were removed ERP-wide — see `docs/ui-design-guidelines.md` |
-| Saved views | Shared | Named filter sets are stored per user and module in `saved_views` (`app/Services/SavedViews.php`) and rendered by the `.master-list-saved*` chrome in the list toolbar; clients, shipments, cashflows, sales invoices and vendors use the same store |
 | Server-side pagination | Shared | Laravel paginator/query pagination in module controllers and shared view partial |
 | Grid view | Partial | Product/catalogue and portal cards; not a general table/grid switch |
 | List view | Shared | `.master-list` list chrome for the administrative index pages |

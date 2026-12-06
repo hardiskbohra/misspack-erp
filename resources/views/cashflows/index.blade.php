@@ -2,9 +2,24 @@
 
 @section('page-title', 'Cashflow Management')
 
+@php
+    $topbarFilterCount = collect($appliedFilters)
+        ->reject(fn ($chip) => in_array($chip['query'], ['date_from', 'date_to'], true))
+        ->count() + ((filled($dateFrom) || filled($dateTo)) ? 1 : 0);
+@endphp
+
 {{-- The page's primary action lives in the header, so it stays reachable
      however far the list scrolls. --}}
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="cashflowFiltersForm"
+        drawer="cashflowFiltersDrawer"
+        :count="$topbarFilterCount"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search particular, invoice, bank reference, party..."
+        search-label="Search cashflow entries" />
     {{-- The ledger's primary action stays in the header, with the module's other
          destinations beside it: the detailed form, the account an entry lands
          in, and the two module pages that have no other way in. --}}
@@ -25,7 +40,7 @@
 
 @php
     /* The applied-filter summary uses the module's vocabulary, including
-       criteria that arrived through a saved view or a report drill-down. */
+       criteria that arrived through a link or a report drill-down. */
     $appliedChips = collect($appliedFilters)
         ->reject(fn ($chip) => in_array($chip['query'], ['date_from', 'date_to'], true))
         ->map(function ($chip) use ($appliedFilterLabels) {
@@ -41,17 +56,16 @@
     $filtersActive = $appliedChips->isNotEmpty() || filled($dateFrom) || filled($dateTo);
 
     /* One URL per removable filter: everything else stays, 'page' restarts (a
-       filter change is a new list) and 'saved_view' is dropped because the
-       result is no longer that view. */
+       filter change is a new list) and the result starts on its first page. */
     $chipUrl = function (string $key) {
-        $keep = collect(request()->except([$key, 'page', 'saved_view']))
+        $keep = collect(request()->except([$key, 'page']))
             ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
 
         return route('cashflows.index', $keep->all());
     };
 
     /* The date pair is one filter, so removing it clears both bounds. */
-    $dateUrl = route('cashflows.index', collect(request()->except(['date_from', 'date_to', 'page', 'saved_view']))
+    $dateUrl = route('cashflows.index', collect(request()->except(['date_from', 'date_to', 'page']))
         ->reject(fn ($value) => $value === null || $value === '' || $value === 'all')
         ->all());
 
@@ -110,43 +124,11 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
-        @php($baseFilters = request()->except(['page', 'saved_view']))
-        <div class="master-list-bar">
-            <div class="master-list-saved">
-                @foreach ($savedViews as $view)
-                    <span class="master-list-saved-chip">
-                        <a href="{{ route('cashflows.index', ['saved_view' => $view->id]) }}"
-                            title="{{ $view->is_shared ? 'Shared view' : 'Your view' }}">{{ $view->name }}</a>
-                        @if ((int) $view->user_id === (int) auth()->id())
-                            <form method="POST" action="{{ route('cashflows.saved-views.destroy', $view) }}">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" title="Remove saved view">&times;</button>
-                            </form>
-                        @endif
-                    </span>
-                @endforeach
-                <button type="button" class="master-btn master-btn-soft master-btn-sm" id="toggleSaveView">☆ Save this view</button>
-                <form method="POST" action="{{ route('cashflows.saved-views.store', $baseFilters) }}" class="master-list-save-view" id="saveViewForm" hidden>
-                    @csrf
-                    <input class="master-input" name="name" placeholder="View name" maxlength="60" aria-label="Saved view name" required>
-                    <label class="master-check"><input type="checkbox" name="is_shared" value="1"> Share</label>
-                    <button class="master-btn master-btn-primary master-btn-sm">Save</button>
-                </form>
-            </div>
-        </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
 
-        <form method="GET" action="{{ route('cashflows.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="search" value="{{ $search }}"
-                        placeholder="Search particular, invoice, bank reference, party..." aria-label="Search cashflow entries">
-                </div>
-                <x-filter-trigger drawer="cashflowFiltersDrawer"
-                    :count="$appliedChips->count() + ((filled($dateFrom) || filled($dateTo)) ? 1 : 0)" />
-            </div>
+
+        <form id="cashflowFiltersForm" method="GET" action="{{ route('cashflows.index') }}">
+
             <x-drawer id="cashflowFiltersDrawer" title="Filter cashflow entries" eyebrow="Cashflow filters"
                 subtitle="Narrow ledger entries by account, accounting status, or date." size="medium">
                 <section class="core-drawer-section">
@@ -208,7 +190,7 @@
             </x-drawer>
 
             {{-- Show every active criterion, including filters that arrived from
-                 a saved view or a report drill-down. --}}
+                 a link or a report drill-down. --}}
             @if ($filtersActive)
                 <div class="master-list-applied">
                     <span class="master-list-applied-title">Filtered by</span>

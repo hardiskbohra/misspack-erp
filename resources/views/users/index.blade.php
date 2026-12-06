@@ -3,7 +3,16 @@
 @section('title', 'Team')
 @section('page-title', 'Team')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="userFiltersForm"
+        drawer="userFiltersDrawer"
+        :count="count($filterChips)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Name, email, mobile, code…"
+        search-label="Search the team" />
     {{-- The page's primary action lives in the header, so it stays reachable
          however far the list scrolls — the same slot every other list uses. --}}
     <button type="button" class="master-btn master-btn-primary" data-open-add-modal>
@@ -84,16 +93,9 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
-        <form method="GET" action="{{ route('users.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="search" value="{{ $search }}"
-                        placeholder="Name, email, mobile, code…" aria-label="Search the team">
-                </div>
-                <x-filter-trigger drawer="userFiltersDrawer" label="Filters" :count="count($filterChips)" />
-            </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
+        <form id="userFiltersForm" method="GET" action="{{ route('users.index') }}">
+
 
             <x-drawer id="userFiltersDrawer" title="Filter the team" eyebrow="Team filters"
                 subtitle="Narrow the list by role, department, employment status, code, or joining period." size="medium">

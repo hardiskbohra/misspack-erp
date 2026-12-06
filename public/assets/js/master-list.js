@@ -1,6 +1,6 @@
-/* Shared table behavior: row navigation, the pinned-header shadow, and the
-   saved-view form toggle. The parts of a list that are behaviour live here;
-   the parts that are geometry are the sheet's.
+/* Shared table behavior: row navigation and the pinned-header shadow. The
+   parts of a list that are behaviour live here; the parts that are geometry
+   are the sheet's.
 
    There is one row rhythm in the ERP — the comfortable one — and it is
    declared once, in the shared table contract (`components/tables.css`), the
@@ -38,24 +38,8 @@ window.MasterList = (function () {
         sync();
     }
 
-    /* ------------------------------------------------------ saved views */
-
-    function saveViewToggle(toggleId, formId) {
-        var toggle = document.getElementById(toggleId || 'toggleSaveView');
-        var form = document.getElementById(formId || 'saveViewForm');
-        if (!toggle || !form) return;
-        toggle.addEventListener('click', function () {
-            form.hidden = !form.hidden;
-            if (!form.hidden) {
-                var name = form.querySelector('input[name="name"]');
-                if (name) name.focus();
-            }
-        });
-    }
-
     return {
         rowNavigation: rowNavigation,
         gridShadow: gridShadow,
-        saveViewToggle: saveViewToggle,
     };
 })();

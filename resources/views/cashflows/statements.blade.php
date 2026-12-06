@@ -2,7 +2,16 @@
 
 @section('page-title', 'Statements of account')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="statementListFiltersForm"
+        drawer="statementListFiltersDrawer"
+        :count="(filled($q) ? 1 : 0) + ($partyType !== 'all' ? 1 : 0) + ($currency !== 'all' ? 1 : 0) + ($activeRange !== 'this_month' ? 1 : 0)"
+        search-name="q"
+        :search-value="$q"
+        search-placeholder="Search party name..."
+        search-label="Search party" />
     <a class="master-btn master-btn-ghost desktop-only" href="{{ route('cashflows.documents') }}">Document archive</a>
     <a class="master-btn master-btn-soft" href="{{ route('cashflows.index') }}">Back to Ledger</a>
 @endsection
@@ -76,17 +85,9 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
+    <div class="master-card master-card--flat list-topbar-filter-card">
         <form method="GET" action="{{ route('cashflows.statements') }}" id="statementListFiltersForm">
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="q" value="{{ $q }}"
-                        placeholder="Search party name..." aria-label="Search party">
-                </div>
-                <x-filter-trigger drawer="statementListFiltersDrawer" label="Filters"
-                    :count="(filled($q) ? 1 : 0) + ($partyType !== 'all' ? 1 : 0) + ($currency !== 'all' ? 1 : 0) + ($activeRange !== 'this_month' ? 1 : 0)" />
-            </div>
+
             <x-drawer id="statementListFiltersDrawer" title="Filter statements" eyebrow="Statement filters"
                 subtitle="Choose parties, period and currency." size="medium">
                 <section class="core-drawer-section">

@@ -3,7 +3,17 @@
 @section('title', 'Projects')
 @section('page-title', 'Projects')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="projectFiltersForm"
+        drawer="projectFiltersDrawer"
+        :count="(filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($clientId !== 'all' ? 1 : 0) + ($health !== 'all' ? 1 : 0)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search project number, name, client or scope"
+        search-label="Search projects"
+        :search-max-length="150" />
     <button type="button" class="master-btn master-btn-soft" id="openQuickProjectModal">
         <i class="fa-solid fa-bolt" aria-hidden="true"></i> Quick project
     </button>
@@ -74,19 +84,11 @@
         </div>
     </div>
 
-    {{-- Search and filter stay together in one GET form so every criterion
-         remains available without adding controls to the list header. --}}
-    <section class="master-card master-card--flat" aria-label="Search and filter projects">
-        <form method="GET" action="{{ route('projects.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <label class="master-search">
-                    <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input class="master-input" type="search" name="search" value="{{ $search }}" maxlength="150"
-                        placeholder="Search project number, name, client or scope" aria-label="Search projects">
-                </label>
+    {{-- The header search is associated with this GET form; the remaining
+         criteria stay in its drawer so every filter submits together. --}}
+    <section class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}" aria-label="Search and filter projects">
+        <form id="projectFiltersForm" method="GET" action="{{ route('projects.index') }}">
 
-                <x-filter-trigger drawer="projectFiltersDrawer" label="Filters" :count="$activeFilterCount" />
-            </div>
 
             <x-drawer id="projectFiltersDrawer" title="Filter projects" eyebrow="Project filters"
                 subtitle="Narrow the list by status, client or health." size="medium">

@@ -345,13 +345,11 @@
     }
 
     /* ---------------- Listing behaviour ----------------
-       Row navigation, the sticky-header shadow and the saved-view form are the
-       same on every list screen, so they live in assets/js/master-list.js;
-       this file only names the shipment list. */
+       Row navigation and the pinned-header shadow are shared by every list screen
+       in assets/js/master-list.js; this file only names the shipment list. */
     function initList(root) {
         window.MasterList.rowNavigation({ root: root });
         window.MasterList.gridShadow({ root: root });
-        window.MasterList.saveViewToggle();
     }
 
     /* ---------------- Page initialisation ---------------- */
@@ -488,10 +486,10 @@
     var PARTY_DETAILS = ['email', 'mobile', 'address', 'city', 'state', 'country', 'pincode'];
 
     /* ------------------------------------------------------------------
-       Saved views + cost heads
+       Shipment extras + cost heads
        ------------------------------------------------------------------ */
 
-    /* the saved-view form and the scroll shadow are wired by initList(); this
+    /* the scroll shadow is wired by initList(); this
        hook stays for any page-level extra a future shipment view needs */
     function initShipmentIndexExtras() {}
 

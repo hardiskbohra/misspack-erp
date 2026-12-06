@@ -2,7 +2,16 @@
 
 @section('page-title', 'Notes')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="notesFiltersForm"
+        drawer="notesFiltersDrawer"
+        :count="count($applied)"
+        search-name="q"
+        :search-value="$q"
+        search-placeholder="Search a title or a line of a note"
+        search-label="Search notes" />
     {{-- The one action on this page opens the composer. It is a button and not a
          link because it opens a dialog — and it is here, in the topbar, so a note
          is two clicks from anywhere rather than a trip to the top of the page. --}}
@@ -77,17 +86,9 @@
     </div>
 
     {{-- ─────────────────────────────────────────────── search and filter --}}
-    <section class="master-card master-card--flat" aria-label="Search and filter notes">
-        <form method="GET" action="{{ route('notes.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <label class="master-search">
-                    <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input class="master-input" type="search" name="q" value="{{ $q }}"
-                        placeholder="Search a title or a line of a note" aria-label="Search notes">
-                </label>
+    <section class="master-card master-card--flat list-topbar-filter-card {{ $filtered ? '' : 'list-topbar-filter-card--empty' }}" aria-label="Search and filter notes">
+        <form id="notesFiltersForm" method="GET" action="{{ route('notes.index') }}">
 
-                <x-filter-trigger drawer="notesFiltersDrawer" label="Filters" :count="count($applied)" />
-            </div>
 
             <x-drawer id="notesFiltersDrawer" title="Filter notes" eyebrow="Note filters"
                 subtitle="Choose which notes to show, when they were edited, and how to order them." size="medium">

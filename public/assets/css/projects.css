@@ -537,6 +537,7 @@
    record — the same green the invoices listing gives them. */
 .project .status-completed,
 .project .status-closed,
+.project .status-financially-complete,
 .project .status-delivered,
 .project .status-resolved,
 .project .status-paid,
@@ -651,6 +652,7 @@
 
 :root[data-theme="dark"] .project .status-completed,
 :root[data-theme="dark"] .project .status-closed,
+:root[data-theme="dark"] .project .status-financially-complete,
 :root[data-theme="dark"] .project .status-delivered,
 :root[data-theme="dark"] .project .status-resolved,
 :root[data-theme="dark"] .project .status-paid,

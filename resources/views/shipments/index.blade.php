@@ -7,7 +7,16 @@
     @section('inline-validation-errors', '1')
 @endif
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="shipmentFiltersForm"
+        drawer="shipmentFiltersDrawer"
+        :count="(filled($search) ? 1 : 0) + (($status && $status !== 'all') ? 1 : 0) + (($type && $type !== 'all') ? 1 : 0) + (($currency && $currency !== 'all') ? 1 : 0) + (filled($fromDate) ? 1 : 0) + (filled($toDate) ? 1 : 0) + (filled($attention) ? 1 : 0)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search shipment, tracking, BOE, partner..."
+        search-label="Search shipments" />
     {{-- The page's primary action lives in the header, so it stays reachable
          however far the list scrolls. --}}
     <button type="button" class="master-btn master-btn-primary" data-quick-shipment>
@@ -31,10 +40,9 @@
         || ($currency && $currency !== 'all');
 
     /* One URL per removable filter: everything else stays, 'page' restarts (a
-       filter change is a new list) and 'saved_view' is dropped because the
-       result is no longer that view. */
+       filter change is a new list) and the result starts on its first page. */
     $chipUrl = function (string $key) {
-        $keep = collect(request()->except([$key, 'page', 'saved_view']))
+        $keep = collect(request()->except([$key, 'page']))
             ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
 
         return route('shipments.index', $keep->all());
@@ -59,43 +67,11 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
-        @php($baseFilters = request()->except(['page', 'saved_view']))
-        <div class="master-list-bar">
-            <div class="master-list-saved">
-                @foreach ($savedViews as $view)
-                    <span class="master-list-saved-chip">
-                        <a href="{{ route('shipments.index', ['saved_view' => $view->id]) }}"
-                            title="{{ $view->is_shared ? 'Shared view' : 'Your view' }}">{{ $view->name }}</a>
-                        @if ((int) $view->user_id === (int) auth()->id())
-                            <form method="POST" action="{{ route('shipments.saved-views.destroy', $view) }}">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" title="Remove saved view">×</button>
-                            </form>
-                        @endif
-                    </span>
-                @endforeach
-                <button type="button" class="master-btn master-btn-soft master-btn-sm" id="toggleSaveView">☆ Save this view</button>
-                <form method="POST" action="{{ route('shipments.saved-views.store', $baseFilters) }}" class="master-list-save-view" id="saveViewForm" hidden>
-                    @csrf
-                    <input class="master-input" name="name" placeholder="View name" maxlength="60" aria-label="Saved view name" required>
-                    <label class="master-check"><input type="checkbox" name="is_shared" value="1"> Share</label>
-                    <button class="master-btn master-btn-primary master-btn-sm">Save</button>
-                </form>
-            </div>
-        </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
 
-        <form method="GET" action="{{ route('shipments.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="search" value="{{ $search }}"
-                        placeholder="Search shipment, tracking, BOE, partner..." aria-label="Search shipments">
-                </div>
-                <x-filter-trigger drawer="shipmentFiltersDrawer"
-                    :count="(filled($search) ? 1 : 0) + (($status && $status !== 'all') ? 1 : 0) + (($type && $type !== 'all') ? 1 : 0) + (($currency && $currency !== 'all') ? 1 : 0) + (filled($fromDate) ? 1 : 0) + (filled($toDate) ? 1 : 0) + (filled($attention) ? 1 : 0)" />
-            </div>
+
+        <form id="shipmentFiltersForm" method="GET" action="{{ route('shipments.index') }}">
+
             <x-drawer id="shipmentFiltersDrawer" title="Filter shipments" eyebrow="Shipment filters"
                 subtitle="Narrow shipments by status, type, currency, pickup date, or attention." size="medium">
                 <section class="core-drawer-section">
@@ -161,7 +137,7 @@
             </x-drawer>
 
             {{-- What is actually filtering, one removable chip each — including
-                 filters that arrived from a saved view or a URL and therefore
+                 filters that arrived from a URL and therefore
                  have no visible control above. --}}
             @if ($filtersActive)
                 <div class="master-list-applied">

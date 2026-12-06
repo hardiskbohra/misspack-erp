@@ -2,7 +2,16 @@
 
 @section('page-title', 'Recurring cashflow')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="recurringFiltersForm"
+        drawer="recurringFiltersDrawer"
+        :count="count($applied)"
+        search-name="q"
+        :search-value="$q"
+        search-placeholder="Search a rule, a party or a note"
+        search-label="Search recurring rules" />
     {{-- Two doors: back to the ledger, and the one write this page has. The
          button is a button because it opens a dialog — and it lives in the
          header so a rule is two clicks from anywhere on the page. --}}
@@ -155,17 +164,9 @@
     @endif
 
     {{-- ─────────────────────────────────────────────── search and filter --}}
-    <section class="master-card master-card--flat" aria-label="Search and filter recurring rules">
-        <form method="GET" action="{{ route('cashflows.recurring.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <label class="master-search">
-                    <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input class="master-input" type="search" name="q" value="{{ $q }}"
-                        placeholder="Search a rule, a party or a note" aria-label="Search recurring rules">
-                </label>
+    <section class="master-card master-card--flat list-topbar-filter-card {{ $filtered ? '' : 'list-topbar-filter-card--empty' }}" aria-label="Search and filter recurring rules">
+        <form id="recurringFiltersForm" method="GET" action="{{ route('cashflows.recurring.index') }}">
 
-                <x-filter-trigger drawer="recurringFiltersDrawer" label="Filters" :count="count($applied)" />
-            </div>
 
             <x-drawer id="recurringFiltersDrawer" title="Filter rules" eyebrow="Recurring filters"
                 subtitle="Choose a rule state, rhythm, plan window and order." size="medium">

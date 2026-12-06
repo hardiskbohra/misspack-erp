@@ -234,7 +234,7 @@ The cost breakdown's **+ Add cost** button, the edit/remove buttons on each cost
 
 Reported as *"modals are shown like the screenshot, make it appropriate"*. Four separate causes:
 
-1. **The `hidden` attribute did nothing.** The user-agent rule for `[hidden]` loses to *any* author rule that sets `display` — and `.master-field { display: flex }` is exactly that, so the cost modal's two conditional fields (**Describe it** for an unknown head, **Exchange rate** for a non-INR bill) stayed on screen even though the script had hidden them. `core.css` now carries the canonical `[hidden] { display: none !important }` guard; the one-off workaround on `.ship-save-view` folds into it. Eight places in the app toggled `hidden` on a class that sets `display`.
+1. **The `hidden` attribute did nothing.** The user-agent rule for `[hidden]` loses to *any* author rule that sets `display` — and `.master-field { display: flex }` is exactly that, so the cost modal's two conditional fields (**Describe it** for an unknown head, **Exchange rate** for a non-INR bill) stayed on screen even though the script had hidden them. `core.css` now carries the canonical `[hidden] { display: none !important }` guard; the one-off form workaround folds into it. Eight places in the app toggled `hidden` on a class that sets `display`.
 2. **The card was not a flex column**, so nothing could scroll but the card: the body had a frozen `max-height: calc(100vh - 190px)` — a guess at the header + footer height — while the card clipped at `100vh - 40px`, which is why the last field sat under the action row. The card is now fixed header / scrolling body (`min-height: 0`) / fixed footer, capped in `dvh` so a short viewport scrolls the overlay instead of losing the top.
 3. **25 of the 29 modals wrap those three in a `<form>`**, and a form is a block box — the flex properties never reached them. The wrapper form is a column too, and grows only when it holds the body, so a footer-only wrapper (delete dialogs) stays content-sized.
 4. **The rhythm was doubled.** `.master-label` carries its own 10px top/bottom margins on top of the field's 7px flex gap — about 120px of dead height across the cost modal's rows, which is what turned it into a scroll box. Modals now use the field gap alone (scoped, so ordinary forms keep theirs).
@@ -483,8 +483,8 @@ Part 12m made the page consistent with the shared vocabulary; this pass makes it
 
 **Applied filters, each removable on its own.** The filter card now ends with a strip naming what is actually filtering: `SEARCH green ✕  STATUS In transit ✕  PICKUP FROM 01 Oct 2026 ✕`. Two things this fixes beyond looks:
 
-- filters that arrive from a **saved view or a URL** — status, currency, pickup date, attention — had no visible control at all, so rows could be missing with no way to tell why. They now show up here and can be removed;
-- removing one chip keeps every other filter (`except()` the one key, restart `page`, drop `saved_view` since the result is no longer that view). `Clear all filters` is the escape hatch.
+- filters that arrive from a **URL** — status, currency, pickup date, attention — had no visible control at all, so rows could be missing with no way to tell why. They now show up here and can be removed;
+- removing one chip keeps every other filter (`except()` the one key and restart `page`). `Clear all filters` is the escape hatch.
 
 **One row rhythm.** Every first line in a row now shares a 20px line box and every second line a 16px one, with the status/ETA pills sitting *on* the first line rather than being 22px tall next to 13px text. Before this, the row's top line wandered: 13px in the date cell, 13.5px in the shipment cell, a 22px pill in the status cell.
 
@@ -732,13 +732,12 @@ cost-check 29/0 (was 28)   blade 7/0   design 43/0   list 62/0   mark 47/0   sta
 
 ## Part 12y — every listing is one surface, and cashflow is on it (8fd2d83)
 
-The cashflow listing was its own island: a plain table under four stat cards, while the shipment list had grown quick-view chips, saved views, an applied-filters strip, a density switch, a pinned grid with a totals row and an empty state that offers a way out. Copying that markup into cashflow would have meant two lists to fix every time one of them changed — so the chrome was lifted out of the shipment sheet instead, and both lists now opt into it.
+The cashflow listing was its own island: a plain table under four stat cards, while the shipment list already had an applied-filter strip, a pinned grid with a totals row and an empty state that offers a way out. Copying that markup into cashflow would have meant two lists to fix every time one of them changed — so the shared list chrome was lifted into one sheet and both lists opted into it.
 
-- **`public/assets/css/master-list.css`** — the list chrome, one file: chip bar and chips (with counts), saved views and the save-view form, the applied-filters strip, the table bar with its ordering hint, the density switch, the grouped divider, the totals row, the empty state, the mobile card and the pinned desktop grid. A list opts in with `class="… master-list"`. The shipment sheet lost **505 lines** (2270 → 1765) and every rule it kept is still its own cell; the cashflow sheet gained only the ledger's own cells.
-- **`public/assets/js/master-list.js`** — the behaviour behind that chrome: row navigation (a click on a link, button, form or a text selection stays with the row's own control), the density switch remembered per list and applied before the table paints, the pinned-header shadow, and the saved-view form. `shipments.js` and `cashflows.js` now only name their root and their storage key — neither re-implements any of it.
-- **The cashflow list reads like the shipment list now:** five stat tiles (credit, debit, net, bank & cash, pending settlement, each with a tooltip), chips with live counts (All · Credit · Debit · Pending · This month), saved views with the share option, an applied strip where every filter — including ones that arrived from a URL — is removable in one click, and a date-ordering hint. Rows are grouped into Today / Yesterday / 2 days ago / This week / Last week / This month / Last month / Older entries, plus Upcoming or Undated when needed; each divider counts its current-page rows. The totals row shows the page's figures next to the same figures for the whole filtered set, and the empty state offers both “Clear filters” and the quick-entry dialog.
+- **`public/assets/css/master-list.css`** — the list chrome, one file: the applied-filters strip, the table bar with its ordering hint, the grouped divider, the totals row, the empty state, the mobile card and the pinned desktop grid. A list opts in with `class="… master-list"`. The shipment sheet lost **505 lines** (2270 → 1765) and every rule it kept is still its own cell; the cashflow sheet gained only the ledger's own cells.
+- **`public/assets/js/master-list.js`** — the behaviour behind that chrome: row navigation (a click on a link, button, form or a text selection stays with the row's own control) and the pinned-header shadow. `shipments.js` and `cashflows.js` now only name their list roots — neither re-implements shared behavior.
+- **The cashflow list reads like the shipment list now:** five stat tiles (credit, debit, net, bank & cash, pending settlement, each with a tooltip), an applied strip where every filter — including ones that arrived from a URL — is removable in one click, and a date-ordering hint. Rows are grouped into Today / Yesterday / 2 days ago / This week / Last week / This month / Last month / Older entries, plus Upcoming or Undated when needed; each divider counts its current-page rows. The totals row shows the page's figures next to the same figures for the whole filtered set, and the empty state offers both “Clear filters” and the quick-entry dialog.
 - **Its own concepts stayed its own:** credit and debit as separate money columns (green and red, both correct in the dark theme), the account and its type, the settlement pill for pending / booked / reconciled / disputed / ignored — each with a light *and* a dark tone — the mirrored vendor-payment and shipment-cost chips that jump to their source, and the quick-entry and account dialogs. Those dialogs' triggers are back in the page header, beside the detailed form and the links to Reports and Settings.
-- **Suggested views** are now shared with the shipments module: `POST /cashflows/saved-views` and `DELETE /cashflows/saved-views/{view}`, the same `SavedViews` service, the same `?saved_view=ID` round-trip. Nothing new to migrate.
 
 **Verification**
 
@@ -816,7 +815,7 @@ The period chips are on the cashflow list, where the date-range filter already e
 
 No code: an audit plus a sequenced plan, kept in the repo at `docs/cashflow-ux-roadmap.md` so it sits with the module it describes.
 
-The audit first records what the module **already** does — ledger with running balance and bank reference, accounts/categories/masters, the shared list surface with saved views and period chips, reports with a PDF export, the vendor-payment and shipment-cost mirrors, and the vendor currency statement tab on `vendors/show` — so nothing gets rebuilt.
+The audit first records what the module **already** does — ledger with running balance and bank reference, accounts/categories/masters, the shared list surface with removable filters, reports with a PDF export, the vendor-payment and shipment-cost mirrors, and the vendor currency statement tab on `vendors/show` — so nothing gets rebuilt.
 
 Then it maps the four monthly manual jobs onto concrete gaps:
 
@@ -862,9 +861,9 @@ record above.
   figures and overview tiles remain when they serve a separate purpose.
 - **Applied criteria remain visible and removable.** Each removal drops only its
   own query key (both date bounds for a paired date filter), keeps sibling
-  criteria, and resets pagination or a saved-view marker where appropriate.
-  Search remains in the visible toolbar when that is the list's primary query.
-- **Stock is aligned too.** The register exposes search in the toolbar and
+  criteria and resets pagination where appropriate.
+  Search remains in the page header when that is the list's primary query.
+- **Stock is aligned too.** The register exposes search in the page header and
   archive/balance criteria in a shared drawer; physical-count history uses a
   status drawer. Both list screens show removable applied criteria, and both
   drawers request the shared component's supported medium size. The stock

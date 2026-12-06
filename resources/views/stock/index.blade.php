@@ -2,6 +2,19 @@
 @section('title', 'Stock reconciliation')
 @section('page-title', 'Stock reconciliation')
 @push('styles')<link rel="stylesheet" href="{{ $assetVer('assets/css/stock.css') }}">@endpush
+@section('page-actions-class', 'topbar-page-actions--filters')
+@section('page-actions')
+    <x-list-filter-actions
+        form-id="stockFiltersForm"
+        search-id="stockSearch"
+        drawer="stockFiltersDrawer"
+        :count="(int) ($search !== '') + (int) ($status !== 'active') + (int) ($filter !== 'all')"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Product, SKU, variant or batch"
+        search-label="Search stock items" />
+@endsection
+
 @section('content')
 @php
     $archiveStatusOptions = ['active' => 'Active items', 'archived' => 'Archived items', 'all' => 'All items'];
@@ -41,15 +54,8 @@
     @include('stock.partials.errors')
     <section class="master-card master-card--flat stock-section">
         <div class="stock-section-heading"><div><h2 class="master-section-title">Stock register</h2><p class="master-sub">One row per product, variant and batch. Archived items retain their balances and history.</p></div></div>
-        <form method="GET" action="{{ route('stock.index') }}" class="stock-filter">
-            <div class="master-filter-row">
-                <div class="master-search">
-                    <label class="sr-only" for="stockSearch">Search stock items</label>
-                    <input class="master-input" id="stockSearch" name="search" value="{{ $search }}" placeholder="Product, SKU, variant or batch">
-                    <button class="master-btn master-btn-primary" type="submit">Search</button>
-                </div>
-                <x-filter-trigger drawer="stockFiltersDrawer" label="Filters" :count="(int) ($search !== '') + (int) ($status !== 'active') + (int) ($filter !== 'all')" />
-            </div>
+        <form id="stockFiltersForm" method="GET" action="{{ route('stock.index') }}" class="stock-filter">
+
             <x-drawer id="stockFiltersDrawer" title="Filter stock items" eyebrow="Stock register" subtitle="Narrow the register by archive state, balance, or expiry." size="medium">
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Stock</h3>

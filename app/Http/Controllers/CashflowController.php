@@ -10,7 +10,6 @@ use App\Models\CashflowAllocation;
 use App\Models\CashflowEntry;
 use App\Models\CashflowMasterOption;
 use App\Models\Project;
-use App\Models\SavedView;
 use App\Models\User;
 use App\Services\CashflowAllocations;
 use App\Services\CashflowAnalysis;
@@ -19,7 +18,6 @@ use App\Services\CashflowFilters;
 use App\Services\CashflowPickers;
 use App\Services\CashflowLedger;
 use App\Services\CashflowVendorPaymentSync;
-use App\Services\SavedViews;
 use App\Services\VendorPaymentCashflowSync;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -53,11 +51,6 @@ class CashflowController extends Controller
 
     public function index(Request $request): View
     {
-        // Jumping back into a saved view simply re-runs its filters.
-        if ($savedQuery = $this->resolveSavedView($request)) {
-            return redirect()->route('cashflows.index', $savedQuery);
-        }
-
         $filters = $this->filters($request);
         $today = DateRanges::today();
 
@@ -105,13 +98,12 @@ class CashflowController extends Controller
             'pageTotals' => $pageTotals,
             /* The applied strip is drawn from the same list of dimensions that
                filtered the query, so a filter that arrives by link — a report
-               cell, a saved view — is always visible and always removable. */
+               cell or a URL — is always visible and always removable. */
             'appliedFilters' => app(CashflowFilters::class)->applied($filters),
             'appliedFilterLabels' => app(CashflowFilters::class)->labels($filters),
             'dateRangeLabels' => DateRanges::LABELS,
             'dateGroups' => new CashflowDateGroups($today),
             'activeRange' => DateRanges::keyOf($filters['dateFrom'] ?? null, $filters['dateTo'] ?? null, $today),
-            'savedViews' => app(SavedViews::class)->forUser(Auth::id(), 'cashflows'),
             'mirroredPayments' => $mirroredPayments,
             'mirroredShipmentCosts' => $mirroredShipmentCosts,
             /* Which party field the quick dialog opens on. Page state, so the
@@ -710,30 +702,6 @@ class CashflowController extends Controller
     }
 
     /**
-     * When the request carries ?saved_view=ID, the saved query is what should
-     * be rendered — this turns it back into the URL the list already speaks.
-     *
-     * @return array<string, string>
-     */
-    private function resolveSavedView(Request $request): array
-    {
-        $id = (int) $request->query('saved_view', 0);
-
-        if (! $id) {
-            return [];
-        }
-
-        $view = SavedView::query()
-            ->where('module', 'cashflows')
-            ->where(function ($query) {
-                $query->where('user_id', Auth::id())->orWhere('is_shared', true);
-            })
-            ->find($id);
-
-        return $view ? app(SavedViews::class)->queryFor($view) : [];
-    }
-
-    /**
      * The report as a spreadsheet.
      *
      * A CSV is data, so the numbers are raw (two or three decimals, no symbols and no
@@ -817,37 +785,6 @@ class CashflowController extends Controller
 
             fclose($out);
         }, $fileName, ['Content-Type' => 'text/csv; charset=UTF-8']);
-    }
-
-    public function storeSavedView(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:60'],
-            'is_shared' => ['nullable', 'boolean'],
-            /* A view belongs to the screen that saved it: the ledger's views
-               filter rows, the report's views describe a grouping, and mixing
-               the two would apply one screen's vocabulary to the other. */
-            'module' => ['nullable', Rule::in(['cashflows', self::REPORT_VIEW_MODULE])],
-        ]);
-
-        app(SavedViews::class)->save(
-            Auth::id(),
-            $data['module'] ?? 'cashflows',
-            $data['name'],
-            $request->query(),
-            $request->boolean('is_shared')
-        );
-
-        return back()->with('success', 'View "'.$data['name'].'" saved.');
-    }
-
-    public function destroySavedView(SavedView $savedView): RedirectResponse
-    {
-        abort_unless((int) $savedView->user_id === (int) Auth::id(), 403);
-
-        app(SavedViews::class)->delete((int) Auth::id(), (int) $savedView->id);
-
-        return back()->with('success', 'Saved view removed.');
     }
 
     private function relatedEntries(CashflowEntry $entry)
@@ -1011,7 +948,7 @@ class CashflowController extends Controller
         $query['comparison'] = $comparison;
         $query['date_from'] = $report['from'];
         $query['date_to'] = $report['to'];
-        unset($query['page'], $query['saved_view'], $query['period'], $query['date'], $query['report_type']);
+        unset($query['page'], $query['period'], $query['date'], $query['report_type']);
 
         return [
             ...$filters,
@@ -1030,12 +967,8 @@ class CashflowController extends Controller
             'dateTo' => Carbon::parse($report['to']),
             'appliedFilters' => app(CashflowFilters::class)->applied($filters),
             'appliedFilterLabels' => app(CashflowFilters::class)->labels($filters),
-            'savedViews' => app(SavedViews::class)->forUser(Auth::id(), self::REPORT_VIEW_MODULE),
         ];
     }
-
-    /** The module name saved report views are stored under. */
-    public const REPORT_VIEW_MODULE = 'cashflow-reports';
 
     /**
      * Which column the rows are grouped by.
@@ -1092,7 +1025,7 @@ class CashflowController extends Controller
      */
     private function reportWindow(Request $request, string $unit): array
     {
-        /* Through DateRanges, never straight into Carbon: a link or a saved view
+        /* Through DateRanges, never straight into Carbon: a link
            can carry "all" where a day belongs, and a filter must not be able to
            take the page down. A value that is not a date is no date, so the
            window falls back to its own default instead of throwing. */

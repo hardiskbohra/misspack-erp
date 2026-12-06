@@ -76,7 +76,7 @@ class CashflowFiltersTest extends TestCase
 
     /**
      * A range *name* where a day belongs — `?date_from=all` — arrives by link and
-     * by saved view. It used to reach Carbon and turn the page into a 500.
+     * by hand or through a link. It used to reach Carbon and turn the page into a 500.
      */
     public function test_a_range_name_where_a_day_belongs_is_no_bound(): void
     {
@@ -119,7 +119,7 @@ class CashflowFiltersTest extends TestCase
     }
 
     /**
-     * What travels on to a link, a report cell or a saved view: the filters that
+     * What travels on to a link or a report cell: the filters that
      * are set, and nothing else. `search=all` used to be saved into views and
      * re-applied every time they were opened.
      */

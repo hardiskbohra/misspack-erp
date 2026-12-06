@@ -3,7 +3,16 @@
 @section('title', 'Purchases')
 @section('page-title', 'Purchases')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="purchaseFiltersForm"
+        drawer="purchaseFiltersDrawer"
+        :count="count($appliedChips)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search number, vendor, bill no..."
+        search-label="Search purchases" />
     <a class="master-btn master-btn-primary" href="{{ route('purchase-invoices.create', ['type' => 'bill']) }}">+ New Purchase Bill</a>
     <a class="master-btn master-btn-soft" href="{{ route('purchase-invoices.create', ['type' => 'order']) }}">New Purchase Order</a>
 @endsection
@@ -46,19 +55,9 @@
         @endforeach
     </div>
 
-    <div class="master-card master-card--flat">
-        <form method="GET" action="{{ route('purchase-invoices.index') }}">
-            <div class="si-filter-toolbar" role="search">
-                <div class="master-search si-filter-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="search" value="{{ $search }}"
-                        placeholder="Search number, vendor, bill no...">
-                    <button class="si-search-submit" type="submit" aria-label="Search">
-                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                    </button>
-                </div>
-                <x-filter-trigger drawer="purchaseFiltersDrawer" label="Filters" :count="count($appliedChips)" />
-            </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
+        <form id="purchaseFiltersForm" method="GET" action="{{ route('purchase-invoices.index') }}">
+
 
             <x-drawer id="purchaseFiltersDrawer" title="Filter purchases" eyebrow="Purchase filters"
                 subtitle="Refine by type, conversion, vendor, payment or date." size="medium">

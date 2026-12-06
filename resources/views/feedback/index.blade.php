@@ -2,7 +2,16 @@
 
 @section('page-title', 'Feedback')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="feedbackFiltersForm"
+        drawer="feedbackFiltersDrawer"
+        :count="count($applied)"
+        search-name="q"
+        :search-value="$q"
+        search-placeholder="Search a client, a project or a sentence..."
+        search-label="Search feedback" />
     @if ($can['settings'])
         <a class="master-btn master-btn-ghost" href="{{ route('settings.feedback') }}">
             <i class="fa-solid fa-sliders" aria-hidden="true"></i> Scorecard
@@ -146,18 +155,9 @@
     @endif
 
     {{-- ─────────────────────────────────────────────── search and filter --}}
-    <section class="master-card master-card--flat" aria-label="Search and filter feedback asks">
-        <form method="GET" action="{{ route('feedback.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="q" value="{{ $q }}"
-                        placeholder="Search a client, a project or a sentence..." aria-label="Search feedback">
-                </div>
+    <section class="master-card master-card--flat list-topbar-filter-card {{ $filtered ? '' : 'list-topbar-filter-card--empty' }}" aria-label="Search and filter feedback asks">
+        <form id="feedbackFiltersForm" method="GET" action="{{ route('feedback.index') }}">
 
-                <x-filter-trigger drawer="feedbackFiltersDrawer" label="Filters"
-                    :count="count($applied)" />
-            </div>
 
             <x-drawer id="feedbackFiltersDrawer" title="Filter feedback" eyebrow="Feedback filters"
                 subtitle="Choose the request status, ask, score, client and period." size="medium">

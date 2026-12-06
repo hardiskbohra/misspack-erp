@@ -47,7 +47,7 @@
 
     @stack('styles')
 
-    {{-- The shared list chrome — applied-filter summary, saved views, pinned
+    {{-- The shared list chrome — applied-filter summary, pinned
          grid, mobile cards, totals row, empty state, the modal sheet, and rhythm
          between two stacked cards. Loaded by the shell, after the module's own
          sheet so the chrome keeps its own properties: a page cannot forget it,

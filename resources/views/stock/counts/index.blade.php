@@ -2,6 +2,14 @@
 @section('title', 'Physical stock counts')
 @section('page-title', 'Physical stock counts')
 @push('styles')<link rel="stylesheet" href="{{ $assetVer('assets/css/stock.css') }}">@endpush
+@section('page-actions-class', 'topbar-page-actions--filters')
+@section('page-actions')
+    <x-list-filter-actions
+        form-id="stockCountFiltersForm"
+        drawer="stockCountFiltersDrawer"
+        :count="(int) ($status !== 'all')" />
+@endsection
+
 @section('content')
 @php
     $countStatusOptions = ['all' => 'All statuses', 'draft' => 'Draft', 'submitted' => 'Awaiting review', 'posted' => 'Posted', 'cancelled' => 'Cancelled'];
@@ -19,10 +27,8 @@
     <div class="stock-alert"><strong>Independent review is required.</strong> The person who records a count cannot approve it. Stock changes after the snapshot require a recount.</div>
     @include('stock.partials.errors')
     <section class="master-card stock-section"><div class="stock-section-heading"><div><h2 class="master-section-title">Count history</h2><p class="master-sub">Drafts, submissions and decisions remain in the audit trail.</p></div></div>
-        <form method="GET" action="{{ route('stock.counts.index') }}" class="stock-filter stock-count-filter">
-            <div class="master-filter-row">
-                <x-filter-trigger drawer="stockCountFiltersDrawer" label="Filters" :count="(int) ($status !== 'all')" />
-            </div>
+        <form id="stockCountFiltersForm" method="GET" action="{{ route('stock.counts.index') }}" class="stock-filter stock-count-filter">
+
             <x-drawer id="stockCountFiltersDrawer" title="Filter physical counts" eyebrow="Count history" subtitle="Narrow the audit history by count status." size="medium">
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Count status</h3>

@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\SavedView;
 use App\Models\PurchaseInvoice;
 use App\Models\Vendor;
 use App\Models\VendorAttachment;
@@ -10,7 +9,6 @@ use App\Models\VendorComment;
 use App\Models\VendorContact;
 use App\Models\VendorPaymentAttachment;
 use App\Models\VendorPaymentEntry;
-use App\Services\SavedViews;
 use App\Services\VendorPaymentCashflowSync;
 use App\Rules\ValidGstin;
 use Illuminate\Http\RedirectResponse;
@@ -66,12 +64,8 @@ class VendorController extends Controller
         'attachments' => 'documents',
     ];
 
-    public function index(Request $request): View|RedirectResponse
+    public function index(Request $request): View
     {
-        if ($savedQuery = $this->resolveSavedView($request)) {
-            return redirect()->route('vendors.index', $savedQuery);
-        }
-
         $search = $request->query('search');
         $search = is_string($search) ? trim($search) : '';
         $search = $search !== '' ? mb_substr($search, 0, 150) : null;
@@ -172,55 +166,7 @@ class VendorController extends Controller
                 'hold' => 'Put on hold',
                 'blacklist' => 'Blacklist',
             ],
-            'savedViews' => app(SavedViews::class)->forUser(Auth::id(), 'vendors'),
         ]);
-    }
-
-    /** Restore a named filter set as the normal list URL and controls. */
-    private function resolveSavedView(Request $request): array
-    {
-        $id = (int) $request->query('saved_view', 0);
-        $savedViews = app(SavedViews::class);
-
-        if (! $id || ! $savedViews->available()) {
-            return [];
-        }
-
-        $view = SavedView::query()
-            ->where('module', 'vendors')
-            ->where(function ($query) {
-                $query->where('user_id', Auth::id())->orWhere('is_shared', true);
-            })
-            ->find($id);
-
-        return $view ? $savedViews->queryFor($view) : [];
-    }
-
-    public function storeSavedView(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:60'],
-            'is_shared' => ['nullable', 'boolean'],
-        ]);
-
-        app(SavedViews::class)->save(
-            (int) Auth::id(),
-            'vendors',
-            $data['name'],
-            $request->query(),
-            $request->boolean('is_shared')
-        );
-
-        return back()->with('success', 'View "'.$data['name'].'" saved.');
-    }
-
-    public function destroySavedView(SavedView $savedView): RedirectResponse
-    {
-        abort_unless($savedView->module === 'vendors' && (int) $savedView->user_id === (int) Auth::id(), 403);
-
-        app(SavedViews::class)->delete((int) Auth::id(), (int) $savedView->id);
-
-        return back()->with('success', 'Saved view removed.');
     }
 
     public function create(): View

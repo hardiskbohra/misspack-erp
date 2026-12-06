@@ -224,16 +224,16 @@ unit-testable.
 ## 6. UX / UI gaps (design lens)
 
 Strengths to keep: design-token CSS architecture + documented guidelines
-(`docs/css-architecture.md`, `ui-design-guidelines.md`), saved views, global
-search, module dashboards, print-specific styles for labels/statements.
+(`docs/css-architecture.md`, `ui-design-guidelines.md`), global search, module
+dashboards, print-specific styles for labels/statements, and shared list filters.
 
 1. **Mobile-first the shop-floor flows.** Only ~3 page stylesheets contain media
    queries. Prioritise: packaging verification, delivery-receipt capture,
    shipment dispatch, and office alerts — these happen on phones in the
    warehouse/dispatch, not at desks. Dashboards can stay desktop-first.
-2. **Table operations.** Lists are the ERP's home screen. Add: bulk actions
-   (status change, assign, export), column show/hide persisted to the existing
-   saved views, sticky headers on long lists, and keyboard navigation hints.
+2. **Table operations.** Lists are the ERP's home screen. Continue adding bulk
+   actions (status change, assign, export), apply sticky headers to long lists,
+   and add keyboard-navigation hints while keeping one consistent table layout.
 3. **A notification centre for office users.** `office_alerts` + briefings are
    close; add an in-app bell aggregating alerts, pending approvals (project
    gate requests), overdue invoices, and failed jobs — badge in the topbar.

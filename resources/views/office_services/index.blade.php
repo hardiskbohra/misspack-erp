@@ -3,7 +3,16 @@
 @section('title', 'Office services')
 @section('page-title', 'Office services')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="officeServiceFiltersForm"
+        drawer="officeServiceFiltersDrawer"
+        :count="count($filterChips)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Name, number, phone…"
+        search-label="Search office services" />
     <button type="button" class="master-btn master-btn-primary" data-open-add-modal>
         <i class="fas fa-plus" aria-hidden="true"></i> Add service
     </button>
@@ -75,16 +84,9 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
-        <form method="GET" action="{{ route('office-services.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="search" value="{{ $search }}"
-                        placeholder="Name, number, phone…" aria-label="Search office services">
-                </div>
-                <x-filter-trigger drawer="officeServiceFiltersDrawer" label="Filters" :count="count($filterChips)" />
-            </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
+        <form id="officeServiceFiltersForm" method="GET" action="{{ route('office-services.index') }}">
+
 
             <x-drawer id="officeServiceFiltersDrawer" title="Filter office services" eyebrow="Office service filters"
                 subtitle="Narrow the list by class or status." size="medium">

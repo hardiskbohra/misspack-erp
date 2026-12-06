@@ -15,7 +15,7 @@ Prepared **25 October 2026** from this repository, not a generic ERP template. H
 | [Traceability matrix](traceability.md) | All 33 domains and links between requirements, designs and executable evidence |
 | [Execution baseline](execution-baseline.md) | Actual results, corrected legacy-test contracts, unexecuted checks and open defects |
 | [Source inventory](source-inventory.json) | Every discovered controller, service, model, test file/method and source check |
-| [Route inventory](route-inventory.json) | A **stale 516-entry snapshot** with methods, names, actions and middleware; it includes retired internal workflow endpoints and is not a current route list or endpoint count |
+| [Route inventory](route-inventory.json) | A **stale, manually filtered 506-entry snapshot** with methods, names, actions and middleware; retired workflow routes and other changes remain, so it is not a current route list or endpoint count |
 
 A source inspection of `routes/web.php` found no current internal project-workflow action routes. The administrator project-state and finance-only closure routes remain, as does the separate authenticated client-portal decision endpoint. This was a source review, not a full route export: `vendor/autoload.php` is absent in this checkout, so no current endpoint count is claimed.
 

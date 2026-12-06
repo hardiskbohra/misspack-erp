@@ -164,10 +164,10 @@ check('a requested modern or legacy date range is one removable applied summary'
     && /query\('period'\), \['day', 'week', 'month', 'quarter', 'year'\]/.test(reportView)
     && /<span class="master-list-applied-key">Dates<\/span>/.test(reportView)
     && /Remove the report date range/.test(reportView)
-    && /except\(\['date_from', 'date_to', 'date', 'period', 'page', 'saved_view'\]\)/.test(reportView));
+    && /except\(\['date_from', 'date_to', 'date', 'period', 'page'\]\)/.test(reportView));
 check('report applied-filter removal drops only its own query key and retains report settings',
     /\$removeAppliedUrl = function \(array \$chip\) use \(\$reportQuery\)/.test(reportView)
-    && /collect\(\$reportQuery\)->except\(\[\$chip\['query'\], 'page', 'saved_view'\]\)/.test(reportView)
+    && /collect\(\$reportQuery\)->except\(\[\$chip\['query'\], 'page'\]\)/.test(reportView)
     && /href="\{\{ \$removeAppliedUrl\(\$chip\) \}\}"/.test(reportView));
 check('the cashflow browser regression removes criteria separately and keeps grouping, dates and comparison',
     /comparison=previous[\s\S]{0,120}date_from=2026-10-01/.test(reportBrowser)

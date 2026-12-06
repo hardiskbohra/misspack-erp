@@ -126,22 +126,19 @@ nobody clicked a word a month ago.
 
 ## The listing
 
-`resources/views/sales_invoices/index.blade.php` wears the shared list chrome
-(`.master-list`, `.master-stats`, `.master-list-bar`, `.master-filter-row`,
-`.master-list-toolbar`, the pinned table) exactly as the cashflow listing does.
-Search stays visible; the drawer holds the list criteria, and the applied-filter
-summary makes each selected criterion removable. The module contributes no list
-styling of its own — see **The sheet** below.
+`resources/views/sales_invoices/index.blade.php` uses the shared list shell, with
+search and filter actions in the page header and secondary criteria in a GET
+drawer. Search stays visible; the applied-filter summary makes each selected
+criterion removable. The module stylesheet does not redefine the shared list
+chrome — see **The sheet** below.
 
 Capability, all from the listing:
 
 - **filters without quick links or count queries** — invoice type, status, client,
   project, currency, GST type, portal state, payment, ageing, chase and both date
-  ranges are selected in the drawer. Search remains in the toolbar. The summary
-  names active filters and removes one criterion at a time while preserving the
-  rest;
-- **saved views** (`SavedViews`, module `sales-invoices`) — the query is the view, and
-  `?saved_view=ID` redirects into it;
+  ranges are selected in the drawer. Search and its filter trigger stay in the
+  page header. The summary names active filters and removes one criterion at
+  a time while preserving the rest;
 - **filters** — search, type, status, client, project, payment, ageing, invoice date
   range, due date range, portal state (`SalesInvoiceFilters::DEFAULTS`);
 - **figures** — invoiced / received / outstanding / overdue for the *filtered* set, one
@@ -295,9 +292,8 @@ module's own names live here (`.si-*`, the line-items table, `.si-total-box`,
 every page that loads the sheet.
 
 `public/assets/js/sales-invoices.js` boots the form's line-item builder **and** the
-list's chrome (saved-view toggle, clickable rows, the receipt dialog, the
-client link). Every piece is guarded: the same file loads on the form, which has none
-of it.
+list behavior (clickable rows, the receipt dialog, and the client link). Every piece
+is guarded: the same file loads on the form, which has none of it.
 
 Both are loaded through `$assetVer()` — the module's file lives at a fixed path, so
 without a version the browser keeps serving the old sheet after a deploy.
@@ -307,8 +303,6 @@ without a version the browser keeps serving the old sheet after a deploy.
 | Method | URI | Name |
 | --- | --- | --- |
 | GET | `sales-invoices/export` | `sales-invoices.export` |
-| POST | `sales-invoices/saved-views` | `sales-invoices.saved-views.store` |
-| DELETE | `sales-invoices/saved-views/{savedView}` | `sales-invoices.saved-views.destroy` |
 | PATCH | `sales-invoices/{salesInvoice}/portal` | `sales-invoices.portal` |
 | POST | `sales-invoices/{salesInvoice}/payments` | `sales-invoices.payments.store` |
 | POST | `sales-invoices/{salesInvoice}/duplicate` | `sales-invoices.duplicate` |

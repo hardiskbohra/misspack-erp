@@ -3,7 +3,16 @@
 @section('title', 'Fixed assets')
 @section('page-title', 'Fixed assets')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="assetFiltersForm"
+        drawer="assetFiltersDrawer"
+        :count="count($applied)"
+        search-name="q"
+        :search-value="$q"
+        search-placeholder="Search an asset, a serial number, an invoice or a holder"
+        search-label="Search the fixed asset register" />
     {{-- Whatever the reader narrowed the register to is what the file carries: the
          export is the same query, not a second list that happens to look alike. --}}
     <a class="master-btn master-btn-ghost" href="{{ route('assets.export', request()->query()) }}">
@@ -112,18 +121,9 @@
     </div>
 
     {{-- ──────────────────────────────────────────────── search and filter --}}
-    <section class="master-card master-card--flat" aria-label="Search and filter the register">
-        <form method="GET" action="{{ route('assets.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <label class="master-search">
-                    <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input class="master-input" type="search" name="q" value="{{ $q }}"
-                        placeholder="Search an asset, a serial number, an invoice or a holder"
-                        aria-label="Search the fixed asset register">
-                </label>
+    <section class="master-card master-card--flat list-topbar-filter-card" aria-label="Search and filter the register">
+        <form id="assetFiltersForm" method="GET" action="{{ route('assets.index') }}">
 
-                <x-filter-trigger drawer="assetFiltersDrawer" label="Filters" :count="count($applied)" />
-            </div>
 
             <x-drawer id="assetFiltersDrawer" title="Filter the register" eyebrow="Asset filters"
                 subtitle="Narrow the register by status, place, person or compliance dates." size="medium">

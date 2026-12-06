@@ -6,7 +6,6 @@ use App\Events\ShipmentStatusChanged;
 use App\Models\CashflowAccount;
 use App\Models\CashflowEntry;
 use App\Models\SalesInvoice;
-use App\Models\SavedView;
 use App\Models\Project;
 use App\Models\ProjectProduct;
 use App\Helpers\CommonHelper;
@@ -17,7 +16,6 @@ use App\Models\ShipmentCost;
 use App\Models\ShipmentItem;
 use App\Models\ShipmentTrackingHistory;
 use App\Services\ClientPortalNotifier;
-use App\Services\SavedViews;
 use App\Services\ShipmentCostCashflowSync;
 use App\Services\ShipmentCostLedger;
 use App\Services\ShipmentCommentFiles;
@@ -53,11 +51,6 @@ class ShipmentController extends Controller
 
     public function index(Request $request): View
     {
-        // Jumping back into a saved view simply re-runs its filters.
-        if ($savedQuery = $this->resolveSavedView($request)) {
-            return redirect()->route('shipments.index', $savedQuery);
-        }
-
         $search = $request->query('search');
         $status = $request->query('status', 'all');
         $type = $request->query('type', 'all');
@@ -121,8 +114,6 @@ class ShipmentController extends Controller
             'delivered' => Shipment::where('status', Shipment::STATUS_DELIVERED)->count(),
         ];
 
-        $savedViews = app(SavedViews::class);
-
         // Validation may return to a filtered page that no longer contains the
         // submitted shipment. Reopen that exact record, not a different row.
         $statusModalShipment = null;
@@ -141,7 +132,6 @@ class ShipmentController extends Controller
             'partyFields' => ShipmentPartyDirectory::PARTIES,
             'partyNames' => $this->partyNames(),
             'attention' => $attention,
-            'savedViews' => $savedViews->forUser(Auth::id(), 'shipments'),
             'statusModalShipment' => $statusModalShipment,
             'documentTypes' => ShipmentDocuments::labels(),
             'search' => $search,
@@ -1103,33 +1093,6 @@ class ShipmentController extends Controller
     }
 
     /**
-     * From / To names already used, for the form and quick-create datalists.
-     */
-    /**
-     * Save the filter set currently on screen as a named view.
-     */
-    public function storeSavedView(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:60'],
-            'is_shared' => ['nullable', 'boolean'],
-        ]);
-
-        app(SavedViews::class)->save(Auth::id(), 'shipments', $data['name'], $request->query(), $request->boolean('is_shared'));
-
-        return back()->with('success', 'View "'.$data['name'].'" saved.');
-    }
-
-    public function destroySavedView(SavedView $savedView): RedirectResponse
-    {
-        abort_unless((int) $savedView->user_id === (int) Auth::id(), 403);
-
-        app(SavedViews::class)->delete((int) Auth::id(), (int) $savedView->id);
-
-        return back()->with('success', 'Saved view removed.');
-    }
-
-    /**
      * Add a cost head (freight, duty, CHA…) to a shipment. Paid heads post an
      * INR cashflow entry through the same ledger the rest of the ERP uses.
      */
@@ -1379,30 +1342,6 @@ class ShipmentController extends Controller
      * The list query shared by the index, its counters and its money totals,
      * so a new filter only has to be added in one place.
      */
-    /**
-     * When the request carries ?saved_view=ID, the saved query is what should
-     * be rendered — this turns it back into the URL the list already speaks.
-     *
-     * @return array<string, string>
-     */
-    private function resolveSavedView(Request $request): array
-    {
-        $id = (int) $request->query('saved_view', 0);
-
-        if (! $id) {
-            return [];
-        }
-
-        $view = SavedView::query()
-            ->where('module', 'shipments')
-            ->where(function ($query) {
-                $query->where('user_id', Auth::id())->orWhere('is_shared', true);
-            })
-            ->find($id);
-
-        return $view ? app(SavedViews::class)->queryFor($view) : [];
-    }
-
     private function filteredQuery(Request $request, bool $withAttention = true)
     {
         $search = $request->query('search');

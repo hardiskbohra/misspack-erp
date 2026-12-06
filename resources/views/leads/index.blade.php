@@ -2,6 +2,18 @@
 
 @section('page-title', 'Lead Management')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
+@section('page-actions')
+    <x-list-filter-actions
+        form-id="leadFiltersForm"
+        drawer="leadFiltersDrawer"
+        :count="(filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($priority !== 'all' ? 1 : 0) + ($source !== 'all' ? 1 : 0) + ($assignedTo !== 'all' ? 1 : 0)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search lead, client, product, requirement..."
+        search-label="Search leads" />
+@endsection
+
 @section('content')
 
 @push('styles')
@@ -37,19 +49,15 @@
         </div>
 
         <div class="master-card">
-            <form method="GET" action="{{ route('leads.index') }}">
-                <div class="master-toolbar core-filter-toolbar">
-                    <div class="master-search"><span>⌕</span><input class="master-input" type="text" name="search"
-                            value="{{ $search }}" placeholder="Search lead, client, product, requirement..."
-                            aria-label="Search leads"></div>
-                    <x-filter-trigger drawer="leadFiltersDrawer" :count="(filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($priority !== 'all' ? 1 : 0) + ($source !== 'all' ? 1 : 0) + ($assignedTo !== 'all' ? 1 : 0)" />
-                    <div class="master-actions-top"><button type="button" class="master-btn master-btn-primary"
+            <form id="leadFiltersForm" method="GET" action="{{ route('leads.index') }}">
+            <div class="master-actions-top"><button type="button" class="master-btn master-btn-primary"
                             id="openQuickLeadModal">+ Quick Lead</button><a href="{{ route('leads.create') }}"
                             class="master-btn master-btn-soft">Detailed Form</a><a href="{{ route('public-links.enquiry') }}"
                             target="_blank" class="master-btn master-btn-light">Public Link</a><a
                             href="{{ route('settings.leads') }}"
                             class="master-btn master-btn-light">Settings</a></div>
-                </div>
+
+
                 <x-drawer id="leadFiltersDrawer" title="Filter leads" eyebrow="Lead filters"
                     subtitle="Narrow the pipeline by status, priority, source, or owner." size="medium">
                     <section class="core-drawer-section">

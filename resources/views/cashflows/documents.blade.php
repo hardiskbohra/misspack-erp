@@ -2,7 +2,16 @@
 
 @section('page-title', 'Cashflow Documents')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="cashflowDocumentFiltersForm"
+        drawer="cashflowDocumentFiltersDrawer"
+        :count="(filled($q) ? 1 : 0) + (filled($party) ? 1 : 0) + ((filled($dateFrom) || filled($dateTo)) ? 1 : 0) + (($state ?? 'all') !== 'all' ? 1 : 0)"
+        search-name="q"
+        :search-value="$q"
+        search-placeholder="Search file name, entry, bill number, party..."
+        search-label="Search documents" />
     <button type="button" class="master-btn master-btn-primary" id="openFileDocumentModal">
         + File a document
     </button>
@@ -88,17 +97,9 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
-        <form method="GET" action="{{ route('cashflows.documents') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="q" value="{{ $q }}"
-                        placeholder="Search file name, entry, bill number, party..." aria-label="Search documents">
-                </div>
-                <x-filter-trigger drawer="cashflowDocumentFiltersDrawer"
-                    :count="(filled($q) ? 1 : 0) + (filled($party) ? 1 : 0) + ((filled($dateFrom) || filled($dateTo)) ? 1 : 0) + (($state ?? 'all') !== 'all' ? 1 : 0)" />
-            </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtered ? '' : 'list-topbar-filter-card--empty' }}">
+        <form id="cashflowDocumentFiltersForm" method="GET" action="{{ route('cashflows.documents') }}">
+
             <x-drawer id="cashflowDocumentFiltersDrawer" title="Filter documents" eyebrow="Document filters"
                 subtitle="Narrow the archive by entry match, party or booking date." size="medium">
                 <section class="core-drawer-section">

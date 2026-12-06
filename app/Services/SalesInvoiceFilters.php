@@ -122,7 +122,7 @@ class SalesInvoiceFilters
      * Everything the request asked for, defaults filled in.
      *
      * The empty ones are read as empty: a blank search box is no search, and a
-     * value that names a range rather than a day (which a link or a saved view
+     * value that names a range rather than a day (which a link
      * can carry) is no date. Either of them reaching Carbon as if it were a
      * date is a 500 over a filter.
      *
@@ -154,7 +154,7 @@ class SalesInvoiceFilters
     }
 
     /**
-     * The filters that are actually set, as a query string — what a saved view
+     * The filters that are actually set, as a query string — what a link
      * stores and what one screen hands to another.
      *
      * @param  array<string, mixed>  $filters

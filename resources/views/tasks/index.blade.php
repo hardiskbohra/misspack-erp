@@ -2,6 +2,19 @@
 
 @section('page-title', 'Task Management')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
+@section('page-actions')
+    <x-list-filter-actions
+        form-id="taskFiltersForm"
+        search-id="taskSearch"
+        drawer="taskFiltersDrawer"
+        :count="(filled($search) ? 1 : 0) + ($scope !== 'all' ? 1 : 0) + (filled($category) && $category !== 'all' ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($priority !== 'all' ? 1 : 0) + (filled($assigneeId) ? 1 : 0) + (! $showCompleted ? 1 : 0)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search task, category, description..."
+        search-label="Search tasks" />
+@endsection
+
 @section('content')
     <div class="master">
 
@@ -33,17 +46,9 @@
                             class="fa-solid fa-plus"></i> Add Task</button>
                 </div>
             </div>
-            <div class="master-filter-card">
-                <form method="GET" action="{{ route('tasks.index') }}">
-                    <div class="core-filter-toolbar">
-                        <div class="master-field">
-                            <label class="master-label" for="taskSearch">Search</label>
-                            <input class="master-input" id="taskSearch" type="text" name="search" value="{{ $search }}"
-                                placeholder="Search task, category, description...">
-                        </div>
-                        <x-filter-trigger drawer="taskFiltersDrawer"
-                            :count="(filled($search) ? 1 : 0) + ($scope !== 'all' ? 1 : 0) + (filled($category) && $category !== 'all' ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($priority !== 'all' ? 1 : 0) + (filled($assigneeId) ? 1 : 0) + (! $showCompleted ? 1 : 0)" />
-                    </div>
+            <div class="master-filter-card list-topbar-filter-card--empty">
+                <form id="taskFiltersForm" method="GET" action="{{ route('tasks.index') }}">
+
                     <x-drawer id="taskFiltersDrawer" title="Filter tasks" eyebrow="Task filters"
                         subtitle="Narrow the board by assignment, category, status, priority, or completion." size="medium">
                         <section class="core-drawer-section">

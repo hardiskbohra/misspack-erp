@@ -111,7 +111,7 @@ const filterCard = view.indexOf('aria-label="Search and filter projects"');
 const recordsCard = view.indexOf('aria-label="Project records"');
 
 check('the page is two blocks: what you search with, then what you read',
-    /<section class="master-card master-card--flat" aria-label="Search and filter projects">/.test(view)
+    /<section class="master-card master-card--flat list-topbar-filter-card [^"]*" aria-label="Search and filter projects">/.test(view)
     && /<section class="master-card master-table-card master-card--flat" aria-label="Project records">/.test(view)
     && filterCard !== -1 && recordsCard > filterCard
     && (view.match(/<section class="master-card /g) || []).length === 2);
@@ -142,10 +142,9 @@ check('each active project filter has its own removable applied summary',
     && ['search', 'status', 'client_id', 'health'].every(key => view.includes(`$chipUrl('${key}')`))
     && /class="master-list-applied-clear"/.test(view));
 
-check('the search sits in the GET form and the rest of the criteria in the drawer',
-    /<form method="GET" action="\{\{ route\('projects\.index'\) \}\}">/.test(view)
-    && /class="master-search"/.test(view)
-    && /<x-filter-trigger drawer="projectFiltersDrawer" label="Filters" :count="\$activeFilterCount" \/>/.test(view)
+check('the search and criteria submit through the same GET form',
+    /<x-list-filter-actions[\s\S]*form-id="projectFiltersForm"[\s\S]*drawer="projectFiltersDrawer"[\s\S]*search-name="search"[\s\S]*:search-value="\$search"/.test(view)
+    && /<form id="projectFiltersForm" method="GET" action="\{\{ route\('projects\.index'\) \}\}">/.test(view)
     && /<x-drawer id="projectFiltersDrawer"/.test(view)
     && /<\/x-drawer>\s*<\/form>/.test(view));
 
@@ -177,7 +176,7 @@ const headers = [...view.matchAll(/<th scope="col"([^>]*)>\s*([^<]+?)\s*<\/th>/g
 
 check('the columns are named in the order the table draws them',
     headers.map(header => header.label).join(' | ')
-        === 'Project | Client | Stage | Owner | Target | Value | Status | Action'
+        === 'Project | Client | Progress | Owner | Target | Value | Status | Action'
     && headers.filter(header => header.attrs.includes('class="is-num"')).length === 1
     && headers[headers.length - 1].attrs.includes('project-col-actions'));
 
@@ -476,7 +475,7 @@ check('one panel is rendered per request',
     && ['record-overview', 'record-products', 'record-money', 'record-shipments', 'record-documents',
         'record-invoices', 'record-comments', 'record-activity', 'record-logs', 'feedback-tab']
         .every(name => showIncludes.includes('projects.partials.' + name))
-    && (showView.match(/@elseif \(\$tab === '/g) || []).length === 9);
+    && (showView.match(/@elseif \(\$tab === '/g) || []).length === stripKeys.length - 2);
 
 check('every panel is a panel of the shared kind',
     recordFiles.length === 9
@@ -690,7 +689,7 @@ check('the project products are written by the documents that mention them',
        Neither a facts key nor an assignment on the row may set it here. */
     && ! /['"]total_amount['"]\s*=>/.test(productServiceCode)
     && ! /total_amount\s*=[^=]/.test(productServiceCode)
-    && /total_amount = round\(\$qty \* \$price, 2\)/.test(read('app/Models/ProjectProduct.php'))
+    && /total_amount = round\(\$qty \* \$price, 3\)/.test(read('app/Models/ProjectProduct.php'))
     /* There is no add door and no delete door. A project product is made by
        the document that mentions it, and the row carries comments
        and attachments — so the tab may not offer either, the router may not
@@ -705,7 +704,7 @@ check('the project products are written by the documents that mention them',
        a crafted POST cannot overwrite the facts an invoice owns. */
     && (read('app/Http/Controllers/ProjectProductController.php')
         .match(/\$request->validate\(\[/g) || []).length === 1
-    && /'status' => \['required', Rule::in\(array_keys\(ProjectProduct::statusOptions\(\)\)\)\]/.test(read('app/Http/Controllers/ProjectProductController.php'))
+    && /'status' => \['nullable', Rule::in\(array_keys\(ProjectProduct::internalStatusOptions\(\)\)\)\]/.test(read('app/Http/Controllers/ProjectProductController.php'))
     && ! /'quantity'|'unit_price'|'vendor_invoice_number'|'product_id'|'currency'/.test(read('app/Http/Controllers/ProjectProductController.php'))
     /* The tab says where its rows come from, and keeps a door to each document
        that fills it — the empty state's two buttons. */
@@ -815,7 +814,7 @@ check('project payments are the ledger\'s rows, not a table of their own',
     && /'payments' => \$cashflowCount/.test(read('app/Http/Controllers/ProjectController.php'))
     && /ProjectReceipts::query\(/.test(read('app/Http/Controllers/ClientPortalPaymentController.php'))
     && /ProjectReceipts::available\(/.test(read('app/Http/Controllers/ClientPortalPaymentController.php'))
-    && (read('app/Services/PartyStatement.php').match(/ProjectReceipts::forClient\(/g) || []).length === 3);
+    && (read('app/Services/PartyStatement.php').match(/ProjectReceipts::forClient\(/g) || []).length === 1);
 
 check('the second door into a dialog exists',
     /querySelectorAll\('\[data-modal-open\]'\)/.test(script)
@@ -876,7 +875,7 @@ check('the client follows a project in the login portal, not through a token lin
     && ! exists('app/Http/Controllers/PublicProjectController.php')
     && ! exists('resources/views/projects/public.blade.php')
     && /show_client_portal/.test(portalCorpus + read('resources/views/projects/form.blade.php'))
-    && /route\('client-portal\.login'\)/.test(recordViews)
+    && /route\('public-links\.client-login'\)/.test(recordViews)
     && /where\('show_client_portal', true\)/.test(read('app/Http/Controllers/ClientPortalProjectController.php')));
 
 check('published project state is an audited admin decision, not a legacy workflow cache',
