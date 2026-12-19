@@ -41,15 +41,20 @@ check('missing edit-history migration does not block packaging-list CRUD',
     && editHistory.includes('if (! $this->available()) {\n            return null;')
     && form.includes('You can still save changes.')
     && packagingFeatureTest.includes('test_packaging_list_crud_does_not_require_the_optional_edit_history_migration'));
-check('packing runs structured automatic content and project-identity checks', ['carton_specs','item_quantities','project_identity','serials','traceability','source_allocation','label_identity'].every(x=>verificationService.includes(`'${x}'`))&&!verificationService.includes('MANUAL_CHECKS'));
-check('current packing content is inspected automatically rather than fingerprint-approved manually', verificationService.includes('function inspect')&&controller.includes('$verifier->inspect($list)')&&controller.includes('assertReadyForStatus')&&!controller.includes('assertVerifiedForStatus'));
-check('confirmed and dispatched states run automatic structural checks', controller.includes("in_array($status, ['confirmed', 'dispatched']")&&controller.includes("$inspection['failed'] > 0")&&controller.includes('Automatic packing checks found issues'));
+check('shared shipment and project readiness retain structured automatic packing checks',
+    ['carton_specs','item_quantities','project_identity','serials','traceability','source_allocation','label_identity'].every(x=>verificationService.includes(`'${x}'`))
+    && !verificationService.includes('MANUAL_CHECKS')
+    && read('app/Services/ShipmentDispatchAuthorization.php').includes('$this->verifier->inspect($list')
+    && read('app/Services/ProjectOperationalReadiness.php').includes('$this->packingVerifier->inspect($list'));
+check('packaging-list saves and status transitions do not invoke verifier gates',
+    !controller.includes('PackagingListVerifier')&&!controller.includes('$verifier->inspect')
+    && !controller.includes('assertReadyForStatus')&&!controller.includes('Automatic packing checks found issues'));
 check('packaging numbers use a financial-year MP/PL sequence', controller.includes("$prefix = 'MP/PL/'.$financialYear.'/'")&&controller.includes("str_pad((string) ($lastSequence + 1), 3")&&controller.includes("regex:/^MP\\/PL\\/\\d{2}-\\d{2}\\/\\d{3,}$/"));
 check('form includes address snapshots, links and nested editors', ['from_name','bill_to_name','ship_to_name','data-carton-list','plItemTemplate'].every(x=>form.includes(x)));
 check('live calculator derives total quantity and CBM', js.includes('quantity * count')&&js.includes('/ 1000000'));
 check('editor protects minimum carton and item counts', js.includes('at least one item')&&js.includes('at least one carton group'));
 check('print document contains business fields', ['Packaging List','From','Bill to','Ship to','Declaration','Authorised Signatory'].every(x=>print.includes(x)));
-const index=read('resources/views/packaging_lists/index.blade.php'), css=read('public/assets/css/packaging-lists.css'), show=read('resources/views/packaging_lists/show.blade.php');
+const index=read('resources/views/packaging_lists/index.blade.php'), css=read('public/assets/css/packaging-lists.css'), show=read('resources/views/packaging_lists/show.blade.php'), confirmationNotice=read('resources/views/packaging_lists/partials/confirmation-notice.blade.php');
 
 /* The sheet is a document like the invoice: same paper shell, same toolbar, the
    same Inter stack and the same portrait A4 page, so the two read as one house
@@ -156,7 +161,19 @@ check('record cards and stats use one shared vertical rhythm', css.includes('.pa
 check('a carton label is not repeated when it is the section heading', show.includes("strcasecmp(trim($carton->carton_label), trim($section['label']))")&&!print.includes('carton_label'));
 check('duplicate and delete actions live in the application top bar', show.includes("@section('page-actions')")&&show.indexOf("packaging-lists.duplicate")<show.indexOf("@section('content')")&&show.indexOf("packaging-lists.destroy")<show.indexOf("@section('content')")&&!show.includes('emp-card-foot'));
 check('manual verification action is absent from detail and listing views', !show.includes('packaging-list-verification.js')&&!show.includes('plVerificationModal')&&!index.includes('Run verification'));
-check('detail UI explains and shows automatic workflow checks', ['Automatic packing checks','These checks run when the list is saved or marked confirmed','pl-automated-checks'].every(x=>show.includes(x))&&css.includes('.pl-verification-summary'));
+check('detail page and draft notice omit mapping-comparison and automatic-check panels',
+    !show.includes('Project product comparison')&&!show.includes('Automatic packing checks')
+    && !show.includes('project-comparison')&&!confirmationNotice.includes('mapping')&&!confirmationNotice.includes('checks')
+    && !css.includes('.pl-verification-summary'));
+check('project-product association is clearly optional for saving and confirmation',
+    read('resources/views/packaging_lists/partials/item-editor.blade.php').includes('Project product (optional)')
+    && read('resources/views/packaging_lists/partials/item-editor.blade.php').includes('Unmatched lines remain saveable and confirmable.')
+    && js.includes('This line can still be saved and confirmed'));
+check('stale or cross-project optional links are cleared rather than blocking a valid save',
+    controller.includes("'cartons.*.items.*.project_product_id' => ['nullable', 'integer']")
+    && controller.includes("->where('project_id', $data['project_id'] ?? null)")
+    && controller.includes("$itemRow['project_product_id'] = null")
+    && packagingFeatureTest.includes('test_cancelled_or_foreign_project_selections_are_cleared_without_blocking_the_save'));
 check('screen surfaces use theme tokens rather than fixed light fills', css.includes('var(--mc-card)')&&!/#(?:fff|f8fafc|eff6ff|dbeafe)/i.test(css)&&!css.includes('.pl-print-body'));
 const expansion=read('database/migrations/2026_10_17_120000_expand_packaging_lists_for_source_packing_and_labels.php');
 const source=read('app/Services/PackagingListSource.php'), label=read('resources/views/packaging_lists/label.blade.php')+read('resources/views/packaging_lists/partials/carton-label.blade.php');

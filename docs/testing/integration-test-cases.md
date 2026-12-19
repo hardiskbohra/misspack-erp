@@ -835,28 +835,34 @@ Sources: `app/Models/ProjectQualityInspection.php`, `app/Models/ProjectProduct.p
 
 Sources: `app/Http/Controllers/PackagingListController.php`, `app/Services/PackagingListVerifier.php`, `app/Services/PackagingListProjectComparison.php`.
 
-### IT-PACK-001 — Confirmation runs automatic verification
+### IT-PACK-001 — Unmapped packing lines save and confirm without verifier gates
 
-**Priority:** P0 · **Requirement:** REQ-PACK · **Implementation:** planned
-
-- **Preconditions:** F-PRODUCTS; packing groups and carton sizes; sender MissPack or third party
-- **Data:** Draft list tied to P1; valid product quantities
-1. Confirm packing list
-2. Read verification and workflow
-
-**Expected:** Automatic checks run; workflow uses confirmed verified quantities; no manual verification step required.
-
-### IT-PACK-002 — Packing mismatch is actionable rather than opaque
-
-**Priority:** P0 · **Requirement:** REQ-PACK · **Implementation:** partial evidence
+**Priority:** P0 · **Requirement:** REQ-PACK · **Implementation:** linked executable evidence
 
 - **Preconditions:** F-PRODUCTS; packing groups and carton sizes; sender MissPack or third party
-- **Data:** P1/A versus list/B
-1. Open comparison and attempt confirmation
+- **Data:** Project-linked draft with multiple unmatched packing lines
+1. Save a confirmed list with unlinked items
+2. Update an existing list with an unlinked line
+3. Set status to confirmed and dispatched
+4. Open the detail page
 
-**Expected:** Both actual identities visible; invalid allocation not silently approved.
+**Expected:** Create, update and status changes succeed; unmatched lines stay unlinked; the detail page shows no mapping or automatic-check panel.
 
-**Evidence:** `tests/Feature/PackagingProjectComparisonTest.php#test_comparison_shows_the_actual_packing_catalog_and_linked_project_product`
+**Evidence:** `tests/Feature/PackagingProjectComparisonTest.php#test_unmapped_project_items_do_not_block_confirmation_or_show_check_panels`; `tests/Feature/PackagingProjectComparisonTest.php#test_unmapped_project_items_can_be_saved_as_confirmed_with_dynamic_row_keys`; `tests/Feature/PackagingProjectComparisonTest.php#test_invalid_project_links_remain_readiness_evidence_but_do_not_block_list_status`; `tests/Feature/PackagingProjectComparisonTest.php#test_unmapped_project_items_do_not_add_confirmation_mapping_checks`
+
+### IT-PACK-002 — Shared readiness retains mismatch evidence without a list-status gate
+
+**Priority:** P0 · **Requirement:** REQ-PACK · **Implementation:** linked executable evidence
+
+- **Preconditions:** F-PRODUCTS; packing groups and carton sizes; sender MissPack or third party
+- **Data:** Packing line with an absent or mismatched project-product association
+1. Inspect comparison evidence from the shared verifier
+2. Confirm the packaging list
+3. Open the detail page
+
+**Expected:** The shared readiness verifier reports unresolved identity while list status succeeds and the detail page has no comparison/check panel.
+
+**Evidence:** `tests/Feature/PackagingProjectComparisonTest.php#test_comparison_shows_the_actual_packing_catalog_and_linked_project_product`; `tests/Feature/PackagingProjectComparisonTest.php#test_invalid_project_links_remain_readiness_evidence_but_do_not_block_list_status`; `tests/Feature/PackagingProjectComparisonTest.php#test_project_description_differences_do_not_render_checks_or_block_confirmation`
 
 ### IT-PACK-003 — Print options remain per list and independent
 
@@ -873,31 +879,33 @@ Sources: `app/Http/Controllers/PackagingListController.php`, `app/Services/Packa
 
 **Evidence:** `tests/Feature/PackagingAllLabelsTest.php#test_all_formats_render_each_physical_carton_with_correct_data_and_audit_counts`; `tests/Feature/PackagingPrintSettingsTest.php#test_saving_only_changes_print_settings_and_returns_to_the_print_page`; `tests/Feature/PackagingPrintColumnsViewTest.php#test_print_headers_cells_spans_and_totals_follow_the_saved_selection`
 
-### IT-PACK-004 — Foreign project mapping is refused on save
+### IT-PACK-004 — Stale project-product links do not block a packing-list save
 
 **Priority:** P0 · **Requirement:** REQ-PACK · **Implementation:** linked executable evidence
 
 - **Preconditions:** F-PRODUCTS; packing groups and carton sizes; sender MissPack or third party
-- **Data:** Packing row with product belonging to another project
-1. Submit row mapping
-2. Inspect persisted list
+- **Data:** Packing row with a cancelled or other-project optional link
+1. Submit the row mapping
+2. Save the packaging list
+3. Inspect the persisted row
 
-**Expected:** Validation error; no invalid cross-project product linkage.
+**Expected:** The stale optional link is cleared; valid packing content and status are saved without a project-mapping validation error.
 
-**Evidence:** `tests/Feature/PackagingProjectComparisonTest.php#test_cancelled_or_foreign_project_selections_are_rejected_by_the_save_endpoint`
+**Evidence:** `tests/Feature/PackagingProjectComparisonTest.php#test_cancelled_or_foreign_project_selections_are_cleared_without_blocking_the_save`
 
-### IT-PACK-005 — Comparison escapes names and does not mutate
+### IT-PACK-005 — Packing detail omits check panels and escapes item text
 
 **Priority:** P0 · **Requirement:** REQ-PACK · **Implementation:** linked executable evidence
 
 - **Preconditions:** F-PRODUCTS; packing groups and carton sizes; sender MissPack or third party
-- **Data:** Names containing markup; matching comparison
-1. Render comparison
-2. Inspect HTML and DB
+- **Data:** Packing descriptions containing markup; project-linked list
+1. Render the packaging-list detail page
+2. Inspect escaped item text and visible panels
+3. Compare records before and after rendering
 
-**Expected:** Names escaped; comparison is read-only.
+**Expected:** Packing text is escaped; no project-comparison or automatic-check panel is rendered; rendering does not mutate packing records.
 
-**Evidence:** `tests/Feature/PackagingProjectComparisonTest.php#test_matched_identical_names_pass_without_review_and_comparison_does_not_change_records`; `tests/Feature/PackagingProjectComparisonTest.php#test_names_are_escaped_and_lists_without_a_project_do_not_display_a_false_check`
+**Evidence:** `tests/Feature/PackagingProjectComparisonTest.php#test_unmapped_products_are_not_rendered_as_check_panels_and_list_text_remains_escaped`; `tests/Feature/PackagingProjectComparisonTest.php#test_matched_identical_names_pass_without_review_and_comparison_does_not_change_records`
 
 ## Shipments, dispatch and delivery (`SHIP`)
 

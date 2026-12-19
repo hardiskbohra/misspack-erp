@@ -60,9 +60,9 @@ class PackagingListVerifier
             'project_identity', 'Project product identity',
             $comparison['unresolved'] > 0 ? 'fail' : ($comparison['review'] > 0 ? 'warning' : 'pass'),
             $comparison['unresolved'] > 0
-                ? $comparison['unresolved'].' packing line(s) need attention: '.$unmatched->take(6)->pluck('packing_description')->implode(', ').'. Compare Packing list product and Linked project product in the Project product comparison, then correct the mapping in Edit. You can save a draft while reviewing.'
+                ? $comparison['unresolved'].' packing line(s) could not be linked to an active project product: '.$unmatched->take(6)->pluck('packing_description')->implode(', ').'. Add an optional project-product link in Edit when project-level packed quantities are needed.'
                 : ($comparison['review'] > 0
-                    ? $comparison['review'].' packing label(s) differ from the linked project product. Review the side-by-side comparison; valid explicit links do not block confirmation.'
+                    ? $comparison['review'].' packing label(s) differ from the linked project product. This remains advisory readiness evidence; packing-list confirmation is not blocked.'
                     : ($list->project_id ? 'Every item line is matched to an active product in this project.' : 'This list is not marked for a project.'))
         );
         $checks[array_key_last($checks)]['unmatched_item_ids'] = $unmatched->pluck('item_id')->all();

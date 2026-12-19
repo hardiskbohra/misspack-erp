@@ -60,22 +60,21 @@
       select.disabled = !projectId;
       if (select.dataset.project !== projectId) {
         const chosen = select.value;
-        select.replaceChildren(new Option('Automatic match — select here if unresolved', ''));
+        select.replaceChildren(new Option('No project product link (optional)', ''));
         available.forEach(product => select.add(new Option(`${product.product_name} · ${product.sku || 'No SKU'} · ${product.unit} · #${product.id}`, product.id)));
-        if (chosen && !available.some(product => String(product.id) === chosen)) {
-          select.add(new Option(`Unavailable link #${chosen} — choose an active product in this project`, chosen));
-        }
-        if (chosen) select.value = chosen;
+        select.value = chosen && available.some(product => String(product.id) === chosen) ? chosen : '';
         select.dataset.project = projectId;
       }
       const item = select.closest('[data-item]');
       const packingName = item.querySelector('[name$="[item_description]"]')?.value || 'Unnamed packing line';
       const chosen = available.find(product => String(product.id) === select.value);
       const help = item.querySelector('[data-project-product-help]');
+      const staleLink = item.querySelector('[data-project-product-stale]');
+      if (staleLink) staleLink.hidden = Boolean(select.value);
       if (help) help.textContent = chosen
-        ? `Packing list: ${packingName}. Linked project product: ${chosen.product_name} (#${chosen.id}). Review any intentional label differences.`
-        : select.value ? `Packing list: ${packingName}. Link #${select.value} is unavailable in this project; choose an active project product.`
-        : (available.length ? `Packing list: ${packingName}. No explicit project product selected; automatic matching runs on save. Choose here if the check cannot match it.` : 'This project has no active products. Add its products before mapping the packing lines.');
+        ? `Packing list: ${packingName}. Linked project product: ${chosen.product_name} (#${chosen.id}) for project-level packed quantities and shipment readiness.`
+        : select.value ? `Packing list: ${packingName}. Link #${select.value} is unavailable in this project; clear it or choose an active project product. A project-product link is optional.`
+        : (available.length ? `Packing list: ${packingName}. No project product is linked. This line can still be saved and confirmed; choose a product only if project-level packing totals and shipment readiness should include it.` : 'This project has no active products to link. The packing list can still be saved and confirmed without a project-product link.');
     });
   }
 
