@@ -9,6 +9,8 @@ const verificationService=read('app/Services/PackagingListVerifier.php');
 const model=read('app/Models/PackagingListCarton.php');
 const listModel=read('app/Models/PackagingList.php');
 const controller=read('app/Http/Controllers/PackagingListController.php');
+const editHistory=read('app/Services/PackagingListEditHistory.php');
+const packagingFeatureTest=read('tests/Feature/PackagingProjectComparisonTest.php');
 const routes=read('routes/web.php');
 const form=read('resources/views/packaging_lists/form.blade.php');
 const print=read('resources/views/packaging_lists/print.blade.php');
@@ -34,6 +36,11 @@ check('nested input has bounds and at least one carton/item', /cartons.*min:1.*m
 check('nested persistence and aggregate recalculation are transactional', controller.includes('DB::transaction')&&controller.includes('$list->recalculate()'));
 check('server derives total quantity instead of trusting the browser', controller.includes("$item['total_quantity'] = round")&&read('resources/views/packaging_lists/partials/item-editor.blade.php').includes('data-total-qty readonly'));
 check('CRUD, print, duplicate and status routes exist without a manual verification endpoint', routes.includes("Route::resource('packaging-lists'")&&routes.includes("'packaging-lists.print'")&&routes.includes("'packaging-lists.duplicate'")&&routes.includes("'packaging-lists.status'")&&!routes.includes("'packaging-lists.verify'"));
+check('missing edit-history migration does not block packaging-list CRUD',
+    !controller.includes('Run the packaging-list edit-history migration before editing a list.')
+    && editHistory.includes('if (! $this->available()) {\n            return null;')
+    && form.includes('You can still save changes.')
+    && packagingFeatureTest.includes('test_packaging_list_crud_does_not_require_the_optional_edit_history_migration'));
 check('packing runs structured automatic content and project-identity checks', ['carton_specs','item_quantities','project_identity','serials','traceability','source_allocation','label_identity'].every(x=>verificationService.includes(`'${x}'`))&&!verificationService.includes('MANUAL_CHECKS'));
 check('current packing content is inspected automatically rather than fingerprint-approved manually', verificationService.includes('function inspect')&&controller.includes('$verifier->inspect($list)')&&controller.includes('assertReadyForStatus')&&!controller.includes('assertVerifiedForStatus'));
 check('confirmed and dispatched states run automatic structural checks', controller.includes("in_array($status, ['confirmed', 'dispatched']")&&controller.includes("$inspection['failed'] > 0")&&controller.includes('Automatic packing checks found issues'));

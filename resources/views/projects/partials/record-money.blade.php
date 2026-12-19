@@ -17,6 +17,7 @@
 @endphp
 <section class="master-tab-panel" id="project-panel-payments" role="tabpanel" aria-labelledby="project-tab-payments">
     <div class="project-blocks">
+        @include('projects.partials.financial-closure')
         <section class="master-card master-card--flat project-detail-card">
             <div class="master-section-head">
                 <div>

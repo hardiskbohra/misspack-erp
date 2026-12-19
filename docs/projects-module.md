@@ -87,12 +87,13 @@ button. It is now the shared record page:
   empty blocks are `master-empty-state`, tables are `master-table` inside
   `master-table-wrap` with scoped headers, and dialogs are the shared
   `.master-modal`, closed through `[data-close-modal]`.
-- **Published status and progress are administrator-managed.** On the overview,
-  an administrator with the `projects.override` permission may set or clear a
-  persistent status and/or progress value with a reason. The prior published value is retained so clearing
-  the override can restore it. Project create/edit forms cannot submit these
-  fields, and historical workflow recalculation never overwrites them. Closing is
-  a separate financial decision with an immutable source snapshot; it does not
+- **Published status and progress are administrator-managed.** An administrator
+  with the `projects.override` permission can set or clear a persistent status
+  and/or progress value from the compact **Admin controls** modal in the record
+  header. A reason is required, and the prior published value is retained so
+  clearing an override restores it. Project create/edit forms cannot submit these
+  fields, and historical workflow recalculation never overwrites them. Financial
+  closure is a separate decision with an immutable source snapshot; it does not
   settle invoices, bills or cash allocations. Health, priority and planning dates
   remain ordinary editable project metadata.
 - **Update URLs come from the server.** Each edit dialog carries
@@ -301,7 +302,7 @@ One screen is still outside this file's scope: the form
 (`projects/form.blade.php`, `pf-*`). The client's own view of a project is the
 login portal's screen (`client_portal/projects/show.blade.php`), which loads the
 portal's own sheets — there is no second, public copy of the record any more.
-Everything the record page renders is in scope. The overview owns administrator state controls and the financial-closure snapshot; shipment readiness and dispatch evidence are managed on the shipment, packaging and document surfaces.
+Everything the record page renders is in scope. The header opens administrator state controls in a compact modal, and the Payments tab owns the financial-closure snapshot; shipment readiness and dispatch evidence are managed on the shipment, packaging and document surfaces.
 
 ## Checks
 

@@ -4,6 +4,8 @@
 
 ## Project state
 
+- The record header opens a compact **Administrator controls** modal; status, progress and a short required reason are the only inputs. The modal is available from each project detail tab and only to users with `projects.override`.
+- The overview omits the Financial closure panel. The panel remains under **Payments**, where its source balances and audited close/reopen actions stay available.
 - Normal project creation/editing cannot mass-assign status, stage or progress. An administrator with `projects.override` may set or clear the permitted manual status/progress override through the project record, with a required reason and private audit history.
 - Clearing an override restores the recorded prior project state. Workflow recalculation remains separate and cannot write project-owned status, stage, progress or completion time.
 - The explicit `ProjectWorkflowExecution::start()` compatibility service remains available for an explicitly started legacy workflow, but neither full nor quick project creation invokes it and no internal workflow-start route remains.

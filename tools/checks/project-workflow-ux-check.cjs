@@ -6,6 +6,8 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const exists = file => fs.existsSync(path.join(root, file));
 const show = read('resources/views/projects/show.blade.php');
 const adminControls = read('resources/views/projects/partials/admin-controls.blade.php');
+const overview = read('resources/views/projects/partials/record-overview.blade.php');
+const payments = read('resources/views/projects/partials/record-money.blade.php');
 const closure = read('resources/views/projects/partials/financial-closure.blade.php');
 const shipment = read('resources/views/shipments/show.blade.php');
 const layout = read('resources/views/layouts/app.blade.php');
@@ -22,12 +24,20 @@ check('the project record has no workflow command-centre panel or internal contr
     && !show.includes('project-panel-workflow')
     && !adminControls.includes('workflow-action')
     && !exists('resources/views/projects/partials/record-workflow.blade.php'));
-check('administrator state is visibly separate, reasoned and permission-scoped',
+check('administrator state opens in a short, permission-scoped modal',
     adminControls.includes("canOverrideProjects()")
+    && adminControls.includes('class="master-modal project-admin-modal"')
+    && adminControls.includes('role="dialog"')
     && adminControls.includes('manual_status')
     && adminControls.includes('manual_progress_percent')
     && adminControls.includes('name="reason"')
-    && adminControls.includes('Administrator controls'));
+    && adminControls.includes('Save changes')
+    && show.includes('data-modal-open="project-admin-controls"')
+    && show.includes("projects.partials.admin-controls")
+    && !overview.includes("projects.partials.admin-controls"));
+check('financial closure is off overview and remains under Payments',
+    !overview.includes("projects.partials.financial-closure")
+    && payments.includes("projects.partials.financial-closure"));
 check('financial closure offers distinct confirmed close, outstanding and reopen actions',
     closure.includes("route('projects.closures.close'")
     && closure.includes("route('projects.closures.close-outstanding'")

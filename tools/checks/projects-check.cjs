@@ -464,14 +464,14 @@ check('every tab in the strip has a panel, and every panel a tab',
     && stripKeys.filter(key => key !== 'overview')
         .every(key => new RegExp(`'${key}' =>`).test(tallyBlock)));
 
-/* The button strip rendered all ten panels on every request and pushed the
-   active one into localStorage. A panel is a URL now: one per response, each
-   shareable, and a form posted from a tab returns to it through `back()`. */
+/* One tab panel is rendered per request. The global admin modal is also
+   included once, outside the tab chain, so it remains available on every tab. */
 check('one panel is rendered per request',
     !/data-tab-panel=/.test(showView)
     && !/pd-tab-(panel|btn)/.test(showView + recordViews + retiredViews)
     && !/function initTabs/.test(script)
-    && showIncludes.length === 10
+    && showIncludes.filter(name => name !== 'projects.partials.admin-controls').length === 10
+    && showIncludes.includes('projects.partials.admin-controls')
     && ['record-overview', 'record-products', 'record-money', 'record-shipments', 'record-documents',
         'record-invoices', 'record-comments', 'record-activity', 'record-logs', 'feedback-tab']
         .every(name => showIncludes.includes('projects.partials.' + name))

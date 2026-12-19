@@ -247,12 +247,12 @@ class ProjectController extends Controller
             }
         }
 
-        $financialClosureSnapshot = Schema::hasTable('project_financial_closures')
-            ? app(\App\Services\ProjectFinancialClosure::class)->snapshot($project)
-            : null;
-        $closureHistory = Schema::hasTable('project_financial_closures')
-            ? $project->financialClosures()->with('approver')->get()
-            : collect();
+        $financialClosureSnapshot = null;
+        $closureHistory = collect();
+        if ($tab === 'payments' && Schema::hasTable('project_financial_closures')) {
+            $financialClosureSnapshot = app(\App\Services\ProjectFinancialClosure::class)->snapshot($project);
+            $closureHistory = $project->financialClosures()->with('approver')->get();
+        }
 
         $cashflowCount = $project->relationLoaded('cashflowEntries') ? $project->cashflowEntries->count() : 0;
         if ($project->relationLoaded('cashflowAllocations')) {

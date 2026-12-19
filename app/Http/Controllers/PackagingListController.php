@@ -19,8 +19,8 @@ use App\Models\Vendor;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -137,16 +137,13 @@ class PackagingListController extends Controller
     {
         $data = $this->validated($request, $packagingList);
         $history = app(\App\Services\PackagingListEditHistory::class);
-        if (! $history->available()) {
-            throw ValidationException::withMessages([
-                'packaging_list' => 'Run the packaging-list edit-history migration before editing a list. No change was saved.',
-            ]);
-        }
+        $historyAvailable = $history->available();
+        $historyRecorded = false;
         $reason = trim((string) $request->input('change_reason', ''));
         $downstreamEvidence = [];
         $packingCheckWarnings = [];
 
-        DB::transaction(function () use ($request, $data, $packagingList, $verifier, $linker, $history, $reason, &$downstreamEvidence, &$packingCheckWarnings) {
+        DB::transaction(function () use ($request, $data, $packagingList, $verifier, $linker, $history, $historyAvailable, $reason, &$downstreamEvidence, &$packingCheckWarnings, &$historyRecorded) {
             $locked = $this->lockListAndProjects($packagingList, [$data['project_id'] ?? null]);
             $downstreamEvidence = $history->dispatchedEvidence($locked, true);
             if ($downstreamEvidence !== []) {
@@ -167,7 +164,7 @@ class PackagingListController extends Controller
                 }
             }
 
-            $before = $history->snapshot($locked, true);
+            $before = $historyAvailable ? $history->snapshot($locked, true) : null;
             app(\App\Services\SalesInvoiceLinkGuard::class)->lockPackingSources($data);
             $cartons = $data['cartons'];
             unset($data['cartons']);
@@ -187,19 +184,26 @@ class PackagingListController extends Controller
                 $packingCheckWarnings = collect($inspection['checks'])
                     ->where('status', 'fail')->pluck('message')->values()->all();
             }
-            $after = $history->snapshot($fresh, true);
-            if ($packingCheckWarnings !== []) {
-                $after['automatic_check_warnings'] = $packingCheckWarnings;
+            if ($historyAvailable) {
+                $after = $history->snapshot($fresh, true);
+                if ($packingCheckWarnings !== []) {
+                    $after['automatic_check_warnings'] = $packingCheckWarnings;
+                }
+                $historyRecorded = $history->record($fresh, $before ?? [], $after, $downstreamEvidence, $reason ?: null) !== null;
             }
-            $history->record($fresh, $before, $after, $downstreamEvidence, $reason ?: null);
         });
 
-        $redirect = redirect()->route('packaging-lists.show', $packagingList)
-            ->with('success', 'Packaging list updated successfully. An immutable before-and-after edit record was saved.');
+        $success = $historyRecorded
+            ? 'Packaging list updated successfully. An immutable before-and-after edit record was saved.'
+            : 'Packaging list updated successfully. Edit-history storage is unavailable, so no immutable before-and-after record was saved.';
+        $redirect = redirect()->route('packaging-lists.show', $packagingList)->with('success', $success);
         if ($downstreamEvidence !== []) {
             $shipments = collect($downstreamEvidence)->pluck('shipment_number')->filter()->unique()->implode(', ');
-            $warning = 'Packing content used by dispatched shipment(s) was changed. The previous content and allocation evidence were retained in edit history.'
-                .($shipments !== '' ? ' Affected: '.$shipments.'.' : '');
+            $warning = 'Packing content used by dispatched shipment(s) was changed.';
+            $warning .= $historyRecorded
+                ? ' The previous content and allocation evidence were retained in edit history.'
+                : ' Edit-history storage is unavailable, so no before-and-after snapshot was retained.';
+            $warning .= $shipments !== '' ? ' Affected: '.$shipments.'.' : '';
             if ($packingCheckWarnings !== []) {
                 $warning .= ' Current automatic packing checks need review: '.implode(' ', $packingCheckWarnings);
             }
@@ -528,6 +532,7 @@ class PackagingListController extends Controller
             'projectProducts' => ProjectProduct::where('status', '!=', 'cancelled')->orderBy('sort_order')->orderBy('id')
                 ->get(['id', 'project_id', 'product_id', 'product_name', 'sku', 'unit']),
             'statusOptions' => PackagingList::statusOptions(), 'modeOptions' => PackagingList::transportModeOptions(),
+            'editHistoryAvailable' => app(\App\Services\PackagingListEditHistory::class)->available(),
             'downstreamEvidence' => $list->exists
                 ? app(\App\Services\PackagingListEditHistory::class)->dispatchedEvidence($list)
                 : [],

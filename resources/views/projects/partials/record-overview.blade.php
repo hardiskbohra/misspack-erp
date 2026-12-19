@@ -5,8 +5,6 @@
 --}}
 <section class="master-tab-panel" id="project-panel-overview" role="tabpanel" aria-labelledby="project-tab-overview">
     <div class="project-blocks">
-        @include('projects.partials.admin-controls')
-        @include('projects.partials.financial-closure')
         <div class="project-detail-grid">
             <section class="master-card master-card--flat project-detail-card" aria-labelledby="project-snapshot-heading">
                 <div class="master-section-head">

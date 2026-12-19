@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\PackagingListProjectComparison;
 use App\Services\PackagingListVerifier;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class PackagingProjectComparisonTest extends TestCase
@@ -311,6 +312,43 @@ class PackagingProjectComparisonTest extends TestCase
             ->assertDontSee('Mark as Confirmed')->assertDontSee('data-confirm-title="Confirm packaging list"', false);
         $this->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])->assertForbidden();
         $this->assertSame('draft', $list->fresh()->status);
+    }
+
+    public function test_packaging_list_crud_does_not_require_the_optional_edit_history_migration(): void
+    {
+        Schema::dropIfExists('packaging_list_edit_histories');
+        $this->assertFalse(Schema::hasTable('packaging_list_edit_histories'));
+
+        $project = $this->project();
+        $product = $this->projectProduct($project, 'Amber bottle');
+        $list = $this->list($project);
+        $this->line($list, 'Original packing description', $product);
+
+        $this->get(route('packaging-lists.edit', $list))->assertOk()
+            ->assertSee('Edit history is unavailable.')
+            ->assertSee('You can still save changes.');
+
+        $update = $this->payload($list, [$product->id]);
+        $update['status'] = 'draft';
+        $update['cartons'][0]['items'][0]['item_description'] = 'Updated packing description';
+        $this->put(route('packaging-lists.update', $list), $update)
+            ->assertRedirect(route('packaging-lists.show', $list))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn ($message) => str_contains($message, 'updated successfully')
+                && str_contains($message, 'no immutable before-and-after record was saved'));
+        $this->assertSame('Updated packing description', $list->fresh()->cartons()->firstOrFail()->items()->firstOrFail()->item_description);
+        $this->get(route('packaging-lists.show', $list))->assertOk()->assertDontSee('Immutable edit history');
+
+        $create = $this->payload($list, [$product->id]);
+        $create['packing_number'] = 'MP/PL/26-27/998';
+        $create['status'] = 'draft';
+        $this->post(route('packaging-lists.store'), $create)->assertSessionHasNoErrors();
+        $created = PackagingList::query()->where('packing_number', $create['packing_number'])->firstOrFail();
+        $this->assertDatabaseHas('packaging_lists', ['id' => $created->id]);
+
+        $this->delete(route('packaging-lists.destroy', $created))
+            ->assertRedirect(route('packaging-lists.index'));
+        $this->assertDatabaseMissing('packaging_lists', ['id' => $created->id]);
     }
 
     public function test_dispatched_packing_evidence_blocks_status_and_deletion_but_allows_acknowledged_content_edits_with_history(): void

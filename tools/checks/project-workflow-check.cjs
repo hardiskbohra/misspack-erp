@@ -63,7 +63,7 @@ check('administrator state controls are permission-checked, audited and serializ
 check('project closure snapshots are financial-only and workflow independent',
     closure.includes("'open_operational_steps' => []")
     && closure.includes("'workflow_retired' => true")
-    && closure.includes("'operationally_ready' => true")
+    && closure.includes("$snapshot['operationally_ready'] = true")
     && routeNames.includes('projects.closures.close')
     && routeNames.includes('projects.closures.close-outstanding')
     && routeNames.includes('projects.closures.reopen'));

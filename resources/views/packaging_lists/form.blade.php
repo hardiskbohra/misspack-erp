@@ -29,6 +29,12 @@
         <div><h1>{{ $list->exists ? 'Edit Packaging List' : 'New Packaging List' }}</h1><div class="master-breadcrumb"><a href="{{ url('/') }}">Home</a><span>•</span><a href="{{ route('packaging-lists.index') }}">Packaging Lists</a><span>•</span><span class="active">{{ $list->exists ? $list->packing_number : 'New' }}</span></div></div>
     </header>
     @if($errors->any())<div class="master-alert error"><strong>Please correct the highlighted information.</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+    @if ($list->exists && ! ($editHistoryAvailable ?? false))
+        <div class="master-alert warning" role="status">
+            <strong>Edit history is unavailable.</strong>
+            <span>You can still save changes. The optional edit-history migration is not installed, so no immutable before-and-after record will be created.</span>
+        </div>
+    @endif
     <form id="packagingListForm" method="POST" action="{{ $list->exists ? route('packaging-lists.update',$list) : route('packaging-lists.store') }}" class="master-card master-card--flat master-form-card">
         @csrf @if($list->exists) @method('PUT') @endif
         @if (! empty($downstreamEvidence))
@@ -36,7 +42,7 @@
                 <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
                 <div>
                     <strong>This packing content is evidence for dispatched shipments.</strong>
-                    <span>Saving will replace carton and item rows. The dispatched shipment and delivery records will not be changed, but their live packing allocations will be detached. A durable before-and-after snapshot, including the current allocations, will be saved.</span>
+                    <span>Saving will replace carton and item rows. The dispatched shipment and delivery records will not be changed, but their live packing allocations will be detached. @if ($editHistoryAvailable ?? false) A durable before-and-after snapshot, including the current allocations, will be saved. @else Edit-history storage is unavailable, so no immutable before-and-after snapshot will be retained. @endif</span>
                     <ul>
                         @foreach (collect($downstreamEvidence)->groupBy('shipment_number') as $shipmentNumber => $allocations)
                             <li>{{ $shipmentNumber ?: 'Shipment #'.($allocations->first()['shipment_id'] ?? 'unknown') }} · {{ $allocations->count() }} allocation(s)</li>

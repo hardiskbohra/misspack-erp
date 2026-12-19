@@ -9,9 +9,7 @@ use App\Models\PackagingListItem;
 use App\Models\Shipment;
 use App\Models\ShipmentPackingAllocation;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Validation\ValidationException;
 
 /** Immutable before/after evidence for changes to an issued packaging list. */
 class PackagingListEditHistory
@@ -150,12 +148,8 @@ class PackagingListEditHistory
 
     public function snapshot(PackagingList $list, bool $lockSources = false): array
     {
-        if (! $this->available()) {
-            throw ValidationException::withMessages([
-                'packaging_list' => 'Run the packaging-list edit-history migration before editing a list. No change was saved.',
-            ]);
-        }
-
+        // Snapshot capture reads the existing packing rows only. It deliberately
+        // does not require the optional edit-history table to be installed.
         $cartonQuery = PackagingListCarton::query()
             ->where('packaging_list_id', $list->id)
             ->orderBy('sort_order')->orderBy('id');
@@ -195,11 +189,11 @@ class PackagingListEditHistory
         array $after,
         array $downstreamEvidence,
         ?string $reason
-    ): EditHistory {
+    ): ?EditHistory {
+        // History is an optional audit enhancement. Missing migration must not
+        // prevent a normal packaging-list save from completing.
         if (! $this->available()) {
-            throw ValidationException::withMessages([
-                'packaging_list' => 'Run the packaging-list edit-history migration before editing a list. No change was saved.',
-            ]);
+            return null;
         }
 
         $actor = Auth::user();

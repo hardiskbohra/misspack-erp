@@ -98,4 +98,3 @@ Seed: one draft tax invoice with a client whose card has an accounts-desk e-mail
 | MC-SEND-07 | List page row menu | **Email to client** straight from an invoice row | Same dialog, defaults for *that* row's invoice — never the previous row's leftovers |
 | MC-SEND-08 | Mailer down (or log driver) | Send from the record page | Flash carries the transport's reason; the card shows a red **Failed** event with the reason; the office bell pops an accounts-desk briefing and resolvability in the notification centre |
 | MC-SEND-09 | Delivery-receipt-style regression: dialog at 375px | Open the compose dialog on a phone width | Fields full-width, Send it reachable above the safe area — same sheet discipline as the delivery receipt |
-

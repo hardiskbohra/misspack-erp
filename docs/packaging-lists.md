@@ -377,6 +377,19 @@ new permission is needed; existing Operations view/manage permissions apply.
 valid label differences, invalid/cancelled links, confirmation and draft saves, dynamic
 row errors, explicit mapping, and output escaping.
 
+### Optional immutable edit history
+
+The `packaging_list_edit_histories` table stores immutable before/after snapshots for
+packaging-list edits. It is an optional audit enhancement, not a prerequisite for creating,
+viewing, updating, or deleting a list. If its migration is absent, ordinary list operations
+remain available and the save confirmation says that no immutable edit record was saved.
+The edit screen also explains the limitation. Existing safeguards for lists used by
+dispatched shipments still apply; when an acknowledged content edit is permitted without
+the table, the screen and result warning explicitly say that the previous snapshot could
+not be retained. Apply the edit-history migration to restore persistent snapshots.
+
+`PackagingProjectComparisonTest::test_packaging_list_crud_does_not_require_the_optional_edit_history_migration`
+checks create/read/update/delete behavior without that table.
 
 ### Draft confirmation reminder
 

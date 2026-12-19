@@ -27,9 +27,10 @@ shipments, delivery receipts and feedback remain managed in their own modules.
 Project status and progress are project-owned, informational fields. Normal
 project create/edit and tracking forms cannot submit them. An administrator with
 the `projects.override` permission can set or clear the permitted status and
-progress value from the project overview, with a required reason. The previous value is stored when
-an override is first applied, so clearing it can restore that value. Each change
-writes a private `admin_state_changed` audit log with before/after values.
+progress value from the compact **Admin controls** modal in the project header.
+A reason is required. The previous value is stored when an override is first
+applied, so clearing it can restore that value. Each change writes a private
+`admin_state_changed` audit log with before/after values.
 
 Historical workflow calculations may continue to refresh their own workflow
 snapshot, but they do not overwrite `projects.status`, `projects.stage`,
@@ -37,9 +38,10 @@ snapshot, but they do not overwrite `projects.status`, `projects.stage`,
 
 ## Financial closure
 
-The project overview displays a live financial snapshot assembled from active
-sales documents, vendor bills, their receipts/payments and project-attributable
-unallocated cash. Currency totals remain separate; they are never netted or
+The project **Payments** tab displays a live financial snapshot assembled from
+active sales documents, vendor bills, their receipts/payments and project-attributable
+unallocated cash. It is kept off the overview so the overview stays focused on the
+project summary. Currency totals remain separate; they are never netted or
 converted. The snapshot records source identities and a SHA-256 fingerprint.
 It is independent of operational workflow readiness and can be taken for a
 project with no workflow instance.

@@ -117,8 +117,11 @@ class ProjectAdminControlsTest extends TestCase
         $this->assertSame(73, $this->project->fresh()->progress_percent);
         $this->assertSame($calculatedBefore, $workflow->fresh()->calculated_progress);
         $this->get('/projects/'.$this->project->id)->assertOk()
-            ->assertSee('73%')->assertSee('Administrator-set')->assertSee('Financial closure')
-            ->assertDontSee('Workflow command centre');
+            ->assertSee('73%')->assertSee('Administrator-set')->assertSee('Administrator controls')
+            ->assertSee('data-modal-open="project-admin-controls"', false)
+            ->assertDontSee('Financial closure')->assertDontSee('Workflow command centre');
+        $this->get('/projects/'.$this->project->id.'?tab=payments')->assertOk()
+            ->assertSee('Financial closure');
 
         $log = $this->project->logs()->where('event_type', 'admin_state_changed')->firstOrFail();
         $this->assertSame($this->admin->id, $log->user_id);
@@ -217,7 +220,7 @@ class ProjectAdminControlsTest extends TestCase
 
         app(ProjectWorkflowExecution::class)->recalculate($this->project->workflow->fresh());
         $this->assertSame(ProjectFinancialClosure::TYPE_OUTSTANDING, $this->project->fresh()->status);
-        $this->get('/projects/'.$this->project->id.'?tab=workflow')->assertOk()
+        $this->get('/projects/'.$this->project->id.'?tab=payments')->assertOk()
             ->assertSee('Closed with outstanding financials')->assertSee('remain active')
             ->assertDontSee('Workflow command centre');
         $this->closeOutstanding()->assertSessionHasErrors('closure');

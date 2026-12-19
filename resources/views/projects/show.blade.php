@@ -79,8 +79,17 @@
                 <a href="{{ route('projects.edit', $project) }}" class="master-btn master-btn-primary">
                     <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit project
                 </a>
+                @if (auth()->user()?->canOverrideProjects())
+                    <button type="button" class="master-btn master-btn-soft"
+                        data-modal-open="project-admin-controls" aria-haspopup="dialog"
+                        aria-controls="project-admin-controls">
+                        <i class="fa-solid fa-sliders" aria-hidden="true"></i> Admin controls
+                    </button>
+                @endif
             </nav>
         </header>
+
+        @include('projects.partials.admin-controls')
 
         @include('cashflows.partials.unallocated-party-alert', [
             'unallocatedTitle' => 'Unallocated project cash',
