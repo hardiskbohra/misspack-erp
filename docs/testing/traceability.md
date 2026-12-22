@@ -13,7 +13,7 @@ One row is a test design requirement, **not a measured coverage percentage**. A 
 | REQ-PROJECT | Project master, product lanes and administrator state | 3 | 7 | 4 |
 | REQ-WORKFLOW | Historical workflow calculations, readiness and financial closure | 3 | 11 | 11 |
 | REQ-QC | Historical quality-inspection evidence and shipment readiness | 3 | 3 | 3 |
-| REQ-PACK | Packaging lists, verification and print labels | 3 | 5 | 4 |
+| REQ-PACK | Packaging lists, verification and print labels | 3 | 5 | 5 |
 | REQ-SHIP | Shipments, dispatch and delivery | 4 | 16 | 15 |
 | REQ-SALES | Proformas, cash invoices and tax invoices | 3 | 39 | 39 |
 | REQ-PURCHASE | Purchase documents and vendor settlement | 4 | 12 | 11 |

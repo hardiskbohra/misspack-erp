@@ -565,7 +565,7 @@ class ShipmentController extends Controller
         }
     }
 
-    /** Product identity and positive quantities remain hard checks at first dispatch. */
+    /** Product identity and positive quantities remain hard checks for every present line at first dispatch. */
     private function assertTrackingAuthorization(array $assessment): void
     {
         $blockingIssues = (array) ($assessment['blocking_issues'] ?? []);
@@ -940,7 +940,9 @@ class ShipmentController extends Controller
             'attachment_photos.*' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp,gif', 'max:8192'],
 
             'items' => ['nullable', 'array'],
-            'items.*.project_product_id' => ['bail', Rule::requiredIf(fn () => filled($request->input('project_id'))), 'nullable', 'integer', Rule::exists('project_products', 'id')->where(fn ($query) => $query->where('project_id', $request->input('project_id')))],
+            // A project shipment may include manually entered lines outside
+            // the project's product catalogue; any chosen link stays scoped.
+            'items.*.project_product_id' => ['bail', 'nullable', 'integer', Rule::exists('project_products', 'id')->where(fn ($query) => $query->where('project_id', $request->input('project_id')))],
             'items.*.product_name' => ['required', 'string', 'max:255'],
             'items.*.sku' => ['nullable', 'string', 'max:255'],
             'items.*.hs_code' => ['nullable', 'string', 'max:255'],
@@ -952,7 +954,6 @@ class ShipmentController extends Controller
             'items.*.gross_weight' => ['nullable', 'numeric', 'min:0', 'max:999999999.999', 'decimal:0,3'],
             'items.*.description' => ['nullable', 'string'],
         ], [
-            'items.*.project_product_id.required' => 'Select the matching project product for each shipment line.',
             'items.*.project_product_id.exists' => 'A selected product does not belong to this project. Choose it again.',
         ], [
             'items.*.project_product_id' => 'shipment product',

@@ -73,6 +73,10 @@ check('current shipment assessment keeps identity and quantity as explicit block
     && dispatch.includes("is not linked to a project product.', true")
     && dispatch.includes("must have a positive shipment quantity.', true")
     && dispatch.includes("does not belong to this project. Choose the matching project product.', true"));
+check('empty shipment product lists warn without blocking status changes',
+    dispatch.includes('if ($lineCount === 0)')
+    && dispatch.includes("$addIssue('No shipment product lines are recorded. Add them if this shipment carries goods.');")
+    && !dispatch.includes("$addIssue('Add at least one project product line with a positive quantity before dispatch.', true)"));
 check('shipment updates block only classified issues and flash advisory readiness separately',
     shipmentController.includes("$blockingIssues = (array) ($assessment['blocking_issues'] ?? [])")
     && shipmentController.includes("'status' => implode(' ', $blockingIssues)")

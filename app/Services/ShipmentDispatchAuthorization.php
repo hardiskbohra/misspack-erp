@@ -228,7 +228,7 @@ class ShipmentDispatchAuthorization
             ];
         }
         if ($lineCount === 0) {
-            $addIssue('Add at least one project product line with a positive quantity before dispatch.', true);
+            $addIssue('No shipment product lines are recorded. Add them if this shipment carries goods.');
         }
 
         $paperwork = $this->documents->summary($shipment, $lockSources);

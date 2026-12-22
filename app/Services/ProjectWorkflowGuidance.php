@@ -125,7 +125,7 @@ class ProjectWorkflowGuidance
             'dispatch_approved', 'shipment_dispatched' => $dispatchShipment
                 ? $this->recipe(
                     'Review dispatch readiness for '.$dispatchShipment->shipment_number,
-                    'Confirmed packing, quality, client-approval and document checks remain advisory. The first dispatch still requires valid project-product identity and positive quantities.',
+                    'Confirmed packing, quality, client-approval and document checks remain advisory. Any product lines present still need valid project-product identity and positive quantities for first dispatch; an empty product list remains a readiness warning, not a status blocker.',
                     'Open shipment', route('shipments.show', $dispatchShipment),
                     ['Review the shipment readiness warning.', 'Confirm the linked Packaging List and project documents.', 'Correct any product identity or quantity error before the first dispatch.'],
                     'Shipment readiness', false, 'shipments'

@@ -453,16 +453,15 @@ Sources: `app/Http/Controllers/PackagingListController.php`, `app/Services/Packa
 
 **Expected:** Carton weight counted once; both item quantities retained.
 
-### UT-PACK-003 — Shared readiness can represent product identity mismatches
+### UT-PACK-003 — Product identity mismatch is explicit
 
 **Priority:** P0 · **Requirement:** REQ-PACK · **Implementation:** planned
 
 - **Preconditions:** F-PRODUCTS; packing groups and carton sizes; sender MissPack or third party
 - **Data:** Project product A; packing item linked to B
-1. Inspect project and packing identities through the shared readiness service
-2. Confirm the packaging list without opening a comparison panel
+1. Compare project and packing identities
 
-**Expected:** Readiness evidence identifies A and linked B; that evidence does not gate packaging-list create, update or status transitions.
+**Expected:** Result includes actual A and linked B with mismatch highlighted.
 
 ## Shipments, dispatch and delivery (`SHIP`)
 

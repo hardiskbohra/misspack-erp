@@ -83,10 +83,14 @@ packing allocation or completion record.
 
 The following remain blocking on the first dispatch / status update:
 
-- every shipment line must have a direct project-product identity belonging to
-  the same project and referring to an active product;
-- every line must have a positive quantity, and there must be at least one valid
-  line.
+- every shipment line that is present must have a direct project-product
+  identity belonging to the same project and referring to an active product;
+- every present line must have a positive quantity.
+
+A shipment with no product lines can still change status. Its empty product list
+is reported as an advisory readiness warning; staff should add product lines if
+the shipment carries goods. Product identity and positive-quantity checks remain
+blocking for any lines that are present.
 
 Missing or incomplete readiness evidence is reported as a warning while the
 shipment status remains saveable. This includes a missing/unconfirmed linked

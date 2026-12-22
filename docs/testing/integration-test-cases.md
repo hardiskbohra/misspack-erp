@@ -852,7 +852,7 @@ Sources: `app/Http/Controllers/PackagingListController.php`, `app/Services/Packa
 
 ### IT-PACK-002 — Shared readiness retains mismatch evidence without a list-status gate
 
-**Priority:** P0 · **Requirement:** REQ-PACK · **Implementation:** linked executable evidence
+**Priority:** P0 · **Requirement:** REQ-PACK · **Implementation:** partial evidence
 
 - **Preconditions:** F-PRODUCTS; packing groups and carton sizes; sender MissPack or third party
 - **Data:** Packing line with an absent or mismatched project-product association
@@ -879,7 +879,7 @@ Sources: `app/Http/Controllers/PackagingListController.php`, `app/Services/Packa
 
 **Evidence:** `tests/Feature/PackagingAllLabelsTest.php#test_all_formats_render_each_physical_carton_with_correct_data_and_audit_counts`; `tests/Feature/PackagingPrintSettingsTest.php#test_saving_only_changes_print_settings_and_returns_to_the_print_page`; `tests/Feature/PackagingPrintColumnsViewTest.php#test_print_headers_cells_spans_and_totals_follow_the_saved_selection`
 
-### IT-PACK-004 — Stale project-product links do not block a packing-list save
+### IT-PACK-004 — Stale project-product links are cleared without blocking a packing-list save
 
 **Priority:** P0 · **Requirement:** REQ-PACK · **Implementation:** linked executable evidence
 

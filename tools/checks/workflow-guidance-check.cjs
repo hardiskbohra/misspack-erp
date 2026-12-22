@@ -27,9 +27,10 @@ check('dispatch guidance opens the shipment or creates a partial shipment in Pla
     guidance.includes("route('shipments.show', $dispatchShipment)")
     && guidance.includes("route('shipments.create', $context)")
     && guidance.includes('Review the shipment readiness warning'));
-check('dispatch evidence remains advisory except for product identity and quantity',
+check('dispatch evidence remains advisory except for product identity and quantity on present lines',
     guidance.includes('remain advisory')
-    && guidance.includes('valid project-product identity and positive quantities')
+    && guidance.includes('Any product lines present still need valid project-product identity and positive quantities')
+    && guidance.includes('an empty product list remains a readiness warning, not a status blocker')
     && dispatch.includes('blocking_issues')
     && dispatch.includes("must have a positive shipment quantity.', true"));
 check('mandatory dispatch document requirements remain defined in the shipment source',

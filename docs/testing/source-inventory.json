@@ -891,6 +891,14 @@
       ]
     },
     {
+      "file": "tests/Integration/ShipmentCustomProductTest.php",
+      "methods": [
+        "test_project_shipment_can_save_known_and_custom_product_lines_together",
+        "test_project_shipment_without_product_lines_can_still_change_status",
+        "test_explicit_project_product_link_must_belong_to_the_selected_project"
+      ]
+    },
+    {
       "file": "tests/Integration/ShipmentDetailTabsCommentsTest.php",
       "methods": [
         "test_record_sections_are_bookmarkable_tabs_and_only_the_selected_panel_renders",
