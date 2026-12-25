@@ -46,20 +46,19 @@ class CashflowAttachmentController extends Controller
     public function index(Request $request): View
     {
         $filters = $this->filters($request);
+        $documents = $this->query($filters)->paginate(50)->withQueryString();
+        $unlinkedCount = $this->query(array_merge($filters, ['state' => 'unlinked']))->count();
 
         return view('cashflows.documents', [
-            'documents' => $this->query($filters)->paginate(50)->withQueryString(),
+            'documents' => $documents,
+            'documentCount' => $documents->total(),
             'documentTypeOptions' => CashflowAttachment::documentTypeOptions(),
             'partyOptions' => $this->partyOptions(),
             'currencyOptions' => $this->currencyOptions(),
-            'dateRanges' => DateRanges::presets(),
             'dateRangeLabels' => DateRanges::LABELS,
             'activeRange' => DateRanges::keyOf($filters['dateFrom'], $filters['dateTo']),
-            'chipCounts' => $this->chipCounts($filters),
             'missingCount' => $this->missingCount($filters),
-            /* the same number the "Not matched" chip carries, so the card and
-               the chip can never disagree about how much is still unclaimed */
-            'unlinkedCount' => $this->chipCounts($filters)['unlinked'],
+            'unlinkedCount' => $unlinkedCount,
             'totalSize' => (int) $this->query($filters)->sum('file_size'),
             ...$filters,
         ]);
@@ -196,7 +195,7 @@ class CashflowAttachmentController extends Controller
             'title' => ['nullable', 'string', 'max:255'],
             'party_name' => ['nullable', 'string', 'max:255'],
             'document_date' => ['nullable', 'date'],
-            'amount' => ['nullable', 'numeric', 'min:0'],
+            'amount' => ['nullable', 'numeric', 'decimal:0,3', 'min:0'],
             'currency' => ['nullable', Rule::in($this->currencyKeys())],
             'attachments' => ['required', 'array'],
             'attachments.*' => ['required', 'file', 'max:20480'],
@@ -298,8 +297,8 @@ class CashflowAttachmentController extends Controller
     /**
      * Which month a document belongs to: its own date when it has one — that is
      * the date written on the bill — otherwise the entry's date, otherwise the
-     * day it was filed. The same rule the row prints, so the period chips and
-     * the rows can never disagree about a document's month.
+     * day it was filed. The same rule the row prints, so the period applied
+     * summary and the rows can never disagree about a document's month.
      */
     private function applyPeriod($query, ?string $from, ?string $to): void
     {
@@ -335,38 +334,8 @@ class CashflowAttachmentController extends Controller
     }
 
     /**
-     * One count per chip, each measured with the chip's own filter applied and
-     * everything else left alone — the number on a chip is the number of rows
-     * clicking it would show.
-     *
-     * @return array<string, int>
-     */
-    private function chipCounts(array $filters): array
-    {
-        $base = array_merge($filters, [
-            'state' => 'all',
-            'dateFrom' => null,
-            'dateTo' => null,
-        ]);
-
-        $count = fn (array $overrides) => $this->query(array_merge($base, $overrides))->count();
-
-        $counts = [
-            'all' => $count([]),
-            'linked' => $count(['state' => 'linked']),
-            'unlinked' => $count(['state' => 'unlinked']),
-        ];
-
-        foreach (DateRanges::presets() as $key => $range) {
-            $counts[$key] = $count(['dateFrom' => $range['from'], 'dateTo' => $range['to']]);
-        }
-
-        return $counts;
-    }
-
-    /**
-     * Entries in the same period that still have no document — handed to the
-     * ledger's "Missing documents" chip, so the archive and the ledger can
+     * Entries in the same period that still have no document — matching the
+     * ledger's advanced "Missing documents" filter, so archive and ledger
      * never disagree about what is outstanding. A document filed on its own is
      * not attached to an entry, so it does not answer this question.
      */
@@ -478,7 +447,7 @@ class CashflowAttachmentController extends Controller
                 $document->displayDate()?->format('Y-m-d') ?? '',
                 $document->documentTypeLabel(),
                 $document->partyLabel(),
-                $document->amount !== null ? number_format((float) $document->amount, 2, '.', '') : '',
+                $document->amount !== null ? \App\Helpers\CommonHelper::decimal($document->amount) : '',
                 $document->currency ?: '',
                 $entry?->particular ?? 'Not matched to an entry',
                 $entry?->invoice_bill_number ?? '',

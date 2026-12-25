@@ -1367,6 +1367,187 @@ body.gs-open { overflow: hidden; }
     .topbar-actions > .theme-form { display: none; }
 }
 
+/* A filter card without applied chips has no visible content; keep its drawer
+   form in the document while removing the empty card box. */
+.list-topbar-filter-card--empty {
+    display: contents;
+}
+
 /* Icon-only reporting actions retain a mobile access path without expanding the bar. */
 .topbar-page-actions--compact{flex:0 0 auto;margin-left:4px}
 @media(max-width:600px){.topbar-page-actions.topbar-page-actions--compact{display:flex}}
+
+/* Shipment advice stays visible after navigation and needs no JavaScript. */
+.shipment-balance-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin: 0 0 16px;
+    padding: 14px 16px;
+    border: 1px solid color-mix(in srgb, var(--master-orange, #f59e0b) 42%, var(--mc-border));
+    border-left: 4px solid var(--master-orange, #f59e0b);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--master-orange, #f59e0b) 9%, var(--mc-card));
+    color: var(--mc-text);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.shipment-balance-warning-icon {
+    display: grid;
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--master-orange, #f59e0b);
+    color: #332000;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1;
+}
+.shipment-balance-warning strong { display: block; font-weight: 700; }
+.shipment-balance-warning p { margin: 3px 0 0; }
+.shipment-balance-warning ul { margin: 6px 0 0; padding-left: 20px; }
+.shipment-balance-warning li + li { margin-top: 3px; }
+
+/* Local list search and filter actions live with the page title, not in a card
+   below the dashboard figures. The drawer itself remains in its form in the
+   document body, and the search controls associate with that form by id. */
+.topbar-page-actions--filters {
+    flex: 1 1 auto;
+    max-width: min(920px, 68vw);
+}
+
+.topbar-page-actions--filters .list-topbar-controls {
+    display: flex;
+    flex: 1 1 250px;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.list-topbar-search {
+    position: relative;
+    flex: 1 1 220px;
+    width: min(260px, 24vw);
+    min-width: 150px;
+    max-width: 280px;
+}
+
+.list-topbar-search .master-input {
+    width: 100%;
+    height: 40px;
+    padding: 8px 42px 8px 12px;
+    border-radius: 11px;
+    font-size: 12.5px;
+}
+
+.list-topbar-search .master-input::-webkit-search-cancel-button {
+    margin-right: 30px;
+}
+
+.list-topbar-search-submit {
+    position: absolute;
+    top: 50%;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    padding: 0;
+    transform: translateY(-50%);
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--mc-text-3);
+    cursor: pointer;
+}
+
+.list-topbar-search-submit:hover {
+    background: var(--mc-card-soft);
+    color: var(--master-primary);
+}
+
+.list-topbar-search-submit:focus-visible {
+    outline: 2px solid var(--master-primary);
+    outline-offset: 1px;
+}
+
+.topbar-page-actions--filters .list-topbar-controls .core-filter-trigger {
+    flex: 0 0 40px;
+    width: 40px;
+    min-width: 40px;
+    min-height: 40px;
+}
+
+@media (max-width: 1100px) {
+    .topbar {
+        height: auto;
+        min-height: var(--topbar-height);
+        flex-wrap: wrap;
+        row-gap: 8px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+    }
+
+    .topbar-title {
+        order: 1;
+        flex: 1 1 auto;
+    }
+
+    .topbar-actions {
+        order: 2;
+        margin-left: auto;
+    }
+
+    .topbar-spacer {
+        display: none;
+    }
+
+    .topbar-page-actions--filters {
+        display: flex;
+        order: 3;
+        flex: 1 0 100%;
+        width: 100%;
+        max-width: none;
+        margin: 0;
+    }
+
+    .topbar-page-actions--filters .list-topbar-controls {
+        flex: 1 1 auto;
+    }
+
+    .list-topbar-search {
+        width: auto;
+        max-width: 420px;
+    }
+}
+
+@media (max-width: 600px) {
+    .topbar {
+        min-height: 112px;
+        align-content: center;
+        padding: 8px 12px;
+    }
+
+    .topbar-page-actions.topbar-page-actions--filters {
+        display: flex;
+        flex: 1 0 100%;
+    }
+
+    .topbar-page-actions--filters > .master-btn {
+        display: none;
+    }
+
+    .topbar-page-actions--filters .list-topbar-controls {
+        width: 100%;
+    }
+
+    .list-topbar-search {
+        flex: 1 1 auto;
+        max-width: none;
+    }
+}

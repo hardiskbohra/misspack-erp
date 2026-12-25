@@ -10,8 +10,8 @@ use Illuminate\Support\Facades\Route;
  * Turns an internal gate key into a plain-language next action.
  *
  * The coordinator should not need to know which ERP module owns a source fact.
- * Each recipe explains the source record, links to a project-prefilled workspace
- * and says what the workflow will verify after that record is saved.
+ * Recipes link to the current project or operational records; legacy workflow
+ * history remains advisory and is not an internal action surface.
  */
 class ProjectWorkflowGuidance
 {
@@ -20,34 +20,57 @@ class ProjectWorkflowGuidance
         $step->loadMissing('workflow.project', 'product');
         $project = $step->workflow->project;
         $product = $step->product;
-        $projectWorkflow = route('projects.show', ['project' => $project, 'tab' => 'workflow']).'#workflow-actions';
-        $projectProducts = route('projects.show', ['project' => $project, 'tab' => 'workflow']).'#workflow-products';
-        $commercial = route('projects.show', ['project' => $project, 'tab' => 'workflow']).'#workflow-commercial';
-        $context = ['project_id' => $project->id, 'return_to' => $projectWorkflow];
+        $projectRecord = route('projects.show', $project);
+        $projectProducts = route('projects.show', ['project' => $project, 'tab' => 'products']);
+        $commercial = route('projects.show', ['project' => $project, 'tab' => 'invoices']);
+        $context = ['project_id' => $project->id, 'return_to' => $projectRecord];
         $planningShipment = in_array($step->step_key, ['dispatch_approved', 'shipment_dispatched'], true)
             ? $project->shipments()->where('status', Shipment::STATUS_PLANNING)->latest('id')->first()
             : null;
+        $dispatchShipment = $planningShipment;
+        $staleDispatchSnapshot = false;
+        if ($step->step_key === ShipmentDispatchAuthorization::GATE_KEY) {
+            // A project has one current dispatch gate, whose evidence may
+            // belong to a shipment that has already left Planning.
+            $current = $step->workflow->evaluations()->whereNull('project_product_id')
+                ->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->latest('evaluated_at')->latest('id')->first();
+            $shipmentId = (int) data_get($current?->details, 'shipment_id', 0);
+            if ($shipmentId > 0) {
+                $dispatchShipment = $project->shipments()->whereKey($shipmentId)
+                    ->whereIn('status', array_merge([Shipment::STATUS_PLANNING], Shipment::dispatchedStatuses()))->first();
+                $staleDispatchSnapshot = ! $dispatchShipment;
+            }
+        }
+        if ($staleDispatchSnapshot) {
+            return $this->recipe(
+                'Review the previous dispatch check',
+                'This check refers to a shipment that is no longer active in this project. It has not been reassigned to another shipment.',
+                'Open project shipments', route('projects.show', ['project' => $project, 'tab' => 'shipments']),
+                ['Review the shipment referenced by the check.', 'Use the readiness warning on an active shipment to identify advisory evidence gaps.', 'Correct product identity or quantity errors on the active shipment itself.'],
+                'Shipment', false, 'shipments'
+            );
+        }
 
         return match ($step->step_key) {
             'project_setup' => $this->recipe(
-                'Complete the project setup',
-                'Confirm the coordinator, dates, client and execution scope, then mark setup complete in History & controls.',
+                'Review project setup',
+                'Confirm the project coordinator, dates, client and execution scope on the project record.',
                 'Edit project', route('projects.edit', $project),
-                ['Confirm the project coordinator.', 'Check target dates and scope.', 'Return and complete the setup control.'],
-                'Project record', false, 'history'
+                ['Confirm the project coordinator.', 'Check target dates and scope.', 'Save any required project-record changes.'],
+                'Project record', false, 'overview'
             ),
             'commercial_baseline' => $this->recipe(
-                'Create or select the Proforma Invoice',
-                'The workflow needs one project Proforma as its commercial baseline before it can calculate advance and dispatch terms.',
-                'Create Proforma', route('sales-invoices.create', ['type' => 'proforma'] + $context),
-                ['Create the Proforma with this project selected.', 'Set advance and balance-before-dispatch terms.', 'Return here and choose it in Coordinator report.'],
-                'Sales invoice', false, 'commercial'
+                'Review the project Proforma Invoice',
+                'Use the project invoice list to confirm the current commercial document and its terms.',
+                'Open project invoices', $commercial,
+                ['Confirm which Proforma applies to this project.', 'Review its advance and balance-before-dispatch terms.', 'Update the invoice record if its source facts are out of date.'],
+                'Sales invoice', false, 'invoices'
             ),
             'advance_received' => $this->recipe(
                 'Record and allocate the client advance',
-                'Post the inward receipt and allocate it to this project or its Proforma. The gate updates from the ledger—not from a checkbox.',
+                'Post the inward receipt and allocate it to this project or its Proforma. The payment status is calculated from the ledger—not from a checkbox.',
                 'Record receipt', $commercial,
-                ['Record the client receipt against the workflow invoice.', 'The ledger entry is linked to this project automatically.', 'Workflow recalculates the required advance after saving.'],
+                ['Record the client receipt against the relevant invoice or project.', 'The ledger entry remains the source of truth for the balance.', 'Review the updated payment and invoice records after saving.'],
                 'Invoice receipt', false, 'commercial', 'receipt'
             ),
             'procurement_ready' => $this->recipe(
@@ -58,32 +81,32 @@ class ProjectWorkflowGuidance
                 'Purchase order', false, 'products'
             ),
             'artwork_approved' => $this->recipe(
-                'Send the artwork for client approval',
-                'Upload the current artwork version. The step clears only after the client approves that exact version or a manager records an override.',
-                'Manage artwork approval', $projectProducts,
-                ['Create an Artwork approval request for this product.', 'Upload the exact client-facing file.', 'Wait for the portal decision or record a manager override.'],
-                'Client approval', false, 'products'
+                'Review historical artwork evidence',
+                'Client approval records remain available to the client portal, but internal approval actions are retired. Review the product record and current client-facing documents.',
+                'Open project products', $projectProducts,
+                ['Confirm that the product record is current.', 'Use the client portal for any active client decision.', 'Do not treat this historical control as a shipment blocker.'],
+                'Product and client records', false, 'products'
             ),
             'pps_approved' => $this->recipe(
-                'Send the PPS for client approval',
-                'Upload the current pre-production sample evidence and collect the client decision for that version.',
-                'Manage PPS approval', $projectProducts,
-                ['Create a PPS approval request for this product.', 'Set a response due date.', 'Wait for the portal decision or record a manager override.'],
-                'Client approval', false, 'products'
+                'Review historical PPS evidence',
+                'Client decision history remains available in the client portal, but internal PPS approval actions are retired. Review the product record and current source documents.',
+                'Open project products', $projectProducts,
+                ['Confirm that the product record is current.', 'Use the client portal for any active client decision.', 'Do not treat this historical control as a shipment blocker.'],
+                'Product and client records', false, 'products'
             ),
             'production_complete' => $this->recipe(
                 'Record completed production quantity',
                 'Enter the quantity actually completed and the production evidence. Partial completion remains visible and the remaining quantity stays open.',
                 'Record production', $projectProducts,
-                ['Enter completed quantity and production evidence.', 'Keep In Production for a partial quantity.', 'For full completion, change status to QC Pending to open inspection.'],
+                ['Enter completed quantity and production evidence.', 'Keep In Production for a partial quantity.', 'Mark the product Ready only after full quantity and evidence are recorded.'],
                 'Production record', false, 'products', 'production'
             ),
             'quality_passed' => $this->recipe(
-                'Record the quality inspection',
-                'Inspect a representative sample and reconcile it into passed, rejected and rework quantities. An evidence attachment is optional.',
-                'Record QC inspection', $projectProducts,
-                ['Open the QC form here.', 'Reconcile the sampled quantities and checklist observations.', 'Optionally attach evidence, then save the immutable inspection.'],
-                'QC inspection', false, 'products', 'quality'
+                'Review historical quality evidence',
+                'Internal QC entry and history screens are retired. Existing inspection data remains preserved and can continue to inform advisory shipment readiness.',
+                'Open project products', $projectProducts,
+                ['Review the current product record.', 'Use the shipment readiness warning to identify a missing inspection.', 'Do not treat this historical control as an identity or quantity blocker.'],
+                'Quality history', false, 'products'
             ),
             'packing_verified' => $this->recipe(
                 'Create and confirm the Packaging List',
@@ -94,24 +117,24 @@ class ProjectWorkflowGuidance
             ),
             'dispatch_balance' => $this->recipe(
                 'Record the complete pre-dispatch balance',
-                'Allocate inward receipts until the full required balance is covered, unless a manager accepts the current risk.',
+                'Allocate inward receipts until the required balance is covered. Shipment tracking may proceed with a warning; the payment remains due.',
                 'Record receipt', $commercial,
-                ['Record the receipt against the workflow invoice.', 'The ledger entry is linked to this project automatically.', 'Workflow recalculates the dispatch shortfall after saving.'],
+                ['Record the receipt against the relevant invoice or project.', 'The ledger entry is linked to this project automatically.', 'Review the current invoice balance after saving.'],
                 'Invoice receipt', false, 'commercial', 'receipt'
             ),
-            'dispatch_approved', 'shipment_dispatched' => $planningShipment
+            'dispatch_approved', 'shipment_dispatched' => $dispatchShipment
                 ? $this->recipe(
-                    'Complete and authorize '.$planningShipment->shipment_number,
-                    'The shipment is prepared. Workflow now checks confirmed Packaging Lists linked to it and requires every dispatch document on the Project before authorization.',
-                    'Complete document checklist', $projectWorkflow,
-                    ['Link and confirm a Packaging List for this shipment.', 'Upload every named document directly to Project attachments.', 'Workflow refreshes authorization after each upload.'],
-                    'Project dispatch documents', false, 'products', 'dispatch-documents'
-                )
+                    'Review dispatch readiness for '.$dispatchShipment->shipment_number,
+                    'Confirmed packing, quality, client-approval and document checks remain advisory. Any product lines present still need valid project-product identity and positive quantities for first dispatch; an empty product list remains a readiness warning, not a status blocker.',
+                    'Open shipment', route('shipments.show', $dispatchShipment),
+                    ['Review the shipment readiness warning.', 'Confirm the linked Packaging List and project documents.', 'Correct any product identity or quantity error before the first dispatch.'],
+                    'Shipment readiness', false, 'shipments'
+                ) + ['shipment_id' => $dispatchShipment->id]
                 : $this->recipe(
                     'Create the next partial shipment in Planning',
                     'Create a Planning shipment for the quantity being dispatched. Partial shipments may use one confirmed Packaging List at a time.',
                     'Create shipment', route('shipments.create', $context),
-                    ['Create the project shipment in Planning.', 'Set quantities for this partial dispatch.', 'Link a confirmed Packaging List; the workflow then opens the Project document checklist.'],
+                    ['Create the project shipment in Planning.', 'Set quantities for this partial dispatch.', 'Link a confirmed Packaging List and review any readiness warning.'],
                     'Shipment', false, 'products'
                 ),
             'delivery_complete', 'delivery_reconciled' => $this->recipe(
@@ -123,8 +146,8 @@ class ProjectWorkflowGuidance
             ),
             ProjectFinancialClosure::GATE => $this->recipe(
                 'Review commercial closure',
-                'Reconcile receivables, payables, advances and unapplied cash, then choose ordinary or manager-exception closure.',
-                'Review closure', $commercial,
+                'Reconcile receivables, payables, advances and unapplied cash on the project record, then choose ordinary or outstanding-balance closure.',
+                'Review closure', $projectRecord,
                 ['Review every financial category.', 'Resolve source balances or document accepted risk.', 'Record the closure decision.'],
                 'Financial closure', false, 'commercial'
             ),
@@ -136,11 +159,11 @@ class ProjectWorkflowGuidance
                 'Feedback', false, 'commercial'
             ),
             default => $this->recipe(
-                'Update the current workflow action',
-                $step->blocked_reason ?: 'Open History & controls and record the current source action.',
-                'Open control', $projectWorkflow,
-                ['Review the source-controlled reason.', 'Complete the source record or manual action.', 'Refresh workflow sources.'],
-                'Workflow control', false, 'history'
+                'Review the current source record',
+                $step->blocked_reason ?: 'Review the current source facts on the project record.',
+                'Open project', $projectRecord,
+                ['Review the source-controlled reason.', 'Update the relevant business record if needed.', 'Use the project or shipment record as the source of truth.'],
+                'Project record', false, 'overview'
             ),
         };
     }

@@ -7,6 +7,12 @@
     /* The money is read once, from the model, in one place: this page used to
        add the payments up itself, which is how one invoice ends up with two
        different balances on two screens (`SalesInvoice::receivedAmount()`). */
+    $moduleIndexRoute = $invoiceModule['route'].'.index';
+    $moduleShowRoute = $invoiceModule['route'].'.show';
+    $moduleEditRoute = $invoiceModule['route'].'.edit';
+    $moduleRoutePrefixes = collect($invoiceModules)->mapWithKeys(fn ($module) => [$module['type'] => $module['route']])->all();
+    $invoiceRoute = fn ($record, string $action) => route(($moduleRoutePrefixes[$record->invoice_type] ?? 'sales-invoices').'.'.$action, $record);
+
     $receivedAmount = $invoice->receivedAmount();
     $balanceAmount = $invoice->balanceDue();
     $advanceAmount = $invoice->advanceAmount();
@@ -87,7 +93,7 @@
 
                     @if ($invoice->isSuperseded())
                         <a class="master-chip si-chip-converted"
-                            href="{{ route('sales-invoices.show', $invoice->convertedInvoice) }}">
+                            href="{{ $invoiceRoute($invoice->convertedInvoice, 'show') }}">
                             <i class="fas fa-arrow-right-arrow-left" aria-hidden="true"></i>
                             Became {{ $invoice->convertedInvoice?->invoice_number }}
                         </a>
@@ -115,20 +121,18 @@
             </div>
 
             <div class="record-head-actions">
-                <a href="{{ route('sales-invoices.index') }}" class="master-btn master-btn-light">
-                    <i class="fas fa-arrow-left" aria-hidden="true"></i> Back
+                <a href="{{ route($moduleIndexRoute) }}" class="master-btn master-btn-light">
+                    <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to {{ $invoiceModule['title'] }}
                 </a>
-                @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
+                <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">
                     <i class="fas fa-pen" aria-hidden="true"></i> Edit
                 </a>
-@endif
 
                 @if ($balanceAmount > 0)
                     <button type="button" class="master-btn master-btn-soft" data-open-payment
                         data-invoice-id="{{ $invoice->id }}"
                         data-invoice-number="{{ $invoice->invoice_number }}"
-                        data-invoice-amount="{{ number_format($balanceAmount, 2, '.', '') }}"
+                        data-invoice-amount="{{ number_format($balanceAmount, 3, '.', '') }}"
                         data-invoice-balance="{{ \App\Helpers\CommonHelper::amount($balanceAmount, $invoice->currency) }}"
                         data-invoice-client="{{ $invoice->client_company_name ?: 'Client not recorded' }}"
                         data-invoice-currency="{{ $invoice->currency ?: 'INR' }}">
@@ -163,10 +167,15 @@
                         <button type="button" data-copy-text="{{ $invoice->reminderMessage() }}">
                             <i class="fas fa-comment-dots" aria-hidden="true"></i> Copy reminder text
                         </button>
-                        <button type="button" data-copy-link="{{ route('sales-invoices.public', $invoice->public_token) }}">
+                        <button type="button" data-open-email
+                            data-invoice-id="{{ $invoice->id }}"
+                            data-invoice-number="{{ $invoice->invoice_number }}">
+                            <i class="fas fa-paper-plane" aria-hidden="true"></i> Email to client
+                        </button>
+                        <button type="button" data-copy-link="{{ \App\Services\PublicShareLinks::url($invoice) }}">
                             <i class="fas fa-link" aria-hidden="true"></i> Copy client link
                         </button>
-                        <a href="{{ route('sales-invoices.public', $invoice->public_token) }}" target="_blank" rel="noopener">
+                        <a href="{{ \App\Services\PublicShareLinks::url($invoice) }}" target="_blank" rel="noopener">
                             <i class="fas fa-up-right-from-square" aria-hidden="true"></i> Open client copy
                         </a>
                         @if ($invoice->status === 'draft')
@@ -186,7 +195,7 @@
                                 {{ $invoice->show_client_portal ? 'Hide from portal' : 'Show in portal' }}
                             </button>
                         </form>
-                        @if ($invoice->invoice_type === 'proforma' && ! $invoice->isSuperseded() && $invoice->cashConvertibleRemaining() > 0)
+                        @if ($invoice->invoice_type === 'proforma' && ! $invoice->converted_invoice_id && ! $invoice->isSuperseded() && $invoice->cashConvertibleRemaining() > 0)
                             <form method="POST" action="{{ route('sales-invoices.convert', $invoice) }}"
                                 data-confirm="Create a tax invoice from {{ $invoice->invoice_number }}? The advance and every receipt on it will move to the new tax invoice."
                                 data-confirm-text="Yes" data-confirm-danger="false">
@@ -202,7 +211,6 @@
                                 <i class="fas fa-copy" aria-hidden="true"></i> Duplicate as draft
                             </button>
                         </form>
-                        @if (!$invoice->hasMonetaryConversions() || $invoice->isConvertedCash())
                         <form method="POST" action="{{ route('sales-invoices.destroy', $invoice) }}"
                             data-confirm="{{ $invoice->deleteConfirmation() }}">
                             @csrf
@@ -211,14 +219,13 @@
                                 <i class="fas fa-trash" aria-hidden="true"></i> Delete
                             </button>
                         </form>
-                        @endif
                     </div>
                 </div>
             </div>
         </header>
 
         @if ($invoice->source_proforma_id)
-            <div class="master-alert"><strong>From proforma</strong> <a href="{{ route('sales-invoices.show', $invoice->source_proforma_id) }}">{{ $invoice->conversionSource?->invoice_number }}</a>. @if ($invoice->isConvertedCash()) Financial edits are locked. Delete reverses this cash conversion and returns its value and receipts to the PI, unless the remainder already has a tax invoice. @else This conversion is locked against editing/deletion. Unit rates are rounded; line amounts preserve the proportional PI remainder. @endif Receipts can still be recorded.</div>
+            <div class="master-alert"><strong>From proforma</strong> <a href="{{ route('proforma-invoices.show', $invoice->source_proforma_id) }}">{{ $invoice->conversionSource?->invoice_number }}</a>. Editing changes this invoice, not the original converted share. Deleting it returns that share and its receipts to the PI; other converted invoices remain. Registered IRNs must be cancelled on the GST portal first.</div>
         @endif
         @if ($invoice->invoice_type === 'proforma')
             <section class="master-card master-section" id="cashInvoiceConversion" data-convertible="{{ $invoice->cashConvertibleRemaining() }}" data-received="{{ max($receivedAmount, 0) }}" data-currency="{{ $invoice->currency }}">
@@ -229,15 +236,15 @@
                     <p class="master-help">Fully cash invoiced. No uninvoiced remainder; retained receipts remain an advance against this PI.</p>
                 @endif
                 @foreach ($invoice->cashInvoices as $cash)
-                    <p><a href="{{ route('sales-invoices.show', $cash) }}">{{ $cash->invoice_number }}</a> · {{ \App\Helpers\CommonHelper::amount($cash->total_amount, $cash->currency) }}</p>
+                    <p><a href="{{ route('cash-invoices.show', $cash) }}">{{ $cash->invoice_number }}</a> · {{ \App\Helpers\CommonHelper::amount($cash->total_amount, $cash->currency) }}</p>
                 @endforeach
                 @if (!$invoice->isSuperseded() && $invoice->status !== 'cancelled' && $invoice->cashConvertibleRemaining() > 0)
                     <form method="POST" action="{{ route('sales-invoices.convert-cash', $invoice) }}">
                         @csrf
                         <div class="master-form-grid is-three">
                             <div class="master-field"><label class="master-label" for="cashConversionMode">Convert by</label><select class="master-select" id="cashConversionMode" name="conversion_mode"><option value="amount">Amount ({{ $invoice->currency }})</option><option value="percent" @selected(old('conversion_mode') === 'percent')>Percentage of remainder</option></select></div>
-                            <div class="master-field"><label class="master-label" for="cashConversionValue">Amount / percentage</label><input class="master-input" id="cashConversionValue" name="conversion_value" type="number" min="0.01" step="0.01" required value="{{ old('conversion_value', $invoice->cashConvertibleRemaining()) }}"></div>
-                            <div class="master-field"><label class="master-label" for="cashTransferReceived">Recorded receipts to transfer ({{ $invoice->currency }})</label><input class="master-input" id="cashTransferReceived" name="transfer_received" type="number" min="0" step="0.01" max="{{ min(max($receivedAmount, 0), $invoice->cashConvertibleRemaining()) }}" required data-preserve-transfer="{{ old('transfer_received') !== null ? 'true' : 'false' }}" value="{{ old('transfer_received', min(max($receivedAmount, 0), $invoice->cashConvertibleRemaining())) }}"></div>
+                            <div class="master-field"><label class="master-label" for="cashConversionValue">Amount / percentage</label><input class="master-input" id="cashConversionValue" name="conversion_value" type="number" min="0.001" step="0.001" required value="{{ old('conversion_value', $invoice->cashConvertibleRemaining()) }}"></div>
+                            <div class="master-field"><label class="master-label" for="cashTransferReceived">Recorded receipts to transfer ({{ $invoice->currency }})</label><input class="master-input" id="cashTransferReceived" name="transfer_received" type="number" min="0" step="0.001" max="{{ min(max($receivedAmount, 0), $invoice->cashConvertibleRemaining()) }}" required data-preserve-transfer="{{ old('transfer_received') !== null ? 'true' : 'false' }}" value="{{ old('transfer_received', min(max($receivedAmount, 0), $invoice->cashConvertibleRemaining())) }}"></div>
                         </div>
                         <p class="master-help">This does not record a new payment. Choose how much of the PI's existing receipts to apply, up to this Cash Invoice's value. Cash-mode / cash-account receipts are used first, then opening credit and other receipts. Untransferred receipts stay as a PI advance, even if its entire value is cash invoiced.</p>
                         <p id="cashTransferSummary" class="master-help" role="status" aria-live="polite"></p>
@@ -245,6 +252,10 @@
                     </form>
                 @endif
             </section>
+        @endif
+
+        @if ($invoice->invoice_type === 'tax')
+            @include('sales_invoices.partials.e-invoice-card', ['invoice' => $invoice, 'eInvoice' => $eInvoice, 'eInvoiceIssues' => $eInvoiceIssues])
         @endif
 
         {{-- Five figures, each one a fact the page was opened for: what was
@@ -352,9 +363,7 @@
                 <div class="master-empty-state">
                     <i class="fas fa-box-open"></i>
                     <p>No line items on this invoice yet. They are entered on <strong>Edit</strong>.</p>
-                    @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add items</a>
-@endif
+                    <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">Add items</a>
                 </div>
             @else
                 <div class="master-table-wrap">
@@ -615,7 +624,7 @@
                                 <button type="button" class="master-btn master-btn-soft" data-open-payment
                                     data-invoice-id="{{ $invoice->id }}"
                                     data-invoice-number="{{ $invoice->invoice_number }}"
-                                    data-invoice-amount="{{ number_format($balanceAmount, 2, '.', '') }}"
+                                    data-invoice-amount="{{ number_format($balanceAmount, 3, '.', '') }}"
                                     data-invoice-balance="{{ \App\Helpers\CommonHelper::amount($balanceAmount, $invoice->currency) }}"
                                     data-invoice-client="{{ $invoice->client_company_name ?: 'Client not recorded' }}"
                                     data-invoice-currency="{{ $invoice->currency ?: 'INR' }}">
@@ -629,7 +638,7 @@
                         <div class="master-empty-state">
                             <i class="fas fa-arrow-right-arrow-left"></i>
                             <p>This proforma became {{ $invoice->convertedInvoice?->invoice_number }}. The advance and every receipt filed against it moved to the linked invoices — one claim on each amount.</p>
-                            <a href="{{ route('sales-invoices.show', $invoice->convertedInvoice) }}"
+                            <a href="{{ $invoiceRoute($invoice->convertedInvoice, 'show') }}"
                                 class="master-btn master-btn-light">Open the invoice</a>
                         </div>
                     @elseif ($receipts->isEmpty())
@@ -644,7 +653,7 @@
                                 <button type="button" class="master-btn master-btn-light" data-open-payment
                                     data-invoice-id="{{ $invoice->id }}"
                                     data-invoice-number="{{ $invoice->invoice_number }}"
-                                    data-invoice-amount="{{ number_format($balanceAmount, 2, '.', '') }}"
+                                    data-invoice-amount="{{ number_format($balanceAmount, 3, '.', '') }}"
                                     data-invoice-balance="{{ \App\Helpers\CommonHelper::amount($balanceAmount, $invoice->currency) }}"
                                     data-invoice-client="{{ $invoice->client_company_name ?: 'Client not recorded' }}"
                                     data-invoice-currency="{{ $invoice->currency ?: 'INR' }}">
@@ -702,7 +711,7 @@
                                 {{ \App\Helpers\CommonHelper::amount($balanceAmount, $invoice->currency) }}
                             </strong>
                         </div>
-                        @if($advanceAmount > 0.009)
+                        @if($advanceAmount >= 0.001)
                             <div><span>Advance / overpayment</span><strong class="si-clear">{{ \App\Helpers\CommonHelper::amount($advanceAmount, $invoice->currency) }}</strong></div>
                         @endif
                     </div>
@@ -769,6 +778,75 @@
                         </div>
                     @endif
                 </div>
+
+                @if ($invoice->relationLoaded('sends'))
+                    {{-- The answer to "we never received it": what the office
+                         sent, to whom, when, and whether the mailer took it. --}}
+                    <div class="master-card master-section">
+                        <div class="master-section-head">
+                            <div>
+                                <h2 class="master-section-title">Invoice email history</h2>
+                                <p class="master-sub">
+                                    @if ($invoice->sends->isNotEmpty())
+                                        Last attempt {{ $invoice->sends->first()->sent_at?->diffForHumans() }}
+                                        by {{ $invoice->sends->first()->sender?->name ?? 'the office' }}
+                                        · {{ $invoice->sends->count() }} attempt{{ $invoice->sends->count() === 1 ? '' : 's' }} logged
+                                    @else
+                                        No email attempts are recorded for this invoice yet
+                                    @endif
+                                </p>
+                            </div>
+                            <div class="master-section-meta">
+                                <button type="button" class="master-btn master-btn-soft" data-open-email
+                                    data-invoice-id="{{ $invoice->id }}"
+                                    data-invoice-number="{{ $invoice->invoice_number }}">
+                                    <i class="fas fa-paper-plane" aria-hidden="true"></i> Email it
+                                </button>
+                            </div>
+                        </div>
+
+                        @if ($invoice->sends->isEmpty())
+                            <div class="master-empty-state">
+                                <i class="fas fa-inbox"></i>
+                                <p>
+                                    The Email it button sends the invoice by e-mail and keeps the copy here —
+                                    the next “we never got it” answers itself.
+                                </p>
+                            </div>
+                        @else
+                            <div class="si-reminder-list">
+                                @foreach ($invoice->sends as $send)
+                                    <div class="si-reminder">
+                                        <div class="si-reminder-when">
+                                            <strong>{{ $send->sent_at?->format('d M Y, H:i') }}</strong>
+                                            <span class="master-sub">{{ $send->sender?->name ?? 'the office' }}</span>
+                                        </div>
+                                        <div class="si-reminder-what">
+                                            <strong>
+                                                {{ $send->subject }}
+                                                <span class="master-status-chip {{ $send->isPending() ? 'warning' : ($send->isFailed() ? 'danger' : 'success') }}">
+                                                    {{ $send->isPending() ? 'Unconfirmed' : ($send->isFailed() ? 'Mailer error' : 'Sent') }}
+                                                </span>
+                                            </strong>
+                                            <span class="master-sub">
+                                                To {{ $send->recipients }}
+                                                @if (filled($send->cc)) · Cc {{ $send->cc }} @endif
+                                                @if ($send->isFailed() && filled($send->error))
+                                                    <span class="si-due">· {{ $send->error }}</span>
+                                                @endif
+                                                @if ($send->isPending() || $send->isFailed())
+                                                    <span class="si-due">· Check delivery before retrying.</span>
+                                                @endif
+                                            </span>
+                                        </div>
+                                    </div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+                @endif
+
+                @include('sales_invoices.partials.adjustments-card')
             </div>
         </div>
 
@@ -783,11 +861,9 @@
                             <p class="master-sub">What the client is told, and what stays in the office</p>
                         </div>
                         <div class="master-section-meta">
-                            @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
+                            <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">
                                 <i class="fas fa-pen" aria-hidden="true"></i> Edit
                             </a>
-@endif
                         </div>
                     </div>
 
@@ -857,9 +933,7 @@
                         <div class="master-empty-state">
                             <i class="fas fa-note-sticky"></i>
                             <p>No terms and no notes on this invoice. The office fills them in on <strong>Edit</strong> — they are what prints on the copy the client keeps.</p>
-                            @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add terms</a>
-@endif
+                            <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">Add terms</a>
                         </div>
                     @endif
                 </div>
@@ -876,21 +950,17 @@
                             <p class="master-sub">{{ $invoice->attachments->count() }} {{ \Illuminate\Support\Str::plural('file', $invoice->attachments->count()) }} filed with this invoice</p>
                         </div>
                         <div class="master-section-meta">
-                            @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
+                            <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">
                                 <i class="fas fa-paperclip" aria-hidden="true"></i> Manage files
                             </a>
-@endif
                         </div>
                     </div>
 
                     @if ($invoice->attachments->isEmpty())
                         <div class="master-empty-state">
                             <i class="fas fa-folder-open"></i>
-                            <p>No files filed with this invoice.@if (!$invoice->hasMonetaryConversions()) Attach the signed copy or payment advice from <strong>Edit</strong>.@endif</p>
-                            @if (!$invoice->hasMonetaryConversions())
-<a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add a file</a>
-@endif
+                            <p>No files filed with this invoice. Attach the signed copy or payment advice from <strong>Edit</strong>.</p>
+                            <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">Add a file</a>
                         </div>
                     @else
                         <div class="si-file-list">
@@ -920,8 +990,27 @@
         </div>
     </div>
 
+    @push('scripts')
+<script>
+    /* data-copy="…selector…" — copy the referenced node's text to the clipboard. */
+    document.querySelectorAll('[data-copy]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var target = document.querySelector(btn.getAttribute('data-copy'));
+            if (!target) return;
+            navigator.clipboard.writeText(target.textContent).then(function () {
+                btn.classList.add('is-copied');
+                setTimeout(function () { btn.classList.remove('is-copied'); }, 1500);
+            });
+        });
+    });
+</script>
+@endpush
+
     @include('sales_invoices.partials.payment-modal')
     @include('sales_invoices.partials.reminder-modal')
+    @include('sales_invoices.partials.email-modal')
+    @include('sales_invoices.partials.adjustments-modals')
+    <script type="application/json" data-email-payload="{{ $invoice->id }}">@json($invoice->emailDefaults())</script>
 @push('styles')
     <link rel="stylesheet" href="{{ $assetVer('assets/css/sales-invoices.css') }}">
 @endpush

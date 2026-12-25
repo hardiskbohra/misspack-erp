@@ -8,6 +8,24 @@
     <link rel="stylesheet" href="{{ $assetVer('assets/css/audit-access.css') }}">
 @endpush
 
+@section('page-actions-class', 'topbar-page-actions--filters')
+@section('page-actions')
+    <x-list-filter-actions
+        form-id="auditFiltersForm"
+        drawer="auditFilterDrawer"
+        :count="collect($filters)->filter()->count()"
+        search-name="search"
+        :search-value="$filters['search']"
+        search-placeholder="Actor, event or route"
+        search-label="Search audit events"
+        search-id="auditSearch"
+        :search-attributes="['data-audit-search' => 'true']"
+        filter-label="Audit filters" />
+    @if (collect($filters)->filter()->isNotEmpty())
+        <a class="master-btn master-btn-light" href="{{ route('audit.index') }}">Clear filters</a>
+    @endif
+@endsection
+
 @section('content')
 <div class="master-list audit-page">
     <div class="master-stats" aria-label="Audit register summary">
@@ -19,18 +37,8 @@
         @endforeach
     </div>
 
-    <form method="GET" action="{{ route('audit.index') }}" class="audit-search-form">
-        <div class="audit-search-row">
-            <div class="master-field">
-                <label class="master-label" for="auditSearch">Search audit events</label>
-                <input class="master-input" id="auditSearch" name="search" value="{{ $filters['search'] }}" placeholder="Actor, event or route" data-audit-search>
-            </div>
-            <x-filter-trigger drawer="auditFilterDrawer" label="Audit filters" :count="collect($filters)->filter()->count()" />
-            <button class="master-btn master-btn-primary" type="submit"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Search</button>
-            @if (collect($filters)->filter()->isNotEmpty())
-                <a class="master-btn master-btn-light" href="{{ route('audit.index') }}">Clear filters</a>
-            @endif
-        </div>
+    <form id="auditFiltersForm" method="GET" action="{{ route('audit.index') }}" class="audit-search-form">
+
         <x-drawer id="auditFilterDrawer" title="Filter audit evidence" eyebrow="Security register" subtitle="Narrow by event, actor, outcome or date." size="medium">
             <section class="core-drawer-section"><div class="core-drawer-fields">
                 <div class="master-field"><label class="master-label" for="auditEvent">Event</label><select class="master-select" id="auditEvent" name="event"><option value="">All events</option>@foreach ($events as $event)<option value="{{ $event }}" @selected($filters['event']===$event)>{{ $event }}</option>@endforeach</select></div>

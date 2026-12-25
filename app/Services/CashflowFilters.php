@@ -134,7 +134,7 @@ class CashflowFilters
                search box, and the two ends of the date range. The rest have a
                sentinel that widens the query ("all"). So the empty ones are read
                as empty — a blank search box is no search, and a value that names
-               a range rather than a day (which a link or a saved view can carry)
+               a range rather than a day (which a link can carry)
                is no date — and neither can reach the query, or Carbon, as if it
                were a value. */
             $filters[$viewKey] = match ($queryKey) {

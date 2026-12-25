@@ -29,13 +29,46 @@
         <div><h1>{{ $list->exists ? 'Edit Packaging List' : 'New Packaging List' }}</h1><div class="master-breadcrumb"><a href="{{ url('/') }}">Home</a><span>•</span><a href="{{ route('packaging-lists.index') }}">Packaging Lists</a><span>•</span><span class="active">{{ $list->exists ? $list->packing_number : 'New' }}</span></div></div>
     </header>
     @if($errors->any())<div class="master-alert error"><strong>Please correct the highlighted information.</strong><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+    @if ($list->exists && ! ($editHistoryAvailable ?? false))
+        <div class="master-alert warning" role="status">
+            <strong>Edit history is unavailable.</strong>
+            <span>You can still save changes. The optional edit-history migration is not installed, so no immutable before-and-after record will be created.</span>
+        </div>
+    @endif
     <form id="packagingListForm" method="POST" action="{{ $list->exists ? route('packaging-lists.update',$list) : route('packaging-lists.store') }}" class="master-card master-card--flat master-form-card">
         @csrf @if($list->exists) @method('PUT') @endif
+        @if (! empty($downstreamEvidence))
+            <div class="master-alert warning" role="alert">
+                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                <div>
+                    <strong>This packing content is evidence for dispatched shipments.</strong>
+                    <span>Saving will replace carton and item rows. The dispatched shipment and delivery records will not be changed, but their live packing allocations will be detached. @if ($editHistoryAvailable ?? false) A durable before-and-after snapshot, including the current allocations, will be saved. @else Edit-history storage is unavailable, so no immutable before-and-after snapshot will be retained. @endif</span>
+                    <ul>
+                        @foreach (collect($downstreamEvidence)->groupBy('shipment_number') as $shipmentNumber => $allocations)
+                            <li>{{ $shipmentNumber ?: 'Shipment #'.($allocations->first()['shipment_id'] ?? 'unknown') }} · {{ $allocations->count() }} allocation(s)</li>
+                        @endforeach
+                    </ul>
+                </div>
+            </div>
+            <label class="pl-downstream-ack">
+                <input type="checkbox" name="downstream_evidence_acknowledged" value="1" required @checked(old('downstream_evidence_acknowledged'))>
+                <span>I understand that this changes packing evidence already consumed by a dispatched shipment; shipment status, quantities, receipts and other downstream records are not changed.</span>
+            </label>
+        @endif
+        @if ($list->exists)
+            <label class="master-field" for="packaging-edit-reason">
+                <span class="master-label">Reason for this edit @if (! empty($downstreamEvidence))<b class="master-required">*</b>@else<span class="master-sub">(optional)</span>@endif</span>
+                <textarea class="master-textarea" id="packaging-edit-reason" name="change_reason" rows="2" maxlength="2000" @if (! empty($downstreamEvidence)) required minlength="10" @endif placeholder="Explain what changed and why">{{ old('change_reason') }}</textarea>
+            </label>
+        @endif
         <input type="hidden" name="source_type" value="{{ old('source_type',$list->source_type) }}">
         <input type="hidden" name="source_id" value="{{ old('source_id',$list->source_id) }}">
         <input type="hidden" name="purchase_invoice_id" value="{{ old('purchase_invoice_id',$list->purchase_invoice_id) }}">
         @if($list->source_type)
-            <div class="pl-source-strip"><span><i class="fa-solid fa-wand-magic-sparkles"></i> Generated from {{ $list->sourceLabel() }}</span><strong>{{ $list->invoice_number }}</strong><small>Quantities below show the original, previously packed and remaining balance.</small></div>
+            <div class="pl-source-strip"><span><i class="fa-solid fa-wand-magic-sparkles"></i> Generated from {{ $list->sourceLabel() }}</span><strong>{{ $list->invoice_number }}</strong><small>{{ ($purchaseReferenceOnly ?? false) ? 'No physical source balance is calculated from this financial bill.' : 'Quantities below show the original, previously packed and remaining balance.' }}</small></div>
+        @endif
+        @if($purchaseReferenceOnly ?? false)
+            <div class="master-alert" role="note"><strong>Enter actual physical quantities.</strong> Linked purchase bill quantities are financial references and may repeat across bills. Compare against receiving and packing records; the bill does not establish a physical source balance.</div>
         @endif
         <div class="master-section">
             <h2 class="master-section-title">Document details</h2>

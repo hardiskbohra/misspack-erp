@@ -11,6 +11,7 @@ use App\Models\VendorPaymentEntry;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
 /**
  * A statement of account for one party, one period, one currency.
@@ -136,7 +137,7 @@ class PartyStatement
 
         if ($type === 'vendor') {
             if (Schema::hasTable('vendor_payment_entries')) {
-                $found = VendorPaymentEntry::where('vendor_id', $id)
+                $found = VendorPaymentEntry::where('vendor_id', $id)->forPartyStatement()
                     ->select('foreign_currency')->distinct()->pluck('foreign_currency')->all();
             }
             /* A payment recorded in the cashflow module posts to the ledger, but
@@ -157,12 +158,7 @@ class PartyStatement
                    also be tagged to a published invoice, so the invoice read
                    excludes what the project read already found — one row, one
                    credit, whichever door it arrived by. */
-                $projectReceipts = ProjectReceipts::forClient($id);
-                $receipts = $this->clientPortalInvoiceCashflowEntries(
-                    $id,
-                    $invoices->modelKeys(),
-                    $projectReceipts->modelKeys()
-                );
+                [$projectReceipts, $receipts] = $this->clientPortalReceipts($id, $invoices);
 
                 $found = array_merge(
                     $invoices->pluck('currency')->all(),
@@ -176,7 +172,7 @@ class PartyStatement
                     ->select('currency')->distinct()->pluck('currency')->all();
             }
             if (Schema::hasTable('cashflow_entries')) {
-                $found = array_merge($found, CashflowEntry::where('client_id', $id)
+                $found = array_merge($found, CashflowEntry::where('client_id', $id)->customerMoney()
                     ->select('currency')->distinct()->pluck('currency')->all());
             }
         }
@@ -227,7 +223,7 @@ class PartyStatement
         $ledgerCurrency = strtoupper((string) ($vendor?->preferred_currency ?: 'RMB'));
 
         if (Schema::hasTable('vendor_payment_entries')) {
-            $exists = VendorPaymentEntry::query()
+            $exists = VendorPaymentEntry::query()->forPartyStatement()
                 ->where('vendor_id', $vendorId)
                 ->where(function ($query) use ($currency, $ledgerCurrency) {
                     $query->where('foreign_currency', $currency);
@@ -303,12 +299,12 @@ class PartyStatement
             $movement = $type === 'vendor'
                 ? $line['credit'] - $line['debit']
                 : $line['debit'] - $line['credit'];
-            $closing = round($line['opening'] + $movement, 2);
+            $closing = round($line['opening'] + $movement, 3);
 
             /* A party with no movement this period but a balance carried into
                it still belongs on the list — that is exactly the statement
                somebody forgot to send. */
-            if ($line['count'] === 0 && abs($closing) < 0.005) {
+            if ($line['count'] === 0 && abs($closing) < 0.0005) {
                 continue;
             }
 
@@ -318,9 +314,9 @@ class PartyStatement
                 'party_id' => (int) $partyId,
                 'currency' => $line['currency'],
                 'name' => (string) ($parties[(int) $partyId] ?? 'Unknown'),
-                'opening' => round($line['opening'], 2),
-                'debit' => round($line['debit'], 2),
-                'credit' => round($line['credit'], 2),
+                'opening' => round($line['opening'], 3),
+                'debit' => round($line['debit'], 3),
+                'credit' => round($line['credit'], 3),
                 'closing' => $closing,
                 'count' => (int) $line['count'],
                 'last_date' => $line['last_date'],
@@ -331,15 +327,15 @@ class PartyStatement
                 $totals['credit'] += $line['credit'];
                 $totals['closing'] += $closing;
             }
-            $totals['balanced'] += abs($closing) >= 0.005 ? 1 : 0;
+            $totals['balanced'] += abs($closing) >= 0.0005 ? 1 : 0;
         }
 
         usort($rows, fn ($a, $b) => [$b['last_date'] ?? '', $a['name']] <=> [$a['last_date'] ?? '', $b['name']]);
 
         $totals['parties'] = count($rows);
-        $totals['debit'] = round($totals['debit'], 2);
-        $totals['credit'] = round($totals['credit'], 2);
-        $totals['closing'] = round($totals['closing'], 2);
+        $totals['debit'] = round($totals['debit'], 3);
+        $totals['credit'] = round($totals['credit'], 3);
+        $totals['closing'] = round($totals['closing'], 3);
 
         if ($currency === 'ALL') {
             $totals['debit'] = $totals['credit'] = $totals['closing'] = null;
@@ -388,7 +384,9 @@ class PartyStatement
                 /* A proforma that has become a tax invoice is not a second
                    receivable: the tax invoice stands for that money. */
                 ->notSuperseded()
-                ->selectRaw('client_id, currency, invoice_date, total_amount, cash_converted_total_amount')
+                ->selectRaw('id, client_id, currency, invoice_date, total_amount, amount_paid, cash_converted_total_amount'
+                    .(Schema::hasColumn('sales_invoices', 'tax_converted_total_amount') ? ', tax_converted_total_amount' : ''))
+                ->when(SalesInvoice::notesTableExists(), fn ($query) => $query->with('adjustments'))
                 ->chunk(500, function ($invoices) use ($add) {
                     foreach ($invoices as $invoice) {
                         $add(
@@ -399,6 +397,15 @@ class PartyStatement
                             0.0,
                             1
                         );
+                        if ((float) $invoice->amount_paid > 0) {
+                            $add((int) $invoice->client_id, strtoupper((string) ($invoice->currency ?: 'INR')),
+                                (string) $invoice->invoice_date, 0.0, (float) $invoice->amount_paid, 0);
+                        }
+                        foreach ($invoice->liveNotes() as $note) {
+                            $add((int) $invoice->client_id, strtoupper((string) ($invoice->currency ?: 'INR')),
+                                (string) $note->note_date, $note->kind === 'debit' ? $note->appliedAmount() : 0.0,
+                                $note->kind === 'credit' ? $note->appliedAmount() : 0.0, 0);
+                        }
                     }
                 });
         }
@@ -428,14 +435,67 @@ class PartyStatement
      * is signed here and unwound into the right column when the statement is
      * built.
      */
-    private function clientReceipts(array $ids, ?int $limit = null): Collection
+    private function clientReceipts(array $ids, ?int $limit = null, ?string $legacyName = null): Collection
     {
-        $query = CashflowEntry::query()
-            ->whereIn('client_id', $ids)
-            ->selectRaw('client_id, currency, entry_date, credit_amount, debit_amount')
-            ->orderBy('entry_date');
-
-        return $limit ? $query->limit($limit)->get() : $query->get();
+        $hasAllocations = Schema::hasTable('cashflow_allocations') && Schema::hasTable('sales_invoices');
+        $hasInvoiceLink = Schema::hasColumn('cashflow_entries', 'sales_invoice_id') && Schema::hasTable('sales_invoices');
+        $query = CashflowEntry::query()->customerMoney()->where(function ($query) use ($ids, $legacyName, $hasAllocations, $hasInvoiceLink) {
+            $query->whereIn('client_id', $ids);
+            if ($legacyName !== null && $legacyName !== '') {
+                $query->orWhere(fn ($legacy) => $legacy->whereNull('client_id')->where('related_party_type', 'client')
+                    ->where('related_party_name', 'like', '%'.$legacyName.'%'));
+            }
+            if ($hasInvoiceLink) $query->orWhereHas('salesInvoice', fn ($invoice) => $invoice->whereIn('client_id', $ids));
+            if ($hasAllocations) $query->orWhereHas('allocations.salesInvoice', fn ($invoice) => $invoice->whereIn('client_id', $ids));
+        })->orderBy('entry_date')->orderBy('id');
+        if ($hasInvoiceLink) $query->with('salesInvoice');
+        if ($hasAllocations) $query->with('allocations.salesInvoice');
+        $rows = collect();
+        foreach ($query->get() as $entry) {
+            $owner = (int) $entry->client_id;
+            if (! $owner && $legacyName !== null && $entry->related_party_type === 'client'
+                && str_contains(mb_strtolower((string) $entry->related_party_name), mb_strtolower($legacyName))) {
+                $owner = (int) ($ids[0] ?? 0);
+            }
+            $direct = $hasInvoiceLink ? $entry->salesInvoice : null;
+            if ($direct && $direct->client_id) $owner = (int) $direct->client_id;
+            $allocations = $hasAllocations ? $entry->allocations : collect();
+            // A direct link is already the whole receipt. Mixed debit/credit
+            // legacy rows cannot safely be apportioned, so retain their owner.
+            if ($direct || $allocations->isEmpty() || ((float) $entry->credit_amount > 0 && (float) $entry->debit_amount > 0)) {
+                if (in_array($owner, $ids, true)) {
+                    $copy = clone $entry; $copy->client_id = $owner; $rows->push($copy);
+                }
+                continue;
+            }
+            $applied = 0.0;
+            foreach ($allocations as $allocation) {
+                $invoice = $allocation->salesInvoice;
+                if (! $invoice || ! $invoice->client_id || $invoice->status === 'cancelled' || $invoice->isSuperseded()) continue;
+                $applied += (float) $allocation->amount;
+                $target = (int) $invoice->client_id;
+                if (! in_array($target, $ids, true)) continue;
+                $copy = clone $entry;
+                $copy->client_id = $target;
+                $copy->currency = $allocation->document_currency ?: $invoice->currency ?: $entry->currency;
+                $copy->credit_amount = $entry->isMoneyOut() ? 0 : $allocation->documentAmount();
+                $copy->debit_amount = $entry->isMoneyOut() ? $allocation->documentAmount() : 0;
+                $copy->invoice_bill_number = $invoice->invoice_number;
+                $rows->push($copy);
+            }
+            // Reversed portions stay in the original bank row and are offset
+            // by their separately labelled ledger entry; only active invoice
+            // allocations move to their invoice owners and currencies.
+            $remaining = round(max($entry->amountMoved() - $applied, 0), 3);
+            if ($remaining >= 0.001 && in_array($owner, $ids, true)) {
+                $copy = clone $entry;
+                $copy->client_id = $owner;
+                $copy->credit_amount = $entry->isMoneyOut() ? 0 : $remaining;
+                $copy->debit_amount = $entry->isMoneyOut() ? $remaining : 0;
+                $rows->push($copy);
+            }
+        }
+        return $limit ? $rows->take($limit)->values() : $rows;
     }
 
     /** @param array<int, int> $ids */
@@ -476,7 +536,7 @@ class PartyStatement
         };
 
         if (Schema::hasTable('vendor_payment_entries')) {
-            VendorPaymentEntry::query()
+            VendorPaymentEntry::query()->forPartyStatement()
                 ->whereIn('vendor_id', $ids)
                 ->selectRaw('vendor_id, foreign_currency, transaction_date, transaction_type, foreign_amount')
                 ->chunk(500, function ($entries) use ($add) {
@@ -554,6 +614,8 @@ class PartyStatement
         [$opening, $moving] = $this->splitOpening($rows, $from, $to);
 
         $sign = $type === 'vendor' ? -1 : 1; // balance = sign × (debit − credit)
+        // Earlier rows must use the same payable/receivable sign as movement.
+        $opening *= $sign;
         $running = $opening;
         $debit = 0.0;
         $credit = 0.0;
@@ -562,7 +624,7 @@ class PartyStatement
             $running += $sign * ($row['debit'] - $row['credit']);
             $debit += $row['debit'];
             $credit += $row['credit'];
-            $moving[$index]['balance'] = round($running, 2);
+            $moving[$index]['balance'] = round($running, 3);
         }
 
         $statement = [
@@ -579,11 +641,11 @@ class PartyStatement
                 'key' => DateRanges::keyOf($from, $to, $this->today),
             ],
             'rows' => array_values($moving),
-            'opening' => round($opening, 2),
+            'opening' => round($opening, 3),
             'totals' => [
-                'debit' => round($debit, 2),
-                'credit' => round($credit, 2),
-                'closing' => round($running, 2),
+                'debit' => round($debit, 3),
+                'credit' => round($credit, 3),
+                'closing' => round($running, 3),
                 'count' => count($moving),
             ],
             'other_currencies' => $this->otherCurrencies($type, $party, $currency, $from, $to, $clientPortal),
@@ -597,7 +659,7 @@ class PartyStatement
 
         $statement['uses_vendor_ledger'] = $type === 'vendor'
             && Schema::hasTable('vendor_payment_entries')
-            && VendorPaymentEntry::where('vendor_id', $id)->exists();
+            && VendorPaymentEntry::where('vendor_id', $id)->forPartyStatement()->exists();
         /* Rupee cashflow rows no ledger row stands behind; the note says so
            rather than claiming the ledger is the whole story. */
         $statement['uses_cashflow'] = $type === 'vendor'
@@ -623,12 +685,7 @@ class PartyStatement
 
         if ($clientPortal) {
             $invoices = $this->clientPortalInvoices($client);
-            $projectReceipts = ProjectReceipts::forClient($client->id);
-            $entries = $this->clientPortalInvoiceCashflowEntries(
-                $client->id,
-                $invoices->modelKeys(),
-                $projectReceipts->modelKeys()
-            );
+            [$projectReceipts, $entries] = $this->clientPortalReceipts((int) $client->id, $invoices);
         } else {
             $invoices = Schema::hasTable('sales_invoices')
                 ? SalesInvoice::query()
@@ -639,7 +696,7 @@ class PartyStatement
                     ->get()
                 : collect();
             $entries = Schema::hasTable('cashflow_entries')
-                ? $this->partyCashflow($client->id, 'client', (string) $client->company_name)
+                ? $this->clientReceipts([(int) $client->id], null, (string) $client->company_name)
                 : collect();
         }
 
@@ -672,6 +729,16 @@ class PartyStatement
             }
         }
 
+        foreach ($this->clientNoteRows($invoices) as $noteRow) {
+            if ($noteRow['currency'] !== $currency) continue;
+            unset($noteRow['currency']);
+            $rows[] = $noteRow;
+        }
+
+        $reversalIds = Schema::hasTable('invoice_payment_reversals')
+            ? DB::table('invoice_payment_reversals')->whereIn('reversal_entry_id', $entries->pluck('id')->unique())
+                ->pluck('reversal_entry_id')->map(fn ($id) => (int) $id)->all()
+            : [];
         foreach ($entries as $entry) {
             if (strtoupper((string) ($entry->currency ?: 'INR')) !== $currency) {
                 continue;
@@ -682,7 +749,9 @@ class PartyStatement
 
             $rows[] = [
                 'date' => $entry->entry_date,
-                'particular' => $credit > 0 ? 'Receipt' : 'Refund / payment out',
+                'particular' => in_array((int) $entry->id, $reversalIds, true)
+                    ? 'ERP invoice deletion offset (not a bank refund)'
+                    : ($credit > 0 ? 'Receipt' : 'Refund / payment out'),
                 'reference' => $entry->invoice_bill_number ?: $entry->bank_reference_number,
                 'status' => method_exists($entry, 'statusLabel') ? $entry->statusLabel() : null,
                 'debit' => $debit,
@@ -713,6 +782,27 @@ class PartyStatement
         return $rows;
     }
 
+    /** Issued note documents retain their own history; their current application follows the invoice. */
+    private function clientNoteRows(Collection $invoices): array
+    {
+        if (! SalesInvoice::notesTableExists() || $invoices->isEmpty()) return [];
+        if ($invoices instanceof \Illuminate\Database\Eloquent\Collection) $invoices->loadMissing('adjustments');
+        $rows = [];
+        foreach ($invoices as $invoice) {
+            foreach ($invoice->liveNotes() as $note) {
+                $rows[] = [
+                    'currency' => strtoupper((string) ($invoice->currency ?: 'INR')),
+                    'date' => $note->note_date, 'particular' => $note->kindLabel(),
+                    'reference' => $note->number, 'status' => 'Issued',
+                    'debit' => $note->kind === 'debit' ? $note->appliedAmount() : 0.0,
+                    'credit' => $note->kind === 'credit' ? $note->appliedAmount() : 0.0,
+                    'kind' => 'note',
+                ];
+            }
+        }
+        return $rows;
+    }
+
     /** ERP invoices that the office has explicitly published to this client. */
     private function clientPortalInvoices(Client $client): Collection
     {
@@ -730,6 +820,19 @@ class PartyStatement
             ->get();
     }
 
+    /** Partition published project and invoice slices without counting either twice. */
+    private function clientPortalReceipts(int $clientId, Collection $invoices): array
+    {
+        $invoiceIds = $invoices->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $projects = ProjectReceipts::forClient($clientId)->reject(fn ($receipt) =>
+            $receipt->projectReceiptAllocationId && in_array($receipt->projectReceiptSalesInvoiceId, $invoiceIds, true)
+        )->values();
+        // Direct project rows already represent the whole cashflow. An
+        // allocation is only a slice and must not suppress unrelated slices.
+        $directIds = $projects->filter(fn ($receipt) => ! $receipt->projectReceiptAllocationId)->pluck('id')->all();
+        return [$projects, $this->clientPortalInvoiceCashflowEntries($clientId, $invoiceIds, $directIds)];
+    }
+
     /** Ledger receipts linked to a published invoice and fully booked. */
     private function clientPortalInvoiceCashflowEntries(int $clientId, array $invoiceIds, array $excludeIds = []): Collection
     {
@@ -741,65 +844,74 @@ class PartyStatement
             || ! Schema::hasColumn('cashflow_entries', 'transaction_type')) {
             return collect();
         }
-
-        return CashflowEntry::query()
-            ->where('client_id', $clientId)
-            ->whereIn('sales_invoice_id', $invoiceIds)
-            ->whereIn('accounting_status', ['booked', 'reconciled'])
+        $hasAllocations = Schema::hasTable('cashflow_allocations');
+        $query = CashflowEntry::query()->customerMoney()->whereIn('accounting_status', ['booked', 'reconciled'])
             ->whereIn('transaction_type', ['credit', 'debit'])
-            ->when($excludeIds !== [], fn ($query) => $query->whereNotIn('id', $excludeIds))
-            ->orderBy('entry_date')->orderBy('id')
-            ->get();
+            ->where(function ($query) use ($clientId, $invoiceIds, $hasAllocations) {
+                $query->where(fn ($direct) => $direct->where('client_id', $clientId)->whereIn('sales_invoice_id', $invoiceIds));
+                if ($hasAllocations) $query->orWhereHas('allocations', fn ($allocation) => $allocation->whereIn('sales_invoice_id', $invoiceIds));
+            })->orderBy('entry_date')->orderBy('id');
+        if ($hasAllocations) $query->with('allocations.salesInvoice');
+        $rows = collect();
+        foreach ($query->get() as $entry) {
+            if ((int) $entry->client_id === $clientId && in_array((int) $entry->sales_invoice_id, $invoiceIds, true)
+                && ! in_array((int) $entry->id, $excludeIds, true)) $rows->push($entry);
+            if (! $hasAllocations || $entry->sales_invoice_id) continue;
+            foreach ($entry->allocations as $allocation) {
+                $invoice = $allocation->salesInvoice;
+                if (! $invoice || (int) $invoice->client_id !== $clientId || ! in_array((int) $invoice->id, $invoiceIds, true)) continue;
+                $copy = clone $entry;
+                $copy->currency = $allocation->document_currency ?: $invoice->currency ?: $entry->currency;
+                $copy->credit_amount = $entry->isMoneyOut() ? 0 : $allocation->documentAmount();
+                $copy->debit_amount = $entry->isMoneyOut() ? $allocation->documentAmount() : 0;
+                $copy->invoice_bill_number = $invoice->invoice_number;
+                $rows->push($copy);
+            }
+        }
+        return $rows;
     }
 
     /** @return array<int, array<string, mixed>> */
     private function vendorStatementRows(Vendor $vendor, string $currency): array
     {
         $rows = [];
+        $ledgerCurrency = strtoupper((string) ($vendor->preferred_currency ?: 'RMB'));
+        $entries = Schema::hasTable('vendor_payment_entries')
+            ? VendorPaymentEntry::query()->forPartyStatement()
+                ->where('vendor_id', $vendor->id)->orderBy('transaction_date')->orderBy('id')->get()
+                ->filter(fn ($entry) => strtoupper((string) ($entry->foreign_currency ?: $ledgerCurrency)) === $currency)
+            : collect();
 
-        if (Schema::hasTable('vendor_payment_entries')) {
-            $entries = VendorPaymentEntry::query()
-                ->where('vendor_id', $vendor->id)
-                ->orderBy('transaction_date')->orderBy('id')
-                ->get();
-            $ledgerCurrency = strtoupper((string) ($vendor->preferred_currency ?: 'RMB'));
+        /* A mirrored cashflow row is excluded so a payment is never printed
+           twice. Name-matched, foreign or other unlinked cashflow can coexist
+           with ledger rows and is still included. */
+        $cashflows = app(CashflowVendorPaymentSync::class)->unlinkedCashflow($vendor)
+            ->filter(fn ($entry) => strtoupper((string) ($entry->currency ?: 'INR')) === $currency);
+        $projects = app(VendorStatementProjects::class)->forRows($vendor, $entries, $cashflows);
 
-            foreach ($entries as $entry) {
-                $entryCurrency = strtoupper((string) ($entry->foreign_currency ?: $ledgerCurrency));
-                if ($entryCurrency !== $currency) {
-                    continue;
-                }
+        foreach ($entries as $entry) {
+            $amount = (float) $entry->foreign_amount;
+            $isBill = $entry->transaction_type !== 'debit';
 
-                $amount = (float) $entry->foreign_amount;
-                $isBill = $entry->transaction_type !== 'debit';
-
-                $rows[] = [
-                    'date' => $entry->transaction_date,
-                    'particular' => $this->vendorParticular($entry),
-                    'reference' => $entry->invoice_number ?: $entry->bank_reference_number,
-                    'status' => method_exists($entry, 'statusLabel') ? $entry->statusLabel() : null,
-                    'debit' => $isBill ? 0.0 : $amount,
-                    'credit' => $isBill ? $amount : 0.0,
-                    'kind' => $isBill ? 'bill' : 'payment',
-                    'rate' => (float) $entry->exchange_rate,
-                    'inr' => (float) $entry->amount_in_inr,
-                ];
-            }
+            $rows[] = [
+                'date' => $entry->transaction_date,
+                'particular' => $this->vendorParticular($entry),
+                'project_names' => $projects['ledger'][$entry->id] ?? [],
+                'reference' => $entry->invoice_number ?: $entry->bank_reference_number,
+                'status' => method_exists($entry, 'statusLabel') ? $entry->statusLabel() : null,
+                'debit' => $isBill ? 0.0 : $amount,
+                'credit' => $isBill ? $amount : 0.0,
+                'kind' => $isBill ? 'bill' : 'payment',
+                'rate' => (float) $entry->exchange_rate,
+                'inr' => (float) $entry->amount_in_inr,
+            ];
         }
 
-        /* The cashflow rows no ledger row stands behind — a name-matched
-           vendor, a foreign-currency payment, money received back. Appended
-           always, not only when the ledger is empty: a vendor can have both a
-           currency ledger and rupee rows the ledger never received. A mirrored
-           row is not here, so a payment is never printed twice. */
-        foreach (app(CashflowVendorPaymentSync::class)->unlinkedCashflow($vendor) as $entry) {
-            if (strtoupper((string) ($entry->currency ?: 'INR')) !== $currency) {
-                continue;
-            }
-
+        foreach ($cashflows as $entry) {
             $rows[] = [
                 'date' => $entry->entry_date,
                 'particular' => (string) $entry->particular,
+                'project_names' => $projects['cashflow'][$entry->id] ?? [],
                 'reference' => $entry->invoice_bill_number ?: $entry->bank_reference_number,
                 'status' => method_exists($entry, 'statusLabel') ? $entry->statusLabel() : null,
                 'debit' => (float) $entry->debit_amount,
@@ -919,7 +1031,7 @@ class PartyStatement
                    as `vendorStatementRows` reads it — not in rupees. */
                 $ledgerCurrency = strtoupper((string) ($party->preferred_currency ?: 'RMB'));
 
-                $collect(VendorPaymentEntry::where('vendor_id', $party->id)->get()
+                $collect(VendorPaymentEntry::where('vendor_id', $party->id)->forPartyStatement()->get()
                     ->map(fn ($entry) => [
                         'currency' => strtoupper((string) ($entry->foreign_currency ?: $ledgerCurrency)),
                         'date' => $entry->transaction_date,
@@ -939,12 +1051,7 @@ class PartyStatement
             }
         } elseif ($clientPortal) {
             $invoices = $this->clientPortalInvoices($party);
-            $receipts = ProjectReceipts::forClient((int) $party->id);
-            $entries = $this->clientPortalInvoiceCashflowEntries(
-                (int) $party->id,
-                $invoices->modelKeys(),
-                $receipts->modelKeys()
-            );
+            [$receipts, $entries] = $this->clientPortalReceipts((int) $party->id, $invoices);
 
             $collect($invoices->map(fn ($invoice) => [
                 'currency' => strtoupper((string) ($invoice->currency ?: 'INR')),
@@ -953,6 +1060,7 @@ class PartyStatement
                 'credit' => 0.0,
             ])->all());
 
+            $collect($this->clientNoteRows($invoices));
             $collect($invoices->filter(fn ($invoice) => (float) $invoice->amount_paid > 0)
                 ->map(fn ($invoice) => [
                     'currency' => strtoupper((string) ($invoice->currency ?: 'INR')),
@@ -976,18 +1084,17 @@ class PartyStatement
             ])->all());
         } else {
             if (Schema::hasTable('sales_invoices')) {
-                $collect(SalesInvoice::where('client_id', $party->id)->where('status', '!=', 'cancelled')
-                    ->notSuperseded()->get()
-                    ->map(fn ($invoice) => [
+                $invoices = SalesInvoice::where('client_id', $party->id)->where('status', '!=', 'cancelled')
+                    ->notSuperseded()->get();
+                $collect($invoices->map(fn ($invoice) => [
                         'currency' => strtoupper((string) ($invoice->currency ?: 'INR')),
                         'date' => $invoice->invoice_date,
                         'debit' => $invoice->receivableTotal(),
                         'credit' => 0.0,
                     ])->all());
+                $collect($this->clientNoteRows($invoices));
 
-                $collect(SalesInvoice::where('client_id', $party->id)
-                    ->where('status', '!=', 'cancelled')->notSuperseded()->get()
-                    ->filter(fn ($invoice) => (float) $invoice->amount_paid > 0)
+                $collect($invoices->filter(fn ($invoice) => (float) $invoice->amount_paid > 0)
                     ->map(fn ($invoice) => [
                         'currency' => strtoupper((string) ($invoice->currency ?: 'INR')),
                         'date' => $invoice->invoice_date,
@@ -997,7 +1104,7 @@ class PartyStatement
             }
 
             if (Schema::hasTable('cashflow_entries')) {
-                $collect($this->partyCashflow($party->id, 'client', (string) $party->company_name)
+                $collect($this->clientReceipts([(int) $party->id], null, (string) $party->company_name)
                     ->map(fn ($entry) => [
                         'currency' => strtoupper((string) ($entry->currency ?: 'INR')),
                         'date' => $entry->entry_date,
@@ -1046,7 +1153,7 @@ class PartyStatement
         }
 
         foreach ($buckets as $key => $bucket) {
-            $buckets[$key]['amount'] = round($bucket['amount'], 2);
+            $buckets[$key]['amount'] = round($bucket['amount'], 3);
         }
 
         return [
@@ -1055,7 +1162,7 @@ class PartyStatement
                 ? 'Aged from the bill date — vendor bills do not carry a due date here.'
                 : 'Aged from the due date; the amount is the invoice balance after payments.',
             'buckets' => $buckets,
-            'total' => round($total, 2),
+            'total' => round($total, 3),
             'rows' => $items,
         ];
     }
@@ -1094,7 +1201,7 @@ class PartyStatement
                 'due' => $due,
                 'reference' => $invoice->invoice_number,
                 'particular' => 'Sales invoice',
-                'amount' => round($balance, 2),
+                'amount' => round($balance, 3),
                 'days' => $days,
                 'bucket' => $bucket,
                 'bucket_label' => self::BUCKETS[$bucket],
@@ -1113,7 +1220,7 @@ class PartyStatement
         $items = [];
         $ledgerCurrency = strtoupper((string) (Vendor::find($id)?->preferred_currency ?: 'RMB'));
 
-        foreach (VendorPaymentEntry::where('vendor_id', $id)
+        foreach (VendorPaymentEntry::where('vendor_id', $id)->forPartyStatement()
             ->orderBy('transaction_date')->orderBy('id')->get() as $entry) {
             $entryCurrency = strtoupper((string) ($entry->foreign_currency ?: $ledgerCurrency));
             if ($entryCurrency !== $currency) {
@@ -1135,7 +1242,7 @@ class PartyStatement
                 'due' => null,
                 'reference' => $entry->invoice_number,
                 'particular' => $this->vendorParticular($entry),
-                'amount' => round((float) $entry->foreign_amount, 2),
+                'amount' => round((float) $entry->foreign_amount, 3),
                 'days' => max($days, 0),
                 'bucket' => $bucket,
                 'bucket_label' => self::BUCKETS[$bucket],

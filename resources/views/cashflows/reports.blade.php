@@ -2,10 +2,32 @@
 
 @section('page-title', 'Cashflow Reports')
 
+@php
+    /* The default report window is already in the heading. Count dates only
+       when a valid modern or legacy date filter was requested. */
+    $reportDatesActive = \App\Helpers\DateRanges::normalise(request()->query('date_from')) !== null
+        || \App\Helpers\DateRanges::normalise(request()->query('date_to')) !== null
+        || \App\Helpers\DateRanges::normalise(request()->query('date')) !== null
+        || in_array(request()->query('period'), ['day', 'week', 'month', 'quarter', 'year'], true);
+    $filterCount = collect($appliedFilters)
+        ->reject(fn ($chip) => in_array($chip['query'], ['date_from', 'date_to'], true))
+        ->count() + (int) $reportDatesActive;
+@endphp
+
 {{-- A report is read to be acted on: exported, printed, or opened in the ledger
      it was built from. The page's primary action is the export, because that is
      what leaves the app. --}}
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="cashflowReportFiltersForm"
+        drawer="cashflowReportFiltersDrawer"
+        :count="$filterCount"
+        search-name="search"
+        :search-value="request()->query('search')"
+        search-placeholder="Particular, invoice, reference"
+        search-label="Search report entries"
+        filter-label="Report options" />
     <a class="master-btn master-btn-ghost" href="{{ route('cashflows.index') }}">Ledger</a>
     <a class="master-btn master-btn-ghost desktop-only" href="{{ route('cashflows.documents') }}">Documents</a>
     <a class="master-btn master-btn-ghost desktop-only" href="{{ route('cashflows.statements') }}">Statements</a>
@@ -24,16 +46,15 @@
     $scope = ($dimensions[$dimension]['label'] ?? '') . ' × ' . strtolower($units[$unit] ?? '')
         . ' · ' . $measures[$measure];
 
-    /* Chips keep every choice on the page except the one they own: picking a
-       period must not silently drop the grouping, and picking a grouping must
-       not reset the dates. */
-    $baseQuery = collect($reportQuery)->except(['date_from', 'date_to'])->all();
+    $dateFilterUrl = route('cashflows.reports', collect($reportQuery)
+        ->except(['date_from', 'date_to', 'date', 'period', 'page'])
+        ->all());
 
-    $with = fn (array $overrides) => route('cashflows.reports', array_merge($baseQuery, $overrides));
+    $removeAppliedUrl = function (array $chip) use ($reportQuery) {
+        $query = collect($reportQuery)->except([$chip['query'], 'page']);
 
-    $filterCount = collect($appliedFilters)
-        ->reject(fn ($chip) => in_array($chip['query'], ['date_from', 'date_to'], true))
-        ->count();
+        return route('cashflows.reports', $query->all());
+    };
 
     $multiCurrency = count($report['currencies']) > 1;
 
@@ -47,55 +68,11 @@
 
 <div class="cf cashflow-reports master-list">
 
-    {{-- ── the surface's controls: period chips, saved views, the builder ── --}}
-    <div class="master-card master-card--flat">
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                @foreach ($dateRanges as $rangeKey => $range)
-                    <a class="master-list-chip {{ $activeRange === $rangeKey ? 'is-active' : '' }}"
-                        href="{{ $with(['date_from' => $range['from'], 'date_to' => $range['to']]) }}">
-                        {{ $dateRangeLabels[$rangeKey] }}
-                    </a>
-                @endforeach
-            </div>
+    {{-- ── the report filters ── --}}
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filterCount > 0 ? '' : 'list-topbar-filter-card--empty' }}">
 
-            <div class="master-list-saved">
-                @foreach ($savedViews as $view)
-                    <span class="master-list-saved-chip">
-                        <a href="{{ route('cashflows.reports', ['saved_view' => $view->id]) }}"
-                            title="{{ $view->is_shared ? 'Shared view' : 'Your view' }}">{{ $view->name }}</a>
-                        @if ((int) $view->user_id === (int) auth()->id())
-                            <form method="POST" action="{{ route('cashflows.saved-views.destroy', $view) }}">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" title="Remove saved view" aria-label="Remove the saved view {{ $view->name }}">&times;</button>
-                            </form>
-                        @endif
-                    </span>
-                @endforeach
-                <button type="button" class="master-btn master-btn-soft master-btn-sm" id="toggleSaveView">☆ Save this report</button>
-                <form method="POST" action="{{ route('cashflows.saved-views.store', $reportQuery) }}" class="master-list-save-view" id="saveViewForm" hidden>
-                    @csrf
-                    <input type="hidden" name="module" value="cashflow-reports">
-                    <input class="master-input" name="name" placeholder="Report name" maxlength="60"
-                        aria-label="Saved report name" required>
-                    <label class="master-check"><input type="checkbox" name="is_shared" value="1"> Share</label>
-                    <button class="master-btn master-btn-primary master-btn-sm">Save</button>
-                </form>
-            </div>
-        </div>
+        <form id="cashflowReportFiltersForm" method="GET" action="{{ route('cashflows.reports') }}">
 
-        <form method="GET" action="{{ route('cashflows.reports') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="search" name="search"
-                        value="{{ request()->query('search') }}" placeholder="Particular, invoice, reference"
-                        aria-label="Search report entries">
-                </div>
-                <x-filter-trigger drawer="cashflowReportFiltersDrawer" label="Report options"
-                    :count="$filterCount" />
-            </div>
 
             <x-drawer id="cashflowReportFiltersDrawer" title="Configure cashflow report" eyebrow="Report filters"
                 subtitle="Choose how to group the ledger, set its period, and narrow the matching entries." size="wide">
@@ -220,18 +197,26 @@
             </x-drawer>
 
             {{-- What is filtering the report, one removable chip each: a filter
-                 that arrives by link (or by saved view) is visible here even
+                 that arrives by link is visible here even
                  when its control is closed. --}}
             @if ($filterCount > 0)
                 <div class="master-list-applied">
                     <span class="master-list-applied-title">Filtered by</span>
+                    @if ($reportDatesActive)
+                        <span class="master-list-applied-chip">
+                            <span class="master-list-applied-key">Dates</span>
+                            <span class="master-list-applied-value">{{ $dateFrom->format('d M Y') }} → {{ $dateTo->format('d M Y') }}</span>
+                            <a class="master-list-applied-x" href="{{ $dateFilterUrl }}"
+                                aria-label="Remove the report date range" title="Remove the report date range">&times;</a>
+                        </span>
+                    @endif
                     @foreach ($appliedFilters as $chip)
                         @continue(in_array($chip['query'], ['date_from', 'date_to'], true))
                         <span class="master-list-applied-chip">
                             <span class="master-list-applied-key">{{ $chip['label'] }}</span>
                             <span class="master-list-applied-value">{{ $appliedFilterLabels[$chip['key']] ?? $chip['value'] }}</span>
                             <a class="master-list-applied-x"
-                                href="{{ route('cashflows.reports', array_merge($reportQuery, [$chip['query'] => 'all', 'dimension' => $dimension])) }}"
+                                href="{{ $removeAppliedUrl($chip) }}"
                                 aria-label="Remove the {{ strtolower($chip['label']) }} filter"
                                 title="Remove the {{ strtolower($chip['label']) }} filter">&times;</a>
                         </span>

@@ -6,6 +6,16 @@ Read this before changing anything under `app/Http/Controllers/SalesInvoiceContr
 `resources/views/sales_invoices/` screens — `tools/checks/invoices-check.cjs` holds
 every rule below.
 
+## Three separate workspaces
+
+The office navigation has separate **Proforma Invoices**, **Cash Invoices** and
+**Tax Invoices** entries. Each has its own fixed-type list and form routes, while
+all three continue to use the same `sales_invoices` records, detail composition
+and controller. Proforma records remain the place to start a conversion: the existing
+cash conversion and tax conversion actions, amount calculations, receipt transfers
+and reversal behavior are unchanged. The older all-invoices route stays available
+for project/client links and existing integrations.
+
 ## The money is one rule
 
 An invoice's received figure is **not** a column the office maintains by hand. It is:
@@ -17,14 +27,16 @@ opening received  +  direct net receipts  +  allocated document-currency receipt
 - `sales_invoices.amount_paid` is the **opening** figure — money that arrived before
   (or outside) the ledger, typed on the invoice form. The form labels it *Opening
   received* and says what it is.
-- `cashflow_entries` rows carrying `sales_invoice_id` are the **receipts**: the bank
-  line, the payment mode, the date. This is where a receipt is reconciled.
-- `SalesInvoice::RECEIVED_SQL` is the SQL expression of the same sum, for the queries
-  that must not hydrate a row per invoice (the figures, the chips, the CSV, the
-  payment filter).
+- Customer `cashflow_entries` linked directly or by allocation supply the receipts
+  and refunds. Shipment-cost and vendor-payment mirrors are operational money, not
+  customer receipts, even when older rows retain invoice or client links. They stay
+  on the bank/vendor ledger and are excluded from customer financial views.
+- `SalesInvoice::receivedSql()` is the SQL expression of the same sum, for the queries
+  that must not hydrate a row per invoice (the figures, the CSV and the payment
+  filter).
 - `SalesInvoice::receivedAmount()` computes it on a loaded model;
   `scopeWithReceived()` adds it as `received_credit` / `received_debit` for a list;
-  `balanceDue()` is `receivableTotal() − receivedAmount()`, floored at zero.
+  `balanceDue()` is `payableTotal() − receivedAmount()`, floored at zero.
 - `balance_amount` is **written from** `receivedAmount()` (`refreshInvoiceMoney()`),
   never the other way round. Statement ageing reads `balanceDue()` too, so a later
   allocation change cannot leave it reading an obsolete stored balance.
@@ -40,6 +52,30 @@ Two consequences the list leans on:
 `cashflow_entries.sales_invoice_id` arrives in its own migration with an index and no
 foreign key, because the ledger predates the invoice module and the table may not
 exist at all on an old install. Guard it (`Schema::hasTable`) wherever it is read.
+
+## Rounding a new invoice
+
+New INR proforma and tax invoices default to **automatic whole-rupee rounding**
+after discounts, GST and charges. Half a rupee rounds up: ₹100.49 → ₹100.00
+(`round_off` −₹0.49), ₹100.50 → ₹101.00 (`round_off` +₹0.50). The office can
+uncheck the option and enter its own signed adjustment; auto mode recomputes on
+subsequent draft edits. The server, not the browser preview, is authoritative.
+
+`auto_round_total` is stored per invoice and defaults **off** in the migration so
+legacy records and their manual adjustments do not change. An older caller that
+creates an invoice with a non-zero `round_off` and no mode is treated as manual;
+an explicit mode takes precedence. Cash invoices and USD/RMB invoices never auto
+round. On a type or currency change, a computed INR adjustment is not carried
+into the newly ineligible invoice as a manual adjustment. An active or unconfirmed
+GST registration protects monetary fields until confirmed cancellation or reconciliation;
+sent status alone does not lock them.
+
+Converting a proforma to tax or cash continues the existing claim and never
+re-rounds: the exact amount and outstanding balance, including paise, survive.
+Duplicating an eligible invoice is a new draft, so it discards the old adjustment
+and calculates a fresh automatic one. The migration refuses to roll back while
+any invoice uses auto mode; stop invoice writes and follow the rollback notes in
+[the acceptance and verification record](testing/invoice-auto-rounding.md).
 
 ## One question, one query
 
@@ -72,8 +108,8 @@ One vocabulary, on the model: `ageingBuckets()` — `current`, `1_30`, `31_60`,
 `61_90`, `90_plus`, with the filter's labels next to them. A row's bucket comes from
 `ageingBucket()`; `isOverdue()` is `balanceDue() > 0.01` and the due date in the past,
 and it is **false** for a draft or a cancelled invoice (the office has already decided
-about those). The chip, the filter, the figures and the CSV all use these — a second
-spelling is how the list and the statement started disagreeing.
+about those). The row badge, drawer filter, figures and CSV all use these — a
+second spelling is how the list and the statement started disagreeing.
 
 Every date these methods are handed — and the one `lastRemindedAt()` hands back — is a
 `\DateTimeInterface`, never a Carbon interface. `?CarbonInterface` reads stricter and is a
@@ -100,22 +136,19 @@ nobody clicked a word a month ago.
 
 ## The listing
 
-`resources/views/sales_invoices/index.blade.php` wears the shared chrome
-(`.master-list`, `.master-stats`, `.master-list-bar`, `.master-list-chips`,
-`.master-filter-row`, `.master-list-toolbar`, the pinned table) exactly as the
-cashflow listing does. The module contributes no list styling of its own — see
-**The sheet** below.
+`resources/views/sales_invoices/index.blade.php` uses the shared list shell, with
+search and filter actions in the page header and secondary criteria in a GET
+drawer. Search stays visible; the applied-filter summary makes each selected
+criterion removable. The module stylesheet does not redefine the shared list
+chrome — see **The sheet** below.
 
 Capability, all from the listing:
 
-- **chips with counts** — All invoices · Proforma · Tax · Drafts, plus one chip per
-  `DateRanges::presets()` period. A chip's count is what that chip would show, asked
-  with the rest of the view kept. The money questions (nothing received · partly paid ·
-  paid), how late it is (the five ageing buckets) and who to chase (due within 7 days ·
-  not nudged in a week · nudged this week) are one select each in the filter row, not
-  chips: the strip was seven chips of noise over filters the row already offers;
-- **saved views** (`SavedViews`, module `sales-invoices`) — the query is the view, and
-  `?saved_view=ID` redirects into it;
+- **filters without quick links or count queries** — invoice type, status, client,
+  project, currency, GST type, portal state, payment, ageing, chase and both date
+  ranges are selected in the drawer. Search and its filter trigger stay in the
+  page header. The summary names active filters and removes one criterion at
+  a time while preserving the rest;
 - **filters** — search, type, status, client, project, payment, ageing, invoice date
   range, due date range, portal state (`SalesInvoiceFilters::DEFAULTS`);
 - **figures** — invoiced / received / outstanding / overdue for the *filtered* set, one
@@ -221,10 +254,10 @@ a reminder that links to a 404 is worse than one with no link at all. The office
 may edit the text in the dialog before sending; the model's version is what is
 logged when they do not.
 
-**The chase worklist** is a filter like any other (`SalesInvoiceFilters::CHASE_KEYS`),
-with a chip and a count for each:
+**The chase worklist** is a set of drawer options (`SalesInvoiceFilters::CHASE_KEYS`),
+with no quick-link count queries:
 
-| Chip | The question |
+| Drawer option | The question |
 | --- | --- |
 | Due within 7 days | still owed, and falling due this week — the diary |
 | Not nudged in a week | still owed, and nobody has asked in seven days — the conscience |
@@ -269,25 +302,40 @@ module's own names live here (`.si-*`, the line-items table, `.si-total-box`,
 every page that loads the sheet.
 
 `public/assets/js/sales-invoices.js` boots the form's line-item builder **and** the
-list's chrome (saved-view toggle, clickable rows, the receipt dialog, the
-client link). Every piece is guarded: the same file loads on the form, which has none
-of it.
+list behavior (clickable rows, the receipt dialog, and the client link). Every piece
+is guarded: the same file loads on the form, which has none of it.
 
 Both are loaded through `$assetVer()` — the module's file lives at a fixed path, so
 without a version the browser keeps serving the old sheet after a deploy.
 
 ## Routes the module owns
 
+`proforma-invoices.*`, `cash-invoices.*` and `tax-invoices.*` each provide a
+fixed-type index, create, store, show, edit and update route. Their read and write
+routes pin the document type; cross-type show/edit/update requests return 404 and
+the write handlers enforce the fixed type even if a form payload is altered. The
+legacy `sales-invoices.*` routes remain for existing all-invoice links. Conversions
+continue to use the shared `sales-invoices.convert` and `sales-invoices.convert-cash`
+actions below; they have not been moved or forked.
+
 | Method | URI | Name |
 | --- | --- | --- |
 | GET | `sales-invoices/export` | `sales-invoices.export` |
-| POST | `sales-invoices/saved-views` | `sales-invoices.saved-views.store` |
-| DELETE | `sales-invoices/saved-views/{savedView}` | `sales-invoices.saved-views.destroy` |
 | PATCH | `sales-invoices/{salesInvoice}/portal` | `sales-invoices.portal` |
 | POST | `sales-invoices/{salesInvoice}/payments` | `sales-invoices.payments.store` |
 | POST | `sales-invoices/{salesInvoice}/duplicate` | `sales-invoices.duplicate` |
 | POST | `sales-invoices/{salesInvoice}/convert` | `sales-invoices.convert` |
+| POST | `sales-invoices/{salesInvoice}/convert-cash` | `sales-invoices.convert-cash` |
 | GET | `sales-invoices/{salesInvoice}/print` | `sales-invoices.print` |
+| POST | `sales-invoices/{salesInvoice}/notes` | `sales-invoices.notes.store` |
+| POST | `sales-invoices/{salesInvoice}/returns` | `sales-invoices.returns.store` |
+| GET | `sales-invoice-notes/{note}/print` | `sales-invoice-notes.print` |
+| PATCH | `sales-invoice-notes/{note}/cancel` | `sales-invoice-notes.cancel` |
+
+The four corrections routes are the state machine's public verbs: an issued
+tax invoice's money no longer edits; it moves through credit notes, debit
+notes, and returns, and a note is *cancelled with a reason*, never edited.
+`docs/invoice-adjustments.md` carries the whole rule.
 
 All of them are declared **before** `Route::resource('sales-invoices', …)`, or
 `/sales-invoices/export` is read as an invoice called "export". The client portal is
@@ -403,23 +451,27 @@ the figure.
   their descriptions, units, HSN, GST rates, discounts, remarks and product references. Unit
   rates and monetary amounts are prorated by `remaining GST-exclusive value / original
   GST-exclusive value`; they are not replaced by a single “remaining amount” line. Unit rates
-  display two decimals while proportional line amounts carry rounding cents across rows;
-  the print explains this distinction. Invoice discounts and charges reduce proportionately,
-  and round-off preserves the exact uninvoiced claim. Project quantities/rates are not rewritten.
+  allow three decimals and tax-invoice line amounts carry cents across rows. When the exact
+  remaining claim cannot be represented consistently with the original quantities and
+  three-decimal rates, conversion is refused for Accounts review rather than issuing an
+  inconsistent invoice. Invoice discounts and charges reduce proportionately, and round-off
+  preserves the exact uninvoiced claim. Project quantities/rates are not rewritten.
   GST stays on the tax remainder only: for a GST-inclusive ₹3,00,000 PI at 18%, a ₹1,00,000
   cash conversion consumes ₹1,18,000 of the original gross claim, leaving ₹1,82,000 to tax-invoice.
 - Existing invoices/allocations are **not rewritten automatically** by this fix. If an older
   Cash Invoice received too much, use its audited Delete/reversal and recreate the conversion
-  with the correct transfer **before issuing a tax remainder**. If a tax remainder already
-  exists, the deletion guard still applies; Accounts needs a separately authorised correction.
+  with the correct transfer. Each sibling's reserved value and receipts remain independent,
+  including when a tax remainder already exists.
 - Untransferred money stays against the PI, including when its remaining invoice value is
   zero: it is then a retained client advance. Such a PI remains in credit/statement queries.
   Fully cash-invoiced PIs without retained credit are superseded. Neither can be invoiced again.
-- Linked source/child financial documents remain locked against financial editing and
-  cancellation. The original PI and linked tax invoices cannot be deleted while their
-  conversions exist. Bulk deletion does not reverse conversions. Receipts, portal visibility
-  and reminders remain available. A draft duplicate is unlinked; amount-summary children
-  are detached from the project so they cannot create fictitious physical products.
+- Source and child documents may be edited or individually deleted subject to the conversion
+  reservations, ordinary validation, audit and active-IRN protections. Deleting a child
+  returns its reserved value and receipts; deleting the PI detaches surviving children.
+  Bulk deletion remains a draft-only operation and does not reverse conversions. Receipts,
+  portal visibility and reminders remain available. A draft duplicate is unlinked;
+  amount-summary children are detached from the project so they cannot create fictitious
+  physical products. See [sent invoice edit and delete](testing/sent-invoice-edit-delete.md).
 
 - Workflow advance/dispatch gates aggregate the complete PI settlement family, not only the
   last child, so an unpaid earlier cash invoice cannot disappear from the dispatch check.
@@ -427,8 +479,8 @@ the figure.
 ### Delete a converted Cash Invoice
 
 Use **Delete** on the Cash Invoice or its invoice-list row, then confirm the reversal.
-This is an individual, permission-checked action, not a general financial-edit unlock.
-After deletion the ERP opens the original PI so Accounts can check the restored balance.
+This is an individual, permission-checked and audited action. After deletion the ERP
+opens the original PI so Accounts can check the restored balance.
 
 - The PI regains this conversion's original base and gross value, **including its original
   GST**. A fully converted PI reopens. Other Cash Invoices and their consumed values stay
@@ -440,17 +492,19 @@ After deletion the ERP opens the original PI so Accounts can check the restored 
 - A workflow using this Cash Invoice as its commercial baseline returns to the original
   PI. Payment gates are re-evaluated against the restored settlement family; dispatch may
   become blocked if the restored GST-inclusive claim is no longer fully paid.
-- **A linked tax invoice for the PI remainder blocks cash deletion.** Deleting only the
-  cash portion would otherwise restore value already represented by that tax invoice.
-  Tax-conversion reversal is not implemented by this action; no money changes on rejection.
+- A linked tax invoice for the PI remainder remains in place when a cash sibling is
+  deleted: only the deleted cash invoice's reservation is restored. Deleting the tax child
+  separately reverses its own reservation and returns its receipts. Unsafe or unknown
+  legacy conversion rates require Accounts reconciliation before reversal.
 - The invoice, item and attachment metadata and returned financial links are captured in
   the immutable audit register. Public-access tokens are excluded. Attachment files remain
   as audit evidence even though the document and its dependent rows are removed. Deleted
   Cash Invoice numbers stay reserved, including against manually entered replacements.
 - PI and child locks, receipt reassignment, cached balances, workflow updates, audit and
   document deletion are one transaction. Missing audit schema, inconsistent conversion
-  totals, or a failed delete aborts the entire reversal. No new migration is required if
-  the existing cash-conversion and audit migrations are already installed.
+  totals, or a failed delete aborts the entire reversal. The later sales-conversion
+  reservation and invoice-audit migrations are also required; coordinate migrations with
+  a backup and stopped writers.
 
 ### Deployment and verification
 
@@ -461,13 +515,13 @@ receivables. Use a consistent pre-feature backup for rollback after use.
 
 `php artisan test --filter='CashInvoice(Conversion|Deletion)Test'` covers direct GST-free creation,
 partial/full/percentage conversion, chosen retained credit, native/FX receipts, refunds,
-atomic rollback, rounding, tax remainder, immutable links, statement reconciliation,
+atomic rollback, rounding, tax remainder, conversion links, statement reconciliation,
 project product/value isolation, itemised/prorated tax remainders (including mixed GST,
 discounts and rounding), cash-first capped transfers, and family-wide workflow gates.
 `node tools/checks/cash-conversion-check.cjs` audits the form and optionally exercises the
 amount/percentage defaults, manual choices and caps in Chromium. Deletion coverage adds
 partial/full/sibling reversal, restored receipts/FX/refunds, reserved numbers, tax-remainder
-protection, audit/delete rollback, permissions/CSRF, rendered controls and workflow restoration.
+preservation, audit/delete rollback, permissions/CSRF, rendered controls and workflow restoration.
 The SQLite module fixtures run the relevant real migrations; they deliberately avoid the
 unrelated legacy quote-removal migration, which currently fails on an indexed column during a fresh SQLite installation.
 

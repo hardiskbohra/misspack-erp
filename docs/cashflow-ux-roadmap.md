@@ -11,8 +11,8 @@ or an upgrade**, not a rebuild. File references are to this repo.
 | --- | --- |
 | Ledger row | date, particular, invoice/bill no, bank reference, credit/debit, running balance, currency, account, category, payment mode, related party (client/vendor/expense/owner/employee/other) + name, project, linked sales invoice, notes, created-by |
 | Accounts & masters | current/saving/cash accounts, categories, and master options (payment mode, expense head, related party…) — `settings/cashflow.blade.php`, in the settings module |
-| Working surface | quick-view chips, saved views (private/shared), applied-filters strip, day-grouped rows, totals row, mobile cards, pinned header — the shared `master-list.css` layer |
-| Period chips | This month · Last month · This year · Last year, with counts (`app/Helpers/DateRanges.php`) |
+| Working surface | filter drawer, removable applied-filter summary, day-grouped rows, totals row, mobile cards, pinned header — the shared `master-list.css` layer |
+| Date filters | start/end dates in the drawer; the applied summary treats the pair as one removable criterion and names recognised ranges (`app/Helpers/DateRanges.php`) |
 | Reports | period + report type (overall / client / vendor / cash expense), account summary, category summary, statement entries with bill + reference, **PDF export** — `CashflowController::reportData()` |
 | Status | pending → booked → reconciled → disputed / ignored (manual only) |
 | Automation | vendor payment → one action writes the vendor-currency bill/payment **and** the INR cashflow row; shipment cost heads mirror in too |
@@ -82,7 +82,7 @@ pay a salary twice.
 real link (users already carry department/designation), keep project/client/vendor/
 category, then: group-by any dimension × period (month/quarter/year), compare
 (this vs last vs same period last year), drill from a total straight to the rows,
-save the result as a saved view, export it. Replaces the "sometimes needed" ad-hoc
+and export it. Replaces the "sometimes needed" ad-hoc
 requests, because you can build them yourself in ten seconds.
 
 *Shipped, with the trade's own reading of "compare":* a comparison in a report is
@@ -90,8 +90,7 @@ the **whole axis shifted**, never the row above it — comparing April with Marc
 inside an April–June report counts March twice, once in its own column and once as
 April's comparison. Delivered as:
 
-- **Cashflow → Reports** — one screen with the period range, the saved views, and
-  the builder: **Group by** any of twelve dimensions (overall, client, vendor,
+- **Cashflow → Reports** — one screen with the period range and the builder: **Group by** any of twelve dimensions (overall, client, vendor,
   employee, account, category, expense head, payment mode, credit/debit, accounting
   status, project, currency) × **Period** (month / quarter / year) × **Figure** (net,
   credit, debit) × **Compare** (nothing, the previous period of the same length, or

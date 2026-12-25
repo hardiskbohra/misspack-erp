@@ -334,6 +334,22 @@
     border-top: 1px solid var(--mc-border);
 }
 
+/* Salary history uses a compact year selector instead of a row of year links. */
+.salary-period-picker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.salary-period-picker .master-label {
+    margin: 0;
+}
+
+.salary-period-picker .master-select {
+    min-width: 150px;
+}
+
 /* A card that opts out of .master-section (the salary page's month panel sits
    under a .master-list-bar, which owns its own inset) still owes its content
    the page's rhythm. */

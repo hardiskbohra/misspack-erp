@@ -251,7 +251,7 @@ print presentation without modifying shipment allocations.
   sender typed, a list that links a vendor is the vendor's and one that does
   not is ours.
 - **Carton labels** (`packaging_lists/label`) are A4, A5 landscape or
-  100 × 140 mm thermal, laid out on the paper in millimetres and set in points.
+  100 × 140 / 100 × 150 mm thermal, laid out on the paper in millimetres and set in points.
   The label is a flex column that fills its page: the item table takes whatever
   height the identity, parties, weights and handling bands leave, so a carton
   holding one product does not print half a page of white. A5 is set at 11 pt
@@ -309,10 +309,13 @@ Thermal labels use **100 × 140 mm** in both the CSS page size and the label fra
 single-group and all-carton selectors use that same size. A4/A5 paper sizes are unchanged.
 The heading names the **sender**, not the shipping mark or recipient. MissPack-origin
 labels use the organisation’s print logo above the sender heading; vendor-origin labels
-never carry our logo. FROM and SHIP TO labels, names and addresses are each **2 pt larger**
-than their previous format-specific size. The item band absorbs the changed height so
-weights, handling marks and continuous borders stay on the label. Batch printing waits
-for the logo image as well as fonts and QR codes before opening the print dialog.
+never carry our logo. FROM and SHIP TO labels, names and addresses previously gained
+**2 pt** on every format. Both thermal stocks now add **one further point to each text
+size**, including those party details (the thermal body is 6.6 pt, previously 5.6 pt).
+A4/A5 typography is unchanged. The item band absorbs the changed height so weights,
+handling marks and continuous borders stay on the label; as before, excess item lines
+can be clipped when a carton holds more than fits on the fixed-size stock. Batch printing
+waits for the logo image as well as fonts and QR codes before opening the print dialog.
 
 ### Global carton-label QR destination
 
@@ -348,41 +351,47 @@ the extra 10 mm. Single and batch output keep one label per page. No migration
 is required.
 
 
-## Visible project-product comparison
+## Optional project-product association
 
-Project-linked lists show **Project product comparison** above the packing breakdown, not
-only an error count after confirmation. Each row shows its carton/line, actual packing
-label, selected catalog product and SKU, packed quantity/unit, and the actual linked
-project product's name, ID, SKU and ordered quantity/unit. Missing, foreign-project and
-cancelled links are highlighted with a concrete next action; the expandable **Actual
-products in this project** list provides the real project names for comparison.
+Each line on a project-linked packaging list may optionally be associated with an active
+project product. The link supports project-level packed-quantity and shipment-readiness
+evidence, but is not required to save or confirm a packaging list. Unmatched packing lines
+keep their descriptions and quantities and remain ordinary packing-list content.
 
-Different labels/catalog products/SKUs/units on an otherwise valid explicit project link
-are highlighted as **Review difference** warnings, not confirmation blockers. Missing or
-invalid identities still prevent confirmation/dispatch; **drafts remain saveable**. Viewing
-the comparison does not guess or replace links. Existing unambiguous reconciliation rules
-remain unchanged.
+The editor labels the project-product selector as optional. It may link a row automatically
+when a match is unambiguous; otherwise the row stays unlinked. A stale, cancelled or
+cross-project selection is cleared instead of blocking the packing-list save. Explicit
+valid links are retained for downstream project and shipment evidence.
 
-Use **Review / correct mapping** to open the corresponding item in Edit. Each row now has
-a visible **Project product** choice, scoped to active products in the selected project,
-with a live packing-versus-project description. New carton/item rows receive the same
-choices. Invalid old links are shown explicitly rather than silently replaced. Validation
-points to the affected row, including dynamically generated form keys. No migration or
-new permission is needed; existing Operations view/manage permissions apply.
+The shared `PackagingListVerifier` and project comparison service remain available to
+shipment-dispatch and project-readiness consumers. They no longer gate packaging-list
+create/update/status transitions, and the packaging-list detail page no longer displays
+project-comparison or automatic-check panels.
 
-`PackagingProjectComparisonTest` covers the six-unmatched-line case, actual names/SKUs,
-valid label differences, invalid/cancelled links, confirmation and draft saves, dynamic
-row errors, explicit mapping, and output escaping.
+`PackagingProjectComparisonTest` covers unmatched lines in create, edit and status changes,
+optional mapping, stale-link cleanup, the simplified detail page, and the shared readiness
+verifier's evidence.
 
+### Optional immutable edit history
+
+The `packaging_list_edit_histories` table stores immutable before/after snapshots for
+packaging-list edits. It is an optional audit enhancement, not a prerequisite for creating,
+viewing, updating, or deleting a list. If its migration is absent, ordinary list operations
+remain available and the save confirmation says that no immutable edit record was saved.
+The edit screen also explains the limitation. Existing safeguards for lists used by
+dispatched shipments still apply; when an acknowledged content edit is permitted without
+the table, the screen and result warning explicitly say that the previous snapshot could
+not be retained. Apply the edit-history migration to restore persistent snapshots.
+
+`PackagingProjectComparisonTest::test_packaging_list_crud_does_not_require_the_optional_edit_history_migration`
+checks create/read/update/delete behavior without that table.
 
 ### Draft confirmation reminder
 
-The Packaging List detail page shows a warning icon and **Packaging list not confirmed**
-notice directly below its header while the list is a draft. It explains that the products,
-quantities and cartons need review before confirmation and that confirming does not dispatch
-a shipment. The review link jumps to product mapping issues when present, otherwise to the
-automatic checks. Failed-check and nonblocking-warning counts are shown before the action.
-Operations managers can **Mark as Confirmed** directly from this notice, using the existing
-status endpoint and a non-destructive **Yes** dialog. Server-side checks and access
-permissions remain authoritative; view-only staff see guidance but no confirmation action.
-The notice disappears for confirmed, dispatched and cancelled lists.
+The detail page shows a simple informational notice while a packaging list is a draft. It
+explains that confirmation does not dispatch the shipment and offers Operations managers
+a direct **Mark as Confirmed** action using the existing status endpoint. The notice does
+not ask for project-product mapping and does not show automatic packing checks. Project
+identity and verifier checks do not gate packaging-list status changes; ordinary field
+validation, permissions and dispatched-shipment edit protections remain in force. The
+notice disappears for confirmed, dispatched and cancelled lists.

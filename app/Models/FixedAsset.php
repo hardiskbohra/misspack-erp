@@ -492,9 +492,9 @@ class FixedAsset extends Model
 
     /**
      * The maintenance diary: whatever is due inside the window — including what is
-     * already overdue. One scope, so the register's "Service due" chip, the count
-     * beside the link on the statistics row, and the repair log all ask the same
-     * question of the same rows.
+     * already overdue. One scope, so the drawer's Service due criterion, its
+     * read-only summary count, and the repair log all ask the same question of
+     * the same rows.
      */
     public function scopeServiceDue(Builder $query, ?int $days = null): Builder
     {

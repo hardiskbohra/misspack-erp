@@ -7,7 +7,7 @@ use Illuminate\Support\Carbon;
 
 class PackagingListVerifier
 {
-    public function inspect(PackagingList $list): array
+    public function inspect(PackagingList $list, bool $lockSources = false): array
     {
         $list->loadMissing('cartons.items');
         $cartons = $list->cartons;
@@ -54,15 +54,15 @@ class PackagingListVerifier
                 : $invalidItems->count().' item line(s) need a description or positive quantity.'
         );
 
-        $comparison = app(PackagingListProjectComparison::class)->inspect($list);
+        $comparison = app(PackagingListProjectComparison::class)->inspect($list, $lockSources);
         $unmatched = collect($comparison['rows'])->where('status', 'fail');
         $checks[] = $this->check(
             'project_identity', 'Project product identity',
             $comparison['unresolved'] > 0 ? 'fail' : ($comparison['review'] > 0 ? 'warning' : 'pass'),
             $comparison['unresolved'] > 0
-                ? $comparison['unresolved'].' packing line(s) need attention: '.$unmatched->take(6)->pluck('packing_description')->implode(', ').'. Compare Packing list product and Linked project product in the Project product comparison, then correct the mapping in Edit. You can save a draft while reviewing.'
+                ? $comparison['unresolved'].' packing line(s) could not be linked to an active project product: '.$unmatched->take(6)->pluck('packing_description')->implode(', ').'. Add an optional project-product link in Edit when project-level packed quantities are needed.'
                 : ($comparison['review'] > 0
-                    ? $comparison['review'].' packing label(s) differ from the linked project product. Review the side-by-side comparison; valid explicit links do not block confirmation.'
+                    ? $comparison['review'].' packing label(s) differ from the linked project product. This remains advisory readiness evidence; packing-list confirmation is not blocked.'
                     : ($list->project_id ? 'Every item line is matched to an active product in this project.' : 'This list is not marked for a project.'))
         );
         $checks[array_key_last($checks)]['unmatched_item_ids'] = $unmatched->pluck('item_id')->all();
@@ -99,13 +99,18 @@ class PackagingListVerifier
         $checks[] = $this->check('traceability', 'Batch and expiry consistency', $traceStatus, $traceMessage);
 
         $warnings = collect($list->packing_warnings ?? []);
+        $financialReference = $list->source_type === 'purchase_invoice' && $list->purchase_invoice_id
+            && $list->purchaseInvoice?->isPartialConversion();
+        $allocationMessage = $warnings->isEmpty() ? '' : $warnings->count().' source line(s) are overpacked and require acknowledgement. ';
+        if ($financialReference) {
+            $allocationMessage .= 'Linked purchase bill quantities are financial references, not a physical source balance. Compare actual physical quantities against receiving and packing records.';
+        } elseif ($allocationMessage === '') {
+            $allocationMessage = 'Packed quantities do not exceed their linked source quantities.';
+        }
         $checks[] = $this->check(
-            'source_allocation',
-            'Source quantity allocation',
-            $warnings->isEmpty() ? 'pass' : 'warning',
-            $warnings->isEmpty()
-                ? 'Packed quantities do not exceed their linked source quantities.'
-                : $warnings->count().' source line(s) are overpacked and require acknowledgement.'
+            'source_allocation', 'Source quantity allocation',
+            $warnings->isEmpty() && ! $financialReference ? 'pass' : 'warning',
+            $allocationMessage
         );
 
         $missingLabels = $cartons->filter(fn ($carton) => ! $carton->barcode || ! $carton->public_token);

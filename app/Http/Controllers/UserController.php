@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -229,6 +230,8 @@ class UserController extends Controller
         $perPage = (int) $request->get('per_page', 10);
         $available = $this->availableFilters();
         $chips = $this->filterChips($filters, $available);
+        $roleCounts = $this->roleCounts();
+        $stats = $this->stats($roleCounts);
 
         $query = $this->counting($this->filtered($filters, $available));
 
@@ -242,8 +245,8 @@ class UserController extends Controller
             'filterChips' => $chips,
             'perPage' => $perPage,
             'roles' => User::ROLES,
-            'roleCounts' => $this->roleCounts(),
-            'stats' => $this->stats(),
+            'roleCounts' => $roleCounts,
+            'stats' => $stats,
             'departments' => $this->departments(),
             'employmentTypes' => User::EMPLOYMENT_TYPES,
             'employmentStatuses' => User::EMPLOYMENT_STATUSES,
@@ -449,9 +452,8 @@ class UserController extends Controller
      *
      * @return array<string, int|float>
      */
-    private function stats(): array
+    private function stats(array $counts): array
     {
-        $counts = $this->roleCounts();
         $hasRole = $this->hasColumn('role');
 
         /* What left the company for the team this month, read through the same
@@ -570,7 +572,7 @@ class UserController extends Controller
         );
     }
 
-    /** How many of each role — the counts the role chips carry. */
+    /** Role totals used by the summary tiles and the last-administrator guard. */
     private function roleCounts(): array
     {
         $counts = ['all' => User::query()->count()];
@@ -821,7 +823,9 @@ class UserController extends Controller
         $rules = [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', Rule::unique('users')->ignore($user?->id)],
-            'password' => [$user ? 'nullable' : 'required', 'string', 'min:6', 'confirmed'],
+            /* Same strength rule as the account page's own change —
+               `Password::defaults()` says it once for every form that sets one. */
+            'password' => [$user ? 'nullable' : 'required', 'string', 'confirmed', Password::defaults()],
             'role' => ['required', Rule::in(array_keys(User::ROLES))],
             'mobile' => ['nullable', 'string', 'max:20'],
             'department' => ['nullable', 'string', 'max:255'],

@@ -3,19 +3,28 @@
 @section('title', 'Products')
 @section('page-title', 'Product Management')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
+@section('page-actions')
+    <x-list-filter-actions
+        form-id="productFiltersForm"
+        drawer="productFiltersDrawer"
+        :count="(filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($category !== 'all' ? 1 : 0)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search product, SKU, material..."
+        search-label="Search products" />
+@endsection
+
 @section('content')
     @push('styles')
         <link rel="stylesheet" href="{{ asset('assets/css/products.css') }}">
     @endpush
     <div class="master product-index">
         <div class="master-card">
-            <form method="GET" action="{{ route('products.index') }}">
-                <div class="master-filter-row core-filter-toolbar">
-                    <div class="master-search"><span aria-hidden="true">⌕</span><input class="master-input" name="search" value="{{ $search }}"
-                            placeholder="Search product, SKU, material..." aria-label="Search products"></div>
-                    <x-filter-trigger drawer="productFiltersDrawer" :count="(filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($category !== 'all' ? 1 : 0)" />
-                    <button type="button" class="master-btn master-btn-primary" id="openQuickProductModal">+ Quick Product</button>
-                </div>
+            <form id="productFiltersForm" method="GET" action="{{ route('products.index') }}">
+            <div class="master-actions-top"><button type="button" class="master-btn master-btn-primary" id="openQuickProductModal">+ Quick Product</button></div>
+
+
                 <x-drawer id="productFiltersDrawer" title="Filter products" eyebrow="Product filters"
                     subtitle="Narrow the catalogue by availability status or category." size="medium">
                     <section class="core-drawer-section">
@@ -119,7 +128,7 @@
                             {{-- Footer --}}
                             <div class="master-product-footer">
                 
-                                <a href="{{ route('products.public', $product->public_token) }}" target="_blank" class="master-btn-light">
+                                <a href="{{ \App\Services\PublicShareLinks::url($product) }}" target="_blank" class="master-btn-light">
                                     <i class="fa-solid fa-link"></i>
                                 </a>
                 

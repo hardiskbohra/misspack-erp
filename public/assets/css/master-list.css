@@ -1,9 +1,9 @@
 /* ==========================================================================
    MASTER LIST — the one list surface
    --------------------------------------------------------------------------
-   Every listing screen is the same surface: quick-view chips, saved views, an
-   applied-filters strip, a table bar with the list's own actions, a pinned grid
-   with a totals row, and an empty state that offers a way out. Those rules
+   Every listing screen is the same surface: search and advanced filters,
+   applied-filter removal, a table bar with the list's own actions,
+   a pinned grid with a totals row, and an empty state that offers a way out. Those rules
    live here once and each list opts in with `class="… master-list"`.
 
    Loaded after the module sheet, so a module can still style its own cells —
@@ -157,110 +157,6 @@
     padding: 16px 16px 0;
 }
 
-.master-list-chips {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-.master-list-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 7px 12px;
-    border: 1px solid var(--mc-border);
-    border-radius: 999px;
-    background: var(--mc-card);
-    color: var(--mc-text-2);
-    font-size: 12px;
-    font-weight: 700;
-    text-decoration: none;
-    white-space: nowrap;
-}
-
-.master-list-chip:hover {
-    background: var(--mc-card-soft);
-}
-
-.master-list-chip:hover {
-    border-color: var(--mc-accent, #4f8ef7);
-    color: var(--mc-text);
-}
-
-.master-list-chip.is-active {
-    border-color: var(--master-primary, #4f83f1);
-    background: var(--accent-light, rgba(79, 142, 247, .12));
-    color: var(--master-primary, #4f83f1);
-}
-
-.master-list-chip-count {
-    min-width: 22px;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--mc-card);
-    border: 1px solid var(--mc-border);
-    color: var(--mc-text-3);
-    font-size: 11px;
-    font-weight: 700;
-    text-align: center;
-}
-
-.master-list-saved {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-.master-list-saved-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 5px 8px 5px 10px;
-    border: 1px dashed var(--mc-border);
-    border-radius: 999px;
-    background: var(--mc-card);
-    font-size: 12px;
-    font-weight: 700;
-}
-
-.master-list-saved-chip a {
-    color: var(--mc-text-2);
-    text-decoration: none;
-}
-
-.master-list-saved-chip form {
-    display: inline-flex;
-    margin: 0;
-}
-
-.master-list-saved-chip button {
-    border: 0;
-    background: none;
-    padding: 0 2px;
-    color: var(--mc-text-3);
-    font-size: 14px;
-    font-weight: 700;
-    line-height: 1;
-    cursor: pointer;
-}
-
-.master-list-saved-chip button:hover {
-    color: var(--master-red, #ef4770);
-}
-
-.master-list-save-view {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-.master-list-save-view .master-input {
-    max-width: 180px;
-}
-
 /* ---------------- toolbar ---------------- */
 
 .master-list .master-list-bar {
@@ -296,22 +192,9 @@
     margin-left: auto;
 }
 
-.master-list-chip:focus-visible, .master-list-saved-chip a:focus-visible, .master-list .master-table a:focus-visible, .master-list .master-dropdown-toggle:focus-visible {
+.master-list .master-table a:focus-visible, .master-list .master-dropdown-toggle:focus-visible {
     outline: 2px solid var(--master-primary);
     outline-offset: 2px;
-}
-
-.master-list-chip.is-active {
-    background: var(--accent-light);
-    border-color: var(--master-primary);
-    color: var(--master-primary);
-    font-weight: 700;
-}
-
-.master-list-chip.is-active .master-list-chip-count {
-    background: var(--master-primary);
-    border-color: var(--master-primary);
-    color: #fff;
 }
 
 .master-list .master-list-applied {

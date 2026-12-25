@@ -21,19 +21,19 @@ class StatementListFiltersTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_rendered_all_time_link_keeps_the_explicit_preset_and_fetches_both_party_types(): void
+    public function test_all_time_drawer_option_keeps_the_explicit_preset_and_fetches_both_party_types(): void
     {
-        $page = $this->get('/cashflows/statements?currency=all');
-        $page->assertOk();
-        preg_match('/href="([^"]+)"[^>]*>All time<\/a>/', $page->getContent(), $matches);
-        $this->assertNotEmpty($matches, 'Find the actual rendered All time control.');
-        $url = html_entity_decode($matches[1]);
-        parse_str(parse_url($url, PHP_URL_QUERY) ?: '', $query);
-        $this->assertSame('all', $query['period'] ?? null);
-        $this->assertArrayNotHasKey('date_from', $query);
-        $this->assertArrayNotHasKey('date_to', $query);
-        $all = $this->get($url)->assertOk()->assertViewHas('activeRange','all');
-        $this->assertSame(['GBP','INR','RMB','USD'], collect($all->viewData('rows'))->pluck('currency')->sort()->values()->all());
+        $page = $this->get('/cashflows/statements?currency=all')->assertOk();
+        $content = $page->getContent();
+        $this->assertStringContainsString('id="statementListFiltersForm"', $content);
+        $this->assertStringContainsString('id="statementListPeriod"', $content);
+        $this->assertStringContainsString('name="period"', $content);
+        $this->assertMatchesRegularExpression('/<option value="all"[^>]*>All time<\/option>/', $content);
+        $this->assertStringNotContainsString('class="master-list-chips"', $content);
+        $this->assertStringNotContainsString('class="master-list-chip ', $content);
+
+        $all = $this->get('/cashflows/statements?period=all&currency=all')->assertOk()->assertViewHas('activeRange', 'all');
+        $this->assertSame(['GBP', 'INR', 'RMB', 'USD'], collect($all->viewData('rows'))->pluck('currency')->sort()->values()->all());
         $this->assertSame(0.0, (float) collect($all->viewData('rows'))->sum('opening'));
     }
 
@@ -53,23 +53,32 @@ class StatementListFiltersTest extends TestCase
         $this->assertCount(3, $activity['rows']);
     }
 
-    public function test_currency_quick_filters_preserve_all_time_party_type_and_search(): void
+    public function test_currency_drawer_filter_preserves_all_time_party_type_and_search(): void
     {
         $page = $this->get('/cashflows/statements?period=all&party_type=client&q=Historical&currency=all')->assertOk();
-        preg_match('/<nav[^>]*aria-label="Statement currencies"[^>]*>(.*?)<\/nav>/s', $page->getContent(), $nav);
-        $this->assertNotEmpty($nav, 'Currencies are visible quick filters, not drawer-only.');
-        preg_match_all('/href="([^"]+)"/', $nav[1], $links);
-        $this->assertGreaterThanOrEqual(4, count($links[1]));
-        foreach ($links[1] as $url) {
-            parse_str(parse_url(html_entity_decode($url), PHP_URL_QUERY) ?: '', $query);
-            $this->assertSame('all', $query['period'] ?? null);
-            $this->assertSame('client', $query['party_type']);
-            $this->assertSame('Historical', $query['q']);
+        $content = $page->getContent();
+        preg_match('~<form[^>]*id="statementListFiltersForm"[^>]*>(.*?)</form>~s', $content, $form);
+        $this->assertNotEmpty($form, 'All list criteria share the statement filter form.');
+        foreach (['name="party_type"', 'name="period"', 'name="currency"', 'name="q"'] as $field) {
+            $this->assertStringContainsString($field, $form[1]);
         }
+        $this->assertStringContainsString('aria-label="Statement currency"', $form[1]);
+        $this->assertStringContainsString('<option value="USD"', $form[1]);
+        $this->assertStringNotContainsString('aria-label="Statement currencies"', $content);
+
         $usd = $this->get('/cashflows/statements?period=all&party_type=client&q=Historical&currency=USD')->assertOk();
-        $this->assertSame(['USD'], array_column($usd->viewData('rows'),'currency'));
+        $this->assertSame(['USD'], array_column($usd->viewData('rows'), 'currency'));
+        $usdContent = $usd->getContent();
+        preg_match('~<a class="master-list-applied-x" href="([^"]+)"[^>]*aria-label="Show all currencies"~', $usdContent, $currencyRemoval);
+        $this->assertNotEmpty($currencyRemoval, 'The applied currency filter is independently removable.');
+        parse_str(parse_url(html_entity_decode($currencyRemoval[1]), PHP_URL_QUERY) ?: '', $afterCurrencyRemoval);
+        $this->assertSame('all', $afterCurrencyRemoval['period'] ?? null);
+        $this->assertSame('client', $afterCurrencyRemoval['party_type'] ?? null);
+        $this->assertSame('Historical', $afterCurrencyRemoval['q'] ?? null);
+        $this->assertArrayNotHasKey('currency', $afterCurrencyRemoval);
         $this->assertSame(200.0, $usd->viewData('totals')['closing']);
-        $this->assertStringContainsString('name="period" value="all"', $usd->getContent());
+        $this->assertMatchesRegularExpression('/<option value="all"[^>]*selected[^>]*>All time<\/option>/', $usdContent);
+        $this->assertMatchesRegularExpression('/<option value="USD"[^>]*selected/', $usdContent);
     }
 
     public function test_bad_currency_is_validated_without_changing_single_statement_currency_defaults(): void

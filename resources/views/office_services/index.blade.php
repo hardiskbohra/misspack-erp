@@ -3,7 +3,16 @@
 @section('title', 'Office services')
 @section('page-title', 'Office services')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="officeServiceFiltersForm"
+        drawer="officeServiceFiltersDrawer"
+        :count="count($filterChips)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Name, number, phone…"
+        search-label="Search office services" />
     <button type="button" class="master-btn master-btn-primary" data-open-add-modal>
         <i class="fas fa-plus" aria-hidden="true"></i> Add service
     </button>
@@ -75,38 +84,23 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                @foreach ($classLabels as $key => $label)
-                    <a class="master-list-chip {{ ($class ?: 'all') === $key ? 'is-active' : '' }}"
-                        href="{{ route('office-services.index', collect(request()->except(['class', 'page']))->reject(fn ($v) => $v === null || $v === '' || $v === 'all')->all() + ($key !== 'all' ? ['class' => $key] : [])) }}">
-                        {{ $label }}
-                        <span class="master-list-chip-count">{{ $classCounts[$key] ?? 0 }}</span>
-                    </a>
-                @endforeach
-            </div>
-        </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
+        <form id="officeServiceFiltersForm" method="GET" action="{{ route('office-services.index') }}">
 
-        <form method="GET" action="{{ route('office-services.index') }}">
-            @if ($class !== 'all')
-                <input type="hidden" name="class" value="{{ $class }}">
-            @endif
-
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="search" value="{{ $search }}"
-                        placeholder="Name, number, phone…" aria-label="Search office services">
-                </div>
-                <x-filter-trigger drawer="officeServiceFiltersDrawer" label="Filters" :count="count($filterChips)" />
-            </div>
 
             <x-drawer id="officeServiceFiltersDrawer" title="Filter office services" eyebrow="Office service filters"
-                subtitle="Narrow the list by status." size="medium">
+                subtitle="Narrow the list by class or status." size="medium">
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Record</h3>
                     <div class="core-drawer-fields">
+                        <div class="master-field">
+                            <label class="master-label" for="ofsFilterClass">Class</label>
+                            <select class="master-select" id="ofsFilterClass" name="class" aria-label="Filter by service class">
+                                @foreach ($classLabels as $key => $label)
+                                    <option value="{{ $key }}" @selected(($class ?: 'all') === $key)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
                         <div class="master-field">
                             <label class="master-label" for="ofsFilterStatus">Status</label>
                             <select class="master-select" id="ofsFilterStatus" name="status" aria-label="Filter by status">

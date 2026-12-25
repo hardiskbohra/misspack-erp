@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 /**
- * The four numbers above the notes page, and the counts on its chips.
+ * The four numbers above the notes page, all read from its filtered query.
  *
  * All of it comes out of **one grouped query** per reading, not one query per
  * number. The reason is not only the cost: four separate counts are four
@@ -16,9 +16,7 @@ use Illuminate\Support\Carbon;
  * single row of sums cannot disagree with itself.
  *
  * The figures describe the notes *the filters leave* — that is what makes them
- * a caption for the page rather than a second, unrelated scoreboard. The chip
- * counts deliberately break that rule for exactly one filter: see
- * `NoteFilters::withoutState()`.
+ * a caption for the page rather than a second, unrelated scoreboard.
  */
 class NoteFigures
 {
@@ -38,26 +36,6 @@ class NoteFigures
             'desk' => (int) $row->desk,
             'filed' => (int) $row->filed,
             'week' => (int) $row->week,
-        ];
-    }
-
-    /**
-     * What each state chip would give you, keyed by the chip's value.
-     *
-     * Read with `NoteFilters::withoutState()`, so each count answers the
-     * question the chip actually asks: "how many would I see if I clicked this".
-     *
-     * @return array<string, int>
-     */
-    public function stateCounts(Builder $query): array
-    {
-        $row = $this->row($query);
-
-        return [
-            'desk' => (int) $row->desk,
-            'pinned' => (int) $row->pinned,
-            'filed' => (int) $row->filed,
-            'everything' => (int) $row->total,
         ];
     }
 

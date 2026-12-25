@@ -11,12 +11,10 @@
    exists. What has to stay true now:
 
      - the page is the shared master-list: the figures, then two flat cards —
-       the chips, search and the filter drawer in the first, the records in
-       the second — with the gap between them coming from master-list.css and
-       never from the module's sheet;
-     - the figures, the chip tallies and the drawer are one aggregate: two
-       grouped queries, not four COUNT(*) round trips, and the tiles are
-       derived from the grouped rows;
+       search and the filter drawer in the first, the records in the second —
+       with the gap between them coming from master-list.css, not the module;
+     - the status figures come from one grouped query; there is no second
+       grouped health-count query just to decorate removed quick-filter links;
      - a row asks for what it draws: the relations the row reads are eager
        loaded, and paymentTotals() reuses that load instead of querying the
        ledger once per project;
@@ -113,7 +111,7 @@ const filterCard = view.indexOf('aria-label="Search and filter projects"');
 const recordsCard = view.indexOf('aria-label="Project records"');
 
 check('the page is two blocks: what you search with, then what you read',
-    /<section class="master-card master-card--flat" aria-label="Search and filter projects">/.test(view)
+    /<section class="master-card master-card--flat list-topbar-filter-card [^"]*" aria-label="Search and filter projects">/.test(view)
     && /<section class="master-card master-table-card master-card--flat" aria-label="Project records">/.test(view)
     && filterCard !== -1 && recordsCard > filterCard
     && (view.match(/<section class="master-card /g) || []).length === 2);
@@ -133,25 +131,20 @@ check('the four figures are the shared flat tile',
 
 /* ------------------------------------------------- 2. the filter card */
 
-const chipAnchors = [...view.matchAll(/<a class="master-list-chip[^"]*"[\s\S]*?<\/a>/g)].map(m => m[0]);
-check('the reduced quick filters use shared chips and carry their own tallies',
-    chipAnchors.length === 3
-    && chipAnchors.every(chip => /master-list-chip-count/.test(chip))
-    && /aria-label="Quick project filters"/.test(view)
-    && /\$quickStatusOptions = \[[\s\S]*?'in_progress'[\s\S]*?'waiting'[\s\S]*?'on_hold'/.test(view)
-    && /only\(\['amber', 'red'\]\)/.test(view));
+check('status, health, client and search are offered in the drawer, not as quick links',
+    ['search', 'status', 'health', 'client_id'].every(key => view.includes(`name="${key}"`))
+    && /<x-drawer id="projectFiltersDrawer"/.test(view)
+    && !/class="master-list-chips"/.test(view)
+    && !/class="master-list-chip\s/.test(view));
 
-check('a chip changes what it owns and carries the rest of the search with it',
-    /\$statusUrl = function \(\$value\) use \(\$keep\)/.test(view)
-    && /\$healthUrl = function \(\$value\) use \(\$keep\)/.test(view)
-    && /\$keep\(\['status'\]\)/.test(view)
-    && /\$keep\(\['health'\]\)/.test(view)
-    && /\$chipUrl = fn \(string \$key\) => route\('projects\.index', \$keep\(\[\$key\]\)->all\(\)\)/.test(view));
+check('each active project filter has its own removable applied summary',
+    /\$chipUrl = fn \(string \$key\) => route\('projects\.index', \$keep\(\[\$key\]\)->all\(\)\)/.test(view)
+    && ['search', 'status', 'client_id', 'health'].every(key => view.includes(`$chipUrl('${key}')`))
+    && /class="master-list-applied-clear"/.test(view));
 
-check('the search sits in the GET form and the rest of the criteria in the drawer',
-    /<form method="GET" action="\{\{ route\('projects\.index'\) \}\}">/.test(view)
-    && /class="master-search"/.test(view)
-    && /<x-filter-trigger drawer="projectFiltersDrawer" label="Filters" :count="\$activeFilterCount" \/>/.test(view)
+check('the search and criteria submit through the same GET form',
+    /<x-list-filter-actions[\s\S]*form-id="projectFiltersForm"[\s\S]*drawer="projectFiltersDrawer"[\s\S]*search-name="search"[\s\S]*:search-value="\$search"/.test(view)
+    && /<form id="projectFiltersForm" method="GET" action="\{\{ route\('projects\.index'\) \}\}">/.test(view)
     && /<x-drawer id="projectFiltersDrawer"/.test(view)
     && /<\/x-drawer>\s*<\/form>/.test(view));
 
@@ -183,7 +176,7 @@ const headers = [...view.matchAll(/<th scope="col"([^>]*)>\s*([^<]+?)\s*<\/th>/g
 
 check('the columns are named in the order the table draws them',
     headers.map(header => header.label).join(' | ')
-        === 'Project | Client | Stage | Owner | Target | Value | Status | Action'
+        === 'Project | Client | Progress | Owner | Target | Value | Status | Action'
     && headers.filter(header => header.attrs.includes('class="is-num"')).length === 1
     && headers[headers.length - 1].attrs.includes('project-col-actions'));
 
@@ -203,16 +196,17 @@ check('the empty state keeps a way out and names the real one',
 
 /* ------------------------------------------------- 4. one number, one query */
 
-check('the tiles, the chip tallies and the drawer read the same grouped rows',
-    (index.match(/selectRaw\('[a-z]+, COUNT\(\*\) as aggregate'\)/g) || []).length === 2
-    && (index.match(/groupBy\('[a-z]+'\)/g) || []).length === 2
+check('the status tiles come from one grouped query, not per-option filter counts',
+    (index.match(/selectRaw\('[a-z]+, COUNT\(\*\) as aggregate'\)/g) || []).length === 1
+    && (index.match(/groupBy\('[a-z]+'\)/g) || []).length === 1
     && /->pluck\('aggregate', 'status'\)/.test(index)
-    && /->pluck\('aggregate', 'health'\)/.test(index));
+    && !/healthCounts|groupBy\('health'\)/.test(index));
 
 check('the four figures are derived, not counted again',
     /'total' => \(int\) \$statusCounts->sum\(\)/.test(index)
     && /'waiting' => \(int\) \(\$statusCounts\['waiting_client'\] \?\? 0\) \+ \(int\) \(\$statusCounts\['waiting_vendor'\] \?\? 0\)/.test(index)
-    && /compact\(\s*'projects', 'stats', 'statusCounts', 'healthCounts'/.test(index)
+    && /compact\(\s*'projects', 'stats', 'search', 'status', 'clientId', 'health'/.test(index)
+    && !/healthCounts/.test(index)
     && !/Project::(where|query\(\)->where)\(/.test(index));
 
 check('the list is a page of rows, and the module agreed on the size',
@@ -366,7 +360,7 @@ const recordFiles = walk('resources/views/projects/partials')
     .filter(file => /record-[a-z-]+\.blade\.php$/.test(file));
 const recordSource = Object.fromEntries(recordFiles.map(file => [file, read(file)]));
 const recordViews = showView + '\n' + Object.values(recordSource).join('\n');
-const retiredViews = ''; // Milestones were retired in favor of workflow controls.
+const retiredViews = ''; // Legacy workflow and milestone panels are retired from the project record.
 /* The feedback tab is a record panel too: the ask is issued from the project,
    so its chrome is the record page's, not the feedback sheet's. */
 const feedbackTab = read('resources/views/projects/partials/feedback-tab.blade.php');
@@ -459,8 +453,8 @@ const branchKeys = [...showView.matchAll(/@(?:if|elseif) \(\$tab === '([a-z_]+)'
 const tallyBlock = controller.match(/'tabCounts' => \[([\s\S]*?)\n            \],/)?.[1] || '';
 
 check('every tab in the strip has a panel, and every panel a tab',
-    stripKeys.length === 11
-    && branchKeys.length === 10
+    stripKeys.length === 10
+    && branchKeys.length === 9
     && stripKeys.filter(key => key !== 'overview').every(key => branchKeys.includes(key))
     && branchKeys.every(key => stripKeys.includes(key))
     /* The Invoices chip counts the four sections it opens — the same four
@@ -470,21 +464,21 @@ check('every tab in the strip has a panel, and every panel a tab',
     && stripKeys.filter(key => key !== 'overview')
         .every(key => new RegExp(`'${key}' =>`).test(tallyBlock)));
 
-/* The button strip rendered all ten panels on every request and pushed the
-   active one into localStorage. A panel is a URL now: one per response, each
-   shareable, and a form posted from a tab returns to it through `back()`. */
+/* One tab panel is rendered per request. The global admin modal is also
+   included once, outside the tab chain, so it remains available on every tab. */
 check('one panel is rendered per request',
     !/data-tab-panel=/.test(showView)
     && !/pd-tab-(panel|btn)/.test(showView + recordViews + retiredViews)
     && !/function initTabs/.test(script)
-    && showIncludes.length === 11
-    && ['record-overview', 'record-workflow', 'record-products', 'record-money', 'record-shipments', 'record-documents',
+    && showIncludes.filter(name => name !== 'projects.partials.admin-controls').length === 10
+    && showIncludes.includes('projects.partials.admin-controls')
+    && ['record-overview', 'record-products', 'record-money', 'record-shipments', 'record-documents',
         'record-invoices', 'record-comments', 'record-activity', 'record-logs', 'feedback-tab']
         .every(name => showIncludes.includes('projects.partials.' + name))
-    && (showView.match(/@elseif \(\$tab === '/g) || []).length === 9);
+    && (showView.match(/@elseif \(\$tab === '/g) || []).length === stripKeys.length - 2);
 
 check('every panel is a panel of the shared kind',
-    recordFiles.length === 10
+    recordFiles.length === 9
     && Object.values(recordSource).every(text => /class="master-tab-panel"/.test(text))
     && Object.values(recordSource).every(text => /id="project-panel-[a-z]+"/.test(text))
     && Object.values(recordSource).every(text => /role="tabpanel"/.test(text)));
@@ -543,7 +537,7 @@ const nestingErrors = (file, source) => {
 const nesting = recordFiles.flatMap(file => nestingErrors(file, read(file)));
 
 check('every panel is well formed',
-    recordFiles.length === 10 && nesting.length === 0,
+    recordFiles.length === 9 && nesting.length === 0,
     nesting.slice(0, 3).join(' | '));
 
 /* The wrapper is the panel's only child: the cards inside it stack on the
@@ -695,7 +689,7 @@ check('the project products are written by the documents that mention them',
        Neither a facts key nor an assignment on the row may set it here. */
     && ! /['"]total_amount['"]\s*=>/.test(productServiceCode)
     && ! /total_amount\s*=[^=]/.test(productServiceCode)
-    && /total_amount = round\(\$qty \* \$price, 2\)/.test(read('app/Models/ProjectProduct.php'))
+    && /total_amount = round\(\$qty \* \$price, 3\)/.test(read('app/Models/ProjectProduct.php'))
     /* There is no add door and no delete door. A project product is made by
        the document that mentions it, and the row carries comments
        and attachments — so the tab may not offer either, the router may not
@@ -710,7 +704,7 @@ check('the project products are written by the documents that mention them',
        a crafted POST cannot overwrite the facts an invoice owns. */
     && (read('app/Http/Controllers/ProjectProductController.php')
         .match(/\$request->validate\(\[/g) || []).length === 1
-    && /'status' => \['required', Rule::in\(array_keys\(ProjectProduct::statusOptions\(\)\)\)\]/.test(read('app/Http/Controllers/ProjectProductController.php'))
+    && /'status' => \['nullable', Rule::in\(array_keys\(ProjectProduct::internalStatusOptions\(\)\)\)\]/.test(read('app/Http/Controllers/ProjectProductController.php'))
     && ! /'quantity'|'unit_price'|'vendor_invoice_number'|'product_id'|'currency'/.test(read('app/Http/Controllers/ProjectProductController.php'))
     /* The tab says where its rows come from, and keeps a door to each document
        that fills it — the empty state's two buttons. */
@@ -820,7 +814,7 @@ check('project payments are the ledger\'s rows, not a table of their own',
     && /'payments' => \$cashflowCount/.test(read('app/Http/Controllers/ProjectController.php'))
     && /ProjectReceipts::query\(/.test(read('app/Http/Controllers/ClientPortalPaymentController.php'))
     && /ProjectReceipts::available\(/.test(read('app/Http/Controllers/ClientPortalPaymentController.php'))
-    && (read('app/Services/PartyStatement.php').match(/ProjectReceipts::forClient\(/g) || []).length === 3);
+    && (read('app/Services/PartyStatement.php').match(/ProjectReceipts::forClient\(/g) || []).length === 1);
 
 check('the second door into a dialog exists',
     /querySelectorAll\('\[data-modal-open\]'\)/.test(script)
@@ -881,17 +875,17 @@ check('the client follows a project in the login portal, not through a token lin
     && ! exists('app/Http/Controllers/PublicProjectController.php')
     && ! exists('resources/views/projects/public.blade.php')
     && /show_client_portal/.test(portalCorpus + read('resources/views/projects/form.blade.php'))
-    && /route\('client-portal\.login'\)/.test(recordViews)
+    && /route\('public-links\.client-login'\)/.test(recordViews)
     && /where\('show_client_portal', true\)/.test(read('app/Http/Controllers/ClientPortalProjectController.php')));
 
-check('project status stage and progress are workflow-controlled only',
+check('published project state is an audited admin decision, not a legacy workflow cache',
     ! /projectStatusDrawer|projects\.status\.update/.test(showView)
     && ! /name="(?:status|stage|progress_percent)"/.test(showView + read('resources/views/projects/form.blade.php'))
-    && /Workflow status/.test(read('resources/views/projects/form.blade.php'))
-    && /Workflow stage/.test(read('resources/views/projects/form.blade.php'))
-    && /'progress_percent' => \$calculatedProgress/.test(read('app/Services/ProjectWorkflowExecution.php'))
-    && /'stage' => \$terminalDecision/.test(read('app/Services/ProjectWorkflowExecution.php'))
-    && /'status' => \$terminalDecision/.test(read('app/Services/ProjectWorkflowExecution.php')));
+    && /projects\.admin-state/.test(routes)
+    && /canOverrideProjects\(\)/.test(read('app/Http/Controllers/ProjectAdminController.php'))
+    && ['manual_status', 'manual_progress_percent', 'admin_state_changed'].every(value => read('app/Services/ProjectAdminState.php').includes(value))
+    && /Administrator controls/.test(read('resources/views/projects/partials/admin-controls.blade.php'))
+    && ! /\$project->(?:fill|forceFill|update)\(/.test(read('app/Services/ProjectWorkflowExecution.php')));
 
 check('the record page is written down',
     /record page/i.test(read('docs/projects-module.md'))

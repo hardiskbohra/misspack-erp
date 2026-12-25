@@ -40,7 +40,7 @@ dead end.
 
 | Screen | Address | What it is |
 | --- | --- | --- |
-| **The register** | `/fixed-assets` | the company's totals, the state chips, the filter drawer, and the list — plus the register as a CSV in the office's own column order |
+| **The register** | `/fixed-assets` | the company's totals, state badges, compliance readings, filter drawer and removable applied summary — plus the register as a CSV in the office's own column order |
 | **One asset** | `/fixed-assets/{asset}?tab=…` | the record: **Overview**, **Allocation**, **Maintenance**, **Depreciation** — four panels, four URLs |
 | **The year** | `/fixed-assets/depreciation?year=…` | the company's depreciation schedule, class by class, with its own CSV |
 
@@ -212,9 +212,8 @@ allocation tab all read it rather than a copy of it.
 
 **The figures above the table are the table.** The strip is computed from the
 *same builder* the list is read from — so standing in the Ahmedabad view, every
-number on the page describes Ahmedabad. The chip counts are the one exception,
-and for the obvious reason: they are counted with the state chip lifted, or each
-chip would report on the state it is standing in rather than the state it offers.
+number on the page describes Ahmedabad. Status subtotals in the register summary
+come from the same grouped aggregate; there is no separate state-chip count path.
 
 **One strip of five figures**, which is the shape this application's list pages
 have: assets on the register (with the four states, and what disposals realised
@@ -223,16 +222,12 @@ value today, depreciation to date, and the year's charge. It was ten cards in tw
 strips, and a second strip in a family whose strip is five is a card left over on
 a row of its own — the register shipped one, and so did the schedule.
 
-The four readings that were the second strip — warranty running out, insurance
-expiring, verification overdue, service due — live **one line below the search
-box**, as chips beside the counts they open. Each reading is a number and its own
-door in the same block: the chip reads one and opens one row, because both are the
-same scope. Three of them have a filter behind them; the insurance reading does
-not, because the register has no insurance filter (its warranty filter is about
-warranty), and a chip that is not a link does not pretend to be one. A reading
-that is not zero wears the tone of the thing it is asking for; a reading at zero
-is a chip like any other. Unlike the strip — which is a desktop summary — the
-readings are visible on a phone, where a count that needs acting on matters most.
+The four compliance readings — warranty running out, insurance expiring,
+verification overdue, service due — sit **below the search and filter form** as a
+compact, read-only summary. They are numbers to monitor, not quick links. Warranty,
+verification and service criteria can be selected in the drawer; insurance has no
+matching register filter (its warranty filter means something different). The
+readings follow the current register filters and remain visible on a phone.
 
 **The list** shows the columns a person reads on a screen: asset (name, code,
 make/model, serial), class, purchase and age, cost, book value, where it is and
@@ -240,8 +235,8 @@ who holds it, state, and the row menu. Eight columns was nine: the recipe under
 the class ("5 years · Straight line (SLM) · 5% left") was the same three words on
 every row of a class, the accumulated figure under the book value restated a
 number the same row had already printed, and the warranty column read "Not
-recorded" on nearly every row — a reading, not a column, and its home is the chip
-above the list, the drawer's own filter, the record and the export. The cost keeps
+recorded" on nearly every row — a reading, not a column, and its home is the
+summary above the list, the drawer's own filter, the record and the export. The cost keeps
 its second line only when the two figures differ (the invoice total against what
 the books carry, which is the same number unless the GST was taken as a credit).
 Everything the list stopped repeating is on the record, and all of it is in the

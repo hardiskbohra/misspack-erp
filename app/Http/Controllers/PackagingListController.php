@@ -13,13 +13,13 @@ use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
 use App\Services\PackagingListSource;
 use App\Services\PackagingListProjectLinker;
-use App\Services\PackagingListVerifier;
 use App\Models\Shipment;
 use App\Models\Vendor;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
@@ -89,10 +89,12 @@ class PackagingListController extends Controller
         return view('packaging_lists.form', $this->formData($list, $prefillCartons));
     }
 
-    public function store(Request $request, PackagingListVerifier $verifier, PackagingListProjectLinker $linker): RedirectResponse
+    public function store(Request $request, PackagingListProjectLinker $linker): RedirectResponse
     {
         $data = $this->validated($request);
-        $list = DB::transaction(function () use ($data, $verifier, $linker) {
+        $list = DB::transaction(function () use ($data, $linker) {
+            $this->lockProjectRows([$data['project_id'] ?? null]);
+            app(\App\Services\SalesInvoiceLinkGuard::class)->lockPackingSources($data);
             $cartons = $data['cartons'];
             unset($data['cartons']);
             $data['packing_warnings'] = $this->packingWarnings($cartons);
@@ -101,15 +103,13 @@ class PackagingListController extends Controller
             $list = PackagingList::create($data);
             $this->syncCartons($list, $cartons);
             $linker->reconcile($list);
-            $this->assertReadyForStatus($list, $data['status'], $verifier, $cartons);
             return $list;
         });
 
-        $this->refreshProjectReadiness($list);
         return redirect()->route('packaging-lists.show', $list)->with('success', 'Packaging list created successfully.');
     }
 
-    public function show(PackagingList $packagingList, PackagingListVerifier $verifier, PackagingListProjectLinker $linker): View
+    public function show(PackagingList $packagingList, PackagingListProjectLinker $linker): View
     {
         $packagingList->load(['cartons.items.product', 'vendor', 'client', 'project', 'shipment', 'salesInvoice', 'purchaseInvoice', 'creator', 'packingOwner']);
         $linker->reconcile($packagingList);
@@ -118,7 +118,9 @@ class PackagingListController extends Controller
             /* The same product can sit in several carton groups; the screen and
                the printed document read it as one product with one total. */
             'sections' => $packagingList->sections(),
-            'verificationInspection' => $verifier->inspect($packagingList),
+            'editHistory' => Schema::hasTable('packaging_list_edit_histories')
+                ? $packagingList->editHistories()->with('actor')->get()
+                : collect(),
         ]);
     }
 
@@ -128,43 +130,108 @@ class PackagingListController extends Controller
         return view('packaging_lists.form', $this->formData($packagingList));
     }
 
-    public function update(Request $request, PackagingList $packagingList, PackagingListVerifier $verifier, PackagingListProjectLinker $linker): RedirectResponse
+    public function update(Request $request, PackagingList $packagingList, PackagingListProjectLinker $linker): RedirectResponse
     {
-        $this->assertPackingEditable($packagingList);
         $data = $this->validated($request, $packagingList);
-        DB::transaction(function () use ($data, $packagingList, $verifier, $linker) {
+        $history = app(\App\Services\PackagingListEditHistory::class);
+        $historyAvailable = $history->available();
+        $historyRecorded = false;
+        $reason = trim((string) $request->input('change_reason', ''));
+        $downstreamEvidence = [];
+
+        DB::transaction(function () use ($request, $data, $packagingList, $linker, $history, $historyAvailable, $reason, &$downstreamEvidence, &$historyRecorded) {
+            $locked = $this->lockListAndProjects($packagingList, [$data['project_id'] ?? null]);
+            $downstreamEvidence = $history->dispatchedEvidence($locked, true);
+            if ($downstreamEvidence !== []) {
+                if ($data['status'] !== $locked->status) {
+                    throw ValidationException::withMessages([
+                        'status' => 'A packing list used by a dispatched shipment cannot change status. You may edit its content while preserving the status and acknowledging the downstream evidence.',
+                    ]);
+                }
+                if (! $request->boolean('downstream_evidence_acknowledged')) {
+                    throw ValidationException::withMessages([
+                        'downstream_evidence_acknowledged' => 'Acknowledge the dispatched-shipment evidence warning before replacing packing content.',
+                    ]);
+                }
+                if (mb_strlen($reason) < 10) {
+                    throw ValidationException::withMessages([
+                        'change_reason' => 'Explain the reason for changing packing content already consumed by dispatched shipments (at least 10 characters).',
+                    ]);
+                }
+            }
+
+            $before = $historyAvailable ? $history->snapshot($locked, true) : null;
+            app(\App\Services\SalesInvoiceLinkGuard::class)->lockPackingSources($data);
             $cartons = $data['cartons'];
             unset($data['cartons']);
             $data['packing_warnings'] = $this->packingWarnings($cartons);
-            $packagingList->update($data);
-            $packagingList->cartons()->delete();
-            $this->syncCartons($packagingList, $cartons);
-            $linker->reconcile($packagingList);
-            $this->assertReadyForStatus($packagingList->fresh(), $data['status'], $verifier, $cartons);
+            $locked->update($data);
+            $locked->cartons()->delete();
+            $this->syncCartons($locked, $cartons);
+            $linker->reconcile($locked);
+            $fresh = $locked->fresh();
+            if ($historyAvailable) {
+                $after = $history->snapshot($fresh, true);
+                $historyRecorded = $history->record($fresh, $before ?? [], $after, $downstreamEvidence, $reason ?: null) !== null;
+            }
         });
 
-        $this->refreshProjectReadiness($packagingList->fresh());
-        return redirect()->route('packaging-lists.show', $packagingList)->with('success', 'Packaging list updated successfully.');
+        $success = $historyRecorded
+            ? 'Packaging list updated successfully. An immutable before-and-after edit record was saved.'
+            : 'Packaging list updated successfully. Edit-history storage is unavailable, so no immutable before-and-after record was saved.';
+        $redirect = redirect()->route('packaging-lists.show', $packagingList)->with('success', $success);
+        if ($downstreamEvidence !== []) {
+            $shipments = collect($downstreamEvidence)->pluck('shipment_number')->filter()->unique()->implode(', ');
+            $warning = 'Packing content used by dispatched shipment(s) was changed.';
+            $warning .= $historyRecorded
+                ? ' The previous content and allocation evidence were retained in edit history.'
+                : ' Edit-history storage is unavailable, so no before-and-after snapshot was retained.';
+            $warning .= $shipments !== '' ? ' Affected: '.$shipments.'.' : '';
+            $redirect->with('warning', $warning);
+        }
+
+        return $redirect;
     }
 
-    public function updateStatus(Request $request, PackagingList $packagingList, PackagingListVerifier $verifier, PackagingListProjectLinker $linker): RedirectResponse
+    public function updateStatus(Request $request, PackagingList $packagingList, PackagingListProjectLinker $linker): RedirectResponse
     {
         $data = $request->validate(['status' => ['required', Rule::in(array_keys(PackagingList::statusOptions()))]]);
-        if ($data['status'] !== $packagingList->status && $data['status'] !== 'dispatched') $this->assertPackingEditable($packagingList);
-        $linker->reconcile($packagingList);
-        $this->assertReadyForStatus($packagingList, $data['status'], $verifier);
-        $packagingList->update(['status' => $data['status']]);
-        $this->refreshProjectReadiness($packagingList);
+        $history = app(\App\Services\PackagingListEditHistory::class);
 
-        return back()->with('success', 'Packaging list status changed to '.$packagingList->statusLabel().'.');
+        DB::transaction(function () use ($data, $packagingList, $linker, $history) {
+            $locked = $this->lockListAndProjects($packagingList);
+            if ($data['status'] === $locked->status) {
+                return;
+            }
+
+            if ($history->dispatchedEvidence($locked, true) !== []) {
+                throw ValidationException::withMessages([
+                    'status' => 'A packing list used by a dispatched shipment cannot change status. Preserve its current status and edit content only with acknowledgement and a reason.',
+                ]);
+            }
+
+            $linker->reconcile($locked, true);
+            $locked->update(['status' => $data['status']]);
+        });
+
+        $label = PackagingList::statusOptions()[$data['status']] ?? $data['status'];
+        return back()->with('success', 'Packaging list status changed to '.$label.'.');
     }
 
     public function destroy(PackagingList $packagingList): RedirectResponse
     {
-        $this->assertPackingEditable($packagingList);
-        $packagingList->loadMissing('project.workflow');
-        $packagingList->delete();
-        $this->refreshProjectReadiness($packagingList);
+        DB::transaction(function () use ($packagingList): void {
+            $locked = $this->lockListAndProjects($packagingList);
+            $evidence = app(\App\Services\PackagingListEditHistory::class)->dispatchedEvidence($locked, true);
+            if ($evidence !== []) {
+                throw ValidationException::withMessages([
+                    'status' => 'This packing list is used by a dispatched shipment. Keep the list and its audit evidence; correct its content only with acknowledgement and a reason.',
+                ]);
+            }
+
+            $locked->delete();
+        });
+
         return redirect()->route('packaging-lists.index')->with('success', 'Packaging list deleted successfully.');
     }
 
@@ -185,7 +252,7 @@ class PackagingListController extends Controller
 
     public function updatePrintSettings(Request $request, PackagingList $packagingList): RedirectResponse
     {
-        // Presentation only: never recreate cartons, reverify packing, or change workflow state.
+        // Presentation only: never recreate carton content or change workflow state.
         $settings = $request->validate([
             'orientation' => ['required', Rule::in(['portrait', 'landscape'])],
             'header_text' => ['nullable', 'string', 'max:160'],
@@ -263,7 +330,7 @@ class PackagingListController extends Controller
             'cartons.*.is_hazardous' => ['nullable', 'boolean'], 'cartons.*.handling_instructions' => ['nullable', 'string'],
             'cartons.*.items' => ['required', 'array', 'min:1', 'max:200'],
             'cartons.*.items.*.product_id' => ['nullable', 'exists:products,id'],
-            'cartons.*.items.*.project_product_id' => ['nullable', Rule::exists('project_products', 'id')->where(fn ($query) => $query->where('project_id', $request->input('project_id'))->where('status', '!=', 'cancelled'))],
+            'cartons.*.items.*.project_product_id' => ['nullable', 'integer'],
             'cartons.*.items.*.source_type' => ['nullable', Rule::in(['sales_invoice','purchase_invoice','shipment'])],
             'cartons.*.items.*.source_item_id' => ['nullable', 'integer'],
             'cartons.*.items.*.source_quantity' => ['nullable', 'numeric', 'min:0'],
@@ -285,6 +352,34 @@ class PackagingListController extends Controller
             'cartons.*.items.*.packing_instructions' => ['nullable', 'string'],
             'cartons.*.items.*.remarks' => ['nullable', 'string'],
         ]);
+
+        // Project-product association is optional. Discard stale or cross-project links
+        // rather than making otherwise valid packing content impossible to save.
+        $selectedProjectProductIds = collect($data['cartons'])
+            ->flatMap(fn ($carton) => collect($carton['items'] ?? [])->pluck('project_product_id'))
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+        $validProjectProductIds = $selectedProjectProductIds->isEmpty()
+            ? []
+            : ProjectProduct::query()
+                ->whereKey($selectedProjectProductIds)
+                ->where('project_id', $data['project_id'] ?? null)
+                ->where('status', '!=', 'cancelled')
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+        foreach ($data['cartons'] as &$cartonRow) {
+            foreach ($cartonRow['items'] as &$itemRow) {
+                if (filled($itemRow['project_product_id'] ?? null)
+                    && ! in_array((int) $itemRow['project_product_id'], $validProjectProductIds, true)) {
+                    $itemRow['project_product_id'] = null;
+                }
+            }
+        }
+        unset($cartonRow, $itemRow);
+
         $serials = [];
         foreach ($data['cartons'] as $cartonIndex => &$carton) {
             if (($carton['packing_mode'] ?? 'grouped') === 'individual') $carton['carton_count'] = 1;
@@ -388,28 +483,6 @@ class PackagingListController extends Controller
         return $warnings;
     }
 
-    private function assertReadyForStatus(PackagingList $list, string $status, PackagingListVerifier $verifier, array $submittedCartons = []): void
-    {
-        if (! in_array($status, ['confirmed', 'dispatched'], true)) return;
-
-        $inspection = $verifier->inspect($list);
-        if ($inspection['failed'] > 0) {
-            $failed = collect($inspection['checks'])->where('status', 'fail')->pluck('message')->implode(' ');
-            $messages = ['status' => 'Automatic packing checks found issues: '.$failed];
-            $identity = collect($inspection['checks'])->firstWhere('key', 'project_identity');
-            foreach ($list->cartons->values() as $cartonIndex => $carton) {
-                foreach ($carton->items->values() as $itemIndex => $item) {
-                    if (in_array($item->id, $identity['unmatched_item_ids'] ?? [])) {
-                        $cartonKey = array_keys($submittedCartons)[$cartonIndex] ?? $cartonIndex;
-                        $itemKey = array_keys($submittedCartons[$cartonKey]['items'] ?? [])[$itemIndex] ?? $itemIndex;
-                        $messages["cartons.$cartonKey.items.$itemKey.project_product_id"] = 'Select the matching active project product for '.$item->item_description.'.';
-                    }
-                }
-            }
-            throw ValidationException::withMessages($messages);
-        }
-    }
-
     private function nextNumber(): string
     {
         $today = now();
@@ -438,31 +511,46 @@ class PackagingListController extends Controller
             'salesInvoices' => SalesInvoice::latest('invoice_date')->limit(500)->get(),
             'purchaseInvoices' => PurchaseInvoice::where('invoice_type', PurchaseInvoice::TYPE_BILL)->latest('invoice_date')->limit(500)->get(),
             'prefillCartons' => $prefillCartons,
+            'purchaseReferenceOnly' => $list->source_type === 'purchase_invoice' && $list->purchase_invoice_id
+                && $list->purchaseInvoice?->isPartialConversion(),
             'products' => Product::where('status', 'active')->orderBy('name')->get(),
             'projectProducts' => ProjectProduct::where('status', '!=', 'cancelled')->orderBy('sort_order')->orderBy('id')
                 ->get(['id', 'project_id', 'product_id', 'product_name', 'sku', 'unit']),
             'statusOptions' => PackagingList::statusOptions(), 'modeOptions' => PackagingList::transportModeOptions(),
+            'editHistoryAvailable' => app(\App\Services\PackagingListEditHistory::class)->available(),
+            'downstreamEvidence' => $list->exists
+                ? app(\App\Services\PackagingListEditHistory::class)->dispatchedEvidence($list)
+                : [],
         ];
     }
 
-    private function assertPackingEditable(PackagingList $list): void
+    /** Lock project rows before packaging rows, matching shipment-dispatch lock order. */
+    private function lockListAndProjects(PackagingList $packagingList, array $targetProjectIds = []): PackagingList
     {
-        $usedForDispatch = $list->cartons()->whereHas('items.shipmentAllocations.shipmentItem.shipment', fn ($query) => $query->whereIn('status', Shipment::dispatchedStatuses()))->exists();
-        if ($usedForDispatch) {
-            throw ValidationException::withMessages(['status' => 'This confirmed packing is frozen because dispatched shipment quantities consume it. Reverse or cancel the shipment before editing packing content.']);
+        $observedProjectId = PackagingList::query()->whereKey($packagingList->id)->value('project_id');
+        $observedProjectId = $observedProjectId === null ? null : (int) $observedProjectId;
+        $this->lockProjectRows(array_merge([$observedProjectId], $targetProjectIds));
+
+        $locked = PackagingList::query()->whereKey($packagingList->id)->lockForUpdate()->firstOrFail();
+        $lockedProjectId = $locked->project_id === null ? null : (int) $locked->project_id;
+        if ($lockedProjectId !== $observedProjectId) {
+            throw ValidationException::withMessages([
+                'project_id' => 'This packaging list was moved to another project while you were editing it. Reload and review the current list before saving.',
+            ]);
         }
+
+        return $locked;
     }
 
-    private function refreshProjectReadiness(PackagingList $list): void
+    /** @param array<int, int|string|null> $projectIds */
+    private function lockProjectRows(array $projectIds): void
     {
-        if ($workflow = $list->project?->workflow) {
-            app(\App\Services\ProjectOperationalReadiness::class)->evaluateAll($workflow, Auth::id());
-            $authorization = app(\App\Services\ShipmentDispatchAuthorization::class);
-            Shipment::query()->where('project_id', $list->project_id)->where('status', Shipment::STATUS_PLANNING)
-                ->with('items.packingAllocations')->get()->each(function ($shipment) use ($authorization, $workflow) {
-                    $authorization->evaluate($shipment, $workflow, $authorization->rowsFromShipment($shipment), Auth::id());
-                });
-        }
+        $ids = collect($projectIds)->filter(fn ($id) => $id !== null && $id !== '')
+            ->map(fn ($id) => (int) $id)->filter()->unique()->sort()->values();
+        if ($ids->isEmpty()) return;
+
+        $locked = Project::withTrashed()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get(['id']);
+        abort_unless($locked->count() === $ids->count(), 404);
     }
 
     private function shipmentAddress(Shipment $shipment, string $side): string

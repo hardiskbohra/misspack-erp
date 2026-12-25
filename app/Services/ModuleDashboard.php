@@ -23,10 +23,10 @@ class ModuleDashboard
     public const MODULES = [
         'sales' => ['label' => 'Sales', 'icon' => 'fa-solid fa-chart-line', 'description' => 'Leads, clients, invoicing and collections'],
         'purchase' => ['label' => 'Purchase', 'icon' => 'fa-solid fa-cart-shopping', 'description' => 'Purchase orders, vendor bills and payables'],
-        'projects' => ['label' => 'Projects', 'icon' => 'fa-solid fa-diagram-project', 'description' => 'Execution health, workflow and exceptions'],
+        'projects' => ['label' => 'Projects', 'icon' => 'fa-solid fa-diagram-project', 'description' => 'Project status, progress and financial overview'],
         'operations' => ['label' => 'Operations', 'icon' => 'fa-solid fa-truck-fast', 'description' => 'Packing, shipments and delivery reconciliation'],
         'finance' => ['label' => 'Finance', 'icon' => 'fa-solid fa-scale-balanced', 'description' => 'Cash movement, obligations and ledger controls'],
-        'work' => ['label' => 'Work & People', 'icon' => 'fa-solid fa-list-check', 'description' => 'Team capacity, coordinator work, tasks and ownership'],
+        'work' => ['label' => 'Work & People', 'icon' => 'fa-solid fa-list-check', 'description' => 'Team capacity, tasks and ownership'],
     ];
 
     public function build(string $module, array $period, string $currency = 'INR', bool $details = true): array
@@ -51,7 +51,7 @@ class ModuleDashboard
         $leadCount = fn (Carbon $start, Carbon $end) => $this->countRange('leads', 'created_at', $start, $end);
         $converted = fn (Carbon $start, Carbon $end) => $this->countRange('leads', 'updated_at', $start, $end, fn ($query) => $query->whereIn('status', ['converted', 'won', 'closed_won']));
         $invoices = Schema::hasTable('sales_invoices') ? SalesInvoice::query()->with(['payments', 'cashflowAllocations'])->whereIn('invoice_type', ['tax', 'cash'])->where('currency', $this->currency)->whereNotIn('status', ['draft', 'cancelled'])->get() : collect();
-        $receivable = round((float) $invoices->sum(fn ($invoice) => $invoice->balanceDue()), 2);
+        $receivable = round((float) $invoices->sum(fn ($invoice) => $invoice->balanceDue()), 3);
         $overdue = $invoices->filter(fn ($invoice) => $invoice->isOverdue())->values();
 
         return [
@@ -84,7 +84,7 @@ class ModuleDashboard
         $billCount = fn (Carbon $start, Carbon $end) => $this->countRange('purchase_invoices', 'invoice_date', $start, $end, fn ($query) => $query->where('invoice_type', 'bill')->where('status', '!=', 'cancelled'));
         $orderCount = fn (Carbon $start, Carbon $end) => $this->countRange('purchase_invoices', 'invoice_date', $start, $end, fn ($query) => $query->where('invoice_type', 'order')->where('status', '!=', 'cancelled'));
         $documents = Schema::hasTable('purchase_invoices') ? PurchaseInvoice::query()->with(['payments', 'cashflowAllocations'])->where('invoice_type', 'bill')->where('currency', $this->currency)->whereNotIn('status', ['draft', 'cancelled'])->get() : collect();
-        $payable = round((float) $documents->sum(fn ($bill) => $bill->balanceDue()), 2);
+        $payable = round((float) $documents->sum(fn ($bill) => $bill->balanceDue()), 3);
         $overdue = $documents->filter(fn ($bill) => $bill->isOverdue())->values();
 
         return [
@@ -113,12 +113,10 @@ class ModuleDashboard
     private function projects(array $period): array
     {
         $started = fn (Carbon $start, Carbon $end) => $this->countRange('projects', 'start_date', $start, $end);
-        $completed = fn (Carbon $start, Carbon $end) => $this->countRange('projects', 'completed_at', $start, $end, fn ($query) => $query->whereIn('status', ['completed', 'closed', 'closed_with_outstanding_financials']));
+        $completed = fn (Carbon $start, Carbon $end) => $this->countRange('projects', 'completed_at', $start, $end, fn ($query) => $query->whereIn('status', ['completed', 'closed', 'financially_complete', 'closed_with_outstanding_financials', 'manually_closed']));
         $active = $this->countWhere('projects', fn ($query) => $query->whereIn('status', ['planned', 'in_progress', 'waiting_client', 'waiting_vendor', 'on_hold']));
-        $atRisk = $this->countWhere('projects', fn ($query) => $query->whereIn('health', ['amber', 'red'])->whereNotIn('status', ['closed', 'cancelled']));
-        $exceptions = $this->countWhere('project_exceptions', fn ($query) => $query->whereIn('status', ['open', 'acknowledged']));
-        $unassigned = $this->countWhere('projects', fn ($query) => $query->whereNull('assigned_to')->whereNotIn('status', ['closed', 'cancelled']));
-        $alerts = Schema::hasTable('project_exceptions') ? DB::table('project_exceptions')->join('projects', 'projects.id', '=', 'project_exceptions.project_id')->select('project_exceptions.*', 'projects.project_number')->whereIn('project_exceptions.status', ['open', 'acknowledged'])->orderByRaw("case when project_exceptions.severity = 'critical' then 0 else 1 end")->orderByDesc('project_exceptions.escalation_level')->limit(8)->get() : collect();
+        $atRisk = $this->countWhere('projects', fn ($query) => $query->whereIn('health', ['amber', 'red'])->whereNotIn('status', ['closed', 'financially_complete', 'closed_with_outstanding_financials', 'manually_closed', 'cancelled']));
+        $unassigned = $this->countWhere('projects', fn ($query) => $query->whereNull('assigned_to')->whereNotIn('status', ['closed', 'financially_complete', 'closed_with_outstanding_financials', 'manually_closed', 'cancelled']));
 
         return [
             'metrics' => [
@@ -126,19 +124,15 @@ class ModuleDashboard
                 $this->metric('Projects completed', $completed, $period, 'number', 'Operational or financial closure', 'green', $this->url('projects.index')),
                 $this->pointMetric('Active projects', $active, 'number', 'Currently in execution', 'blue', $this->url('projects.index')),
                 $this->pointMetric('At risk', $atRisk, 'number', 'Amber or red project health', $atRisk ? 'red' : 'green', $this->url('projects.index')),
-                $this->pointMetric('Active exceptions', $exceptions, 'number', 'Open or in follow-up', $exceptions ? 'red' : 'green', $this->url('projects.exceptions.index')),
-                $this->pointMetric('No coordinator', $unassigned, 'number', 'Active projects needing ownership', $unassigned ? 'orange' : 'green', $this->url('projects.work-queue.index', ['scope' => 'team', 'attention' => 'unassigned'])),
+                $this->pointMetric('Unassigned projects', $unassigned, 'number', 'Active projects without an owner', $unassigned ? 'orange' : 'green', $this->url('projects.index')),
             ],
             'trend' => $this->series('projects', 'start_date', null, $period),
             'trend_label' => 'Projects started', 'trend_format' => 'number',
             'breakdowns' => [
                 ['title' => 'Project health', 'items' => $this->breakdown('projects', 'health')],
-                ['title' => 'Calculated workflow stage', 'items' => $this->breakdown('project_workflows', 'calculated_stage')],
+                ['title' => 'Project status', 'items' => $this->breakdown('projects', 'status')],
             ],
-            'alerts' => $alerts->map(fn ($row) => [
-                'level' => $row->severity === 'critical' ? 'critical' : 'warning', 'title' => $row->project_number,
-                'message' => $row->title, 'url' => $this->url('projects.exceptions.index', ['status' => 'active', 'focus' => $row->id]),
-            ])->all(),
+            'alerts' => [],
         ];
     }
 
@@ -181,13 +175,13 @@ class ModuleDashboard
         $outward = fn (Carbon $start, Carbon $end) => $this->sumRange('cashflow_entries', 'entry_date', 'debit_amount', $start, $end, fn ($query) => $this->excludeTransfers($query));
         $net = fn (Carbon $start, Carbon $end) => $inward($start, $end) - $outward($start, $end);
         $entries = Schema::hasTable('cashflow_entries') ? CashflowEntry::query()->with('allocations')->where('currency', $this->currency)->get() : collect();
-        $unallocatedEntries = $entries->filter(fn ($entry) => $entry->unallocatedAmount() > 0.009)->values();
-        $unallocated = round((float) $unallocatedEntries->sum(fn ($entry) => $entry->unallocatedAmount()), 2);
+        $unallocatedEntries = $entries->filter(fn ($entry) => $entry->unallocatedAmount() >= 0.001)->values();
+        $unallocated = round((float) $unallocatedEntries->sum(fn ($entry) => $entry->unallocatedAmount()), 3);
         $tentative = $this->countWhere('cashflow_entries', fn ($query) => $query->where('currency', $this->currency)->whereNotIn('accounting_status', ['booked', 'reconciled']));
         $salesDocs = Schema::hasTable('sales_invoices') ? SalesInvoice::query()->with(['payments', 'cashflowAllocations'])->whereIn('invoice_type', ['tax', 'cash'])->where('currency', $this->currency)->whereNotIn('status', ['draft', 'cancelled'])->get() : collect();
         $purchaseDocs = Schema::hasTable('purchase_invoices') ? PurchaseInvoice::query()->with(['payments', 'cashflowAllocations'])->where('invoice_type', 'bill')->where('currency', $this->currency)->whereNotIn('status', ['draft', 'cancelled'])->get() : collect();
-        $receivable = round((float) $salesDocs->sum(fn ($invoice) => $invoice->balanceDue()), 2);
-        $payable = round((float) $purchaseDocs->sum(fn ($bill) => $bill->balanceDue()), 2);
+        $receivable = round((float) $salesDocs->sum(fn ($invoice) => $invoice->balanceDue()), 3);
+        $payable = round((float) $purchaseDocs->sum(fn ($bill) => $bill->balanceDue()), 3);
 
         return [
             'metrics' => [
@@ -206,7 +200,7 @@ class ModuleDashboard
             ],
             'alerts' => collect([
                 $tentative ? ['level' => 'critical', 'title' => 'Tentative ledger entries', 'message' => $tentative.' entries still need booking or reconciliation.', 'url' => $this->url('cashflows.index')] : null,
-                $unallocated > 0.009 ? ['level' => 'critical', 'title' => 'Unallocated cash', 'message' => number_format($unallocated, 2).' remains unapplied in '.$this->currency.' entries.', 'url' => $this->url('cashflows.index')] : null,
+                $unallocated >= 0.001 ? ['level' => 'critical', 'title' => 'Unallocated cash', 'message' => \App\Helpers\CommonHelper::decimal($unallocated).' remains unapplied in '.$this->currency.' entries.', 'url' => $this->url('cashflows.index')] : null,
             ])->filter()->values()->all(),
         ];
     }
@@ -220,9 +214,6 @@ class ModuleDashboard
             : $this->countWhere('users', fn ($query) => $query);
         $open = $this->countWhere('tasks', fn ($query) => $query->whereNotIn('status', ['completed', 'done', 'closed']));
         $overdue = $this->countWhere('tasks', fn ($query) => $query->whereNotIn('status', ['completed', 'done', 'closed'])->whereNotNull('due_date')->where('due_date', '<', today()));
-        $queueItems = Schema::hasTable('project_workflows') ? app(ProjectCoordinatorQueue::class)->items(null, false) : collect();
-        $unassigned = $queueItems->filter(fn ($item) => $item['coordinator'] === null)->count();
-        $exceptions = $this->countWhere('project_exceptions', fn ($query) => $query->whereIn('status', ['open', 'acknowledged'])->whereNull('owner_id'));
         $alerts = Schema::hasTable('tasks') ? DB::table('tasks')->whereNotIn('status', ['completed', 'done', 'closed'])->whereNotNull('due_date')->where('due_date', '<', today())->orderBy('due_date')->limit(8)->get() : collect();
 
         return [
@@ -231,8 +222,6 @@ class ModuleDashboard
                 $this->metric('Tasks completed', $completed, $period, 'number', 'Closed in selected period', 'green', $this->url('tasks.index')),
                 $this->pointMetric('Open tasks', $open, 'number', 'Across the office task board', 'blue', $this->url('tasks.index')),
                 $this->pointMetric('Overdue tasks', $overdue, 'number', 'Past due and incomplete', $overdue ? 'red' : 'green', $this->url('tasks.index')),
-                $this->pointMetric('Coordinator actions', $queueItems->count(), 'number', 'Current project execution lanes', 'purple', $this->url('projects.work-queue.index', ['scope' => 'team'])),
-                $this->pointMetric('Ownership gaps', $unassigned + $exceptions, 'number', 'Queue items or exceptions without owners', ($unassigned + $exceptions) ? 'red' : 'green', $this->url('projects.exceptions.index')),
             ],
             'trend' => $this->series('tasks', 'created_at', null, $period),
             'trend_label' => 'Tasks created', 'trend_format' => 'number',
@@ -253,7 +242,7 @@ class ModuleDashboard
         [$title, $table, $date, $amount, $filter] = match ($module) {
             'sales' => ['Lead intake', 'leads', 'created_at', null, null],
             'purchase' => ['Purchase order value', 'purchase_invoices', 'invoice_date', 'total_amount', fn ($q) => $q->where('invoice_type', 'order')],
-            'projects' => ['Project completions', 'projects', 'completed_at', null, fn ($q) => $q->whereIn('status', ['completed', 'closed', 'closed_with_outstanding_financials'])],
+            'projects' => ['Project completions', 'projects', 'completed_at', null, fn ($q) => $q->whereIn('status', ['completed', 'closed', 'financially_complete', 'closed_with_outstanding_financials', 'manually_closed'])],
             'operations' => ['Packing preparation', 'packaging_lists', 'packing_date', null, null],
             'finance' => ['Project-tagged cash movement', 'cashflow_entries', 'entry_date', 'credit_amount', function ($q) { $q->whereNotNull('project_id'); $this->excludeTransfers($q); }],
             default => ['Task completions', 'tasks', 'completed_at', null, fn ($q) => $q->whereIn('status', ['completed', 'done', 'closed'])],

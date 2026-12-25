@@ -7,15 +7,12 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * The numbers above the recurring-rules page, and the counts on its chips.
+ * The numbers above the recurring-rules page, all calculated from the rules
+ * its filters leave.
  *
- * Two readings, each **one grouped query** rather than a query per number:
- *
- *   - `summary()` — the rules the filters leave, split by the state the chips
- *     offer, plus the plan-side numbers the day is actually worked from: what is
- *     due for approval now, what is late, and what the next thirty days hold;
- *   - `stateCounts()` — the same row, read against a builder with the state chip
- *     lifted, so each chip prints the number you would get by clicking it.
+ * `summary()` splits the rules by state and adds the plan-side numbers the day is
+ * actually worked from: what is due for approval now, what is late, and what the
+ * next thirty days hold.
  *
  * The plan-side numbers are deliberately cut from the **rules the filters
  * leave** (`whereIn` a subquery of that same builder) rather than from the whole
@@ -48,30 +45,6 @@ class RecurrenceFigures
             'overdue' => (int) $plan->overdue,
             'soon' => (int) $plan->soon,
             'planned' => (int) $plan->planned,
-        ];
-    }
-
-    /**
-     * What each state chip would give you, keyed by the chip's value.
-     *
-     * Read with `RecurrenceFilters::withoutState()` so the answer is the
-     * question the chip asks. The mapping is the same row read six ways — the
-     * check asserts these keys against the vocabulary's own state list, because
-     * a chip whose key is missing here would print a silent zero.
-     *
-     * @return array<string, int>
-     */
-    public function stateCounts(Builder $rules): array
-    {
-        $row = $this->row($rules);
-
-        return [
-            'everything' => (int) $row->total,
-            'approval' => (int) $row->approval,
-            'drafts' => (int) $row->drafts,
-            'running' => (int) $row->running,
-            'paused' => (int) $row->paused,
-            'ended' => (int) $row->ended,
         ];
     }
 

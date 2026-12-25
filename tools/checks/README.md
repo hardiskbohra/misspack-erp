@@ -51,15 +51,15 @@ node tools/checks/feedback-check.cjs  # the feedback module: the link is the who
                                       # end, consent is checked where the words are used, a score
                                       # gates nothing, and the screen and the CSV are one query
 node tools/checks/projects-check.cjs  # the projects list is the shared master-list: two flat
-                                      # cards with the shell's own gap, chips and a drawer for
-                                      # the criteria, one grouped query behind the figures and
-                                      # the chip tallies, the row's relations eager-loaded, and
+                                      # cards with the shell's own gap, drawer criteria and
+                                      # removable applied filters, one grouped status query behind
+                                      # the figures and no quick-filter count queries, the row's relations eager-loaded, and
                                       # the module sheet owning colour and columns — not the
                                       # shell — while the client portal's classes stay put — and
                                       # the record page: the shared shell and tab links, one list
                                       # of tab names behind both the strip and the URL, one panel
-                                      # per request, workflow-owned project state, update
-                                      # URLs the server writes, the shell's facts, tables and empty
+                                      # per request, manager-controlled published project state,
+                                      # update URLs the server writes, the shell's facts, tables and empty
                                       # states, well-formed panels, a tone for every state the
                                       # models offer — light and dark, the feedback tab drawn as
                                       # a record panel instead of borrowing another sheet's
@@ -68,22 +68,21 @@ node tools/checks/projects-check.cjs  # the projects list is the shared master-l
                                       # client following a project through the login portal
                                       # rather than the removed token link
 node tools/checks/project-workflow-check.cjs
-                                      # the standard project-execution foundation: independent
-                                      # product steps, workflow-owned calculated progress,
-                                      # structured Proforma payment policy, auditable gate
-                                      # snapshots and manager overrides, and the workflow command
-                                      # centre on the project record
+                                      # the internal workflow UI/routes are retired while
+                                      # historical rows remain intact, administrator state is
+                                      # separate, financial closure is workflow-independent, and
+                                      # shipment identity/quantity blockers stay distinct from warnings
 node tools/checks/project-simplification-check.cjs
-                                      # milestones are fully retired and every manual progress
-                                      # write path is removed; workflow calculation is the sole
-                                      # publisher of project progress
+                                      # milestones are retired, normal project forms cannot write
+                                      # status/progress, manager overrides are audited, and legacy
+                                      # workflow recalculation cannot publish project state
 node tools/checks/notes-check.cjs     # the notes module: a note is private to the login that wrote
                                       # it — one owner scope and one row door (a 404 for anybody
                                       # else), one writer, one colour vocabulary with a rule and
                                       # a dark-theme value per colour, one query read twice (the
-                                      # board and the table), chip counts with the chip lifted,
-                                      # a capped board that says it is capped, and the module
-                                      # sheet owning no shared class
+                                      # board and the table), drawer-only state and colour criteria
+                                      # with removable applied filters, a capped board that says it
+                                      # is capped, and the module sheet owning no shared class
 node tools/checks/recurring-check.cjs # standing cashflow rules: a rule is not a payment — one
                                       # calculator with the anchor carried, a window planned as a
                                       # reconciliation, approval asked for on the effective date and
@@ -91,8 +90,8 @@ node tools/checks/recurring-check.cjs # standing cashflow rules: a rule is not a
                                       # that is never editable once it has posted
 node tools/checks/settings-check.cjs   # the settings module: one list behind the hub and
                                       # the rail, every module keeping its own rules and
-                                      # writes, the five pages that used to *be* the
-                                      # settings gone, and every old URL still opening with
+                                      # writes, the retired workflow-policy area and five pages
+                                      # that used to *be* settings gone, and every old URL still opening with
                                       # the tab it carried
 node tools/checks/employees-check.cjs # the employee side of the user module: the office door is
                                       # on the whole admin group, no personal route takes a user id,
@@ -113,10 +112,10 @@ node tools/checks/assets-check.cjs    # the fixed asset register: the asset stor
                                       # calculator), one writer for the asset, its
                                       # hand-overs and its repairs, the financial year
                                       # and the two formulas ported out of PHP and
-                                      # executed, the register's figures/chips/drawer/
+                                      # executed, the register's figures/drawer/applied summary/
                                       # tabs/dialogs/exports, one strip of five on
-                                      # each list page with the readings as chips
-                                      # beside their own doors, the columns each table
+                                      # each list page with read-only compliance readings,
+                                      # the columns each table
                                       # actually draws, the record's panels drawing
                                       # every block as a card, every view's names,
                                       # methods and array keys resolving against the
@@ -234,7 +233,7 @@ when the dialogs were run.
 | A comparison is the axis shifted | comparing April with March inside an April–June report counts March twice — once in its own column and once as April's comparison |
 | "Not set" is a row you can open | the entries nobody was named against are the ones people ask about, and a row that cannot be drilled is a row nobody trusts |
 | A mixed range says so | rupees, dollars and yuan are never dressed as one currency: the figures lose their sign and the page names the currencies it holds |
-| The money is one rule | an invoice's received figure is the opening amount plus the ledger lines linked to it, expressed once (`SalesInvoice::RECEIVED_SQL` / `receivedAmount()`) for the row, the chips, the figures, the filter and the CSV. A view that adds money up is a second definition of it, and the client's statement is printed from the first |
+| The money is one rule | an invoice's received figure is the opening amount plus customer ledger lines linked to it, expressed once (`SalesInvoice::receivedSql()` / `receivedAmount()`) for the row, the chips, the figures, the filter and the CSV. Shipment-cost and vendor-payment mirrors are not customer money. A view that adds money up is a second definition of it |
 | One definition of "late" | `ageingBuckets()` is the model's list and the filter's arms are the same buckets, so a chip saying *31-60 days late* opens the rows that are in that bucket — a second spelling of "overdue" is how the list and the statement started disagreeing |
 | An aggregate alias is read off the row | `Builder::value('received')` replaces the select list with the alias, which is a column that does not exist — the figures and the ledger sum are fetched with `first()?->received` |
 | A receipt is a ledger line | recording a payment writes a credit `CashflowEntry` linked to the invoice and re-derives the stored balance from it; the ledger is where the bank line is reconciled, and the invoice list, the client statement and the payment filter all read the money from there |
@@ -320,8 +319,9 @@ CHROMIUM_EXECUTABLE_PATH=/path/to/chromium \
 ```
 
 Uses real Blade with fictional financial records in testing-only SQLite :memory:
-and requires `playwright-core`. Verifies All time, visible currency quick filters,
-party/search context preservation, currency removal and drawer date editing at
-1440/900/390px. Generated artifacts remain ignored. Real HTTP integration and
+and requires `playwright-core`. Verifies All time, currency and party-type drawer
+filters, search context preservation, sibling-preserving currency removal and
+drawer date editing at 1440/900/390px; it also asserts no list-header quick-filter
+chips remain. Generated artifacts remain ignored. Real HTTP integration and
 native MySQL tests establish backend results separately; see
 [statement-list-filters.md](../../docs/testing/statement-list-filters.md).

@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\Schema;
  * that was marked paid a year ago still carries after its receipt was deleted.
  *
  * So the money questions are asked of the money. The rule is
- * `SalesInvoice::RECEIVED_SQL` — the invoice's opening figure plus the receipts
+ * `SalesInvoice::receivedSql()` — the invoice's opening figure plus the receipts
  * filed against it — which is the same rule `SalesInvoice::receivedAmount()`
  * applies to a single invoice, and `ageingBuckets()` is the same list of buckets
  * the rows are grouped by. One spelling of each rule, used by the query, the
@@ -122,7 +122,7 @@ class SalesInvoiceFilters
      * Everything the request asked for, defaults filled in.
      *
      * The empty ones are read as empty: a blank search box is no search, and a
-     * value that names a range rather than a day (which a link or a saved view
+     * value that names a range rather than a day (which a link
      * can carry) is no date. Either of them reaching Carbon as if it were a
      * date is a 500 over a filter.
      *
@@ -154,7 +154,7 @@ class SalesInvoiceFilters
     }
 
     /**
-     * The filters that are actually set, as a query string — what a saved view
+     * The filters that are actually set, as a query string — what a link
      * stores and what one screen hands to another.
      *
      * @param  array<string, mixed>  $filters
@@ -270,27 +270,41 @@ class SalesInvoiceFilters
 
         $today = Carbon::today();
 
-        /* "Still owed" is the same condition in every money question below: the
-           invoice is not a draft or a cancellation, and the money rule is short
-           of the total. Written once here, and `SalesInvoice::balanceDue()`
-           asks it of a single row. */
-        $invoiceTotal = SalesInvoice::RECEIVABLE_TOTAL_SQL;
+        /* "Still owed" is the same condition in every money question below:
+           the invoice is not a draft or a cancellation, and the money rule is
+           short of what the client owes — the note-adjusted payable, one rule
+           the model spells for lists (`payableSql()`) and rows (`payableTotal()`). */
         $open = fn (Builder $q) => $q
             ->whereNotIn('status', ['draft', 'cancelled'])
-            ->whereRaw(SalesInvoice::RECEIVED_SQL.' < '.$invoiceTotal.' - 0.01');
+            ->whereRaw(SalesInvoice::receivedSql().' < '.SalesInvoice::payableSql().' - 0.0005');
 
         return $query
             ->when($set('portal'), fn (Builder $q) => $q->where('show_client_portal', $value('portal') === 'visible'))
             /* the money filter: the ledger's receipts plus the opening figure */
-            ->when(in_array((string) $value('payment'), self::PAYMENT_KEYS, true), function (Builder $q) use ($value, $invoiceTotal) {
-                $received = SalesInvoice::RECEIVED_SQL;
+            ->when(in_array((string) $value('payment'), self::PAYMENT_KEYS, true), function (Builder $q) use ($value) {
+                $received = SalesInvoice::receivedSql();
+
+                /* Unpaid/partial/paid are measured against the note-adjusted
+                   payable — a credited invoice nobody owes on must not show up
+                   as still chasing money. */
+                $payable = SalesInvoice::payableSql();
 
                 return match ((string) $value('payment')) {
-                    'unpaid' => $q->whereRaw("{$received} <= 0.01"),
-                    'partial' => $q->whereRaw("{$received} > 0.01")
-                        ->whereRaw("{$received} < {$invoiceTotal} - 0.01"),
-                    'paid' => $q->whereRaw("{$invoiceTotal} > 0")
-                        ->whereRaw("{$received} >= {$invoiceTotal} - 0.01"),
+                    'unpaid' => $q->whereRaw("{$received} < 0.001")
+                        ->whereRaw("{$payable} >= 0.001"),
+                    'partial' => $q->whereRaw("{$received} >= 0.001")
+                        ->whereRaw("{$received} < {$payable} - 0.0005"),
+                    /* "Paid" covers both shapes: credited down to nothing —
+                       and everything received that was already there — or
+                       receipts that cover the note-adjusted payable. The OR
+                       is grouped: a filter may never leak its conditions. */
+                    'paid' => $q->where(fn (Builder $paid) => $paid
+                        ->where(fn (Builder $zero) => $zero
+                            ->whereRaw("{$payable} < 0.001")
+                            ->whereRaw(SalesInvoice::receivableSql().' > 0'))
+                        ->orWhere(fn (Builder $covered) => $covered
+                            ->whereRaw("{$payable} >= 0.001")
+                            ->whereRaw("{$received} >= {$payable} - 0.0005"))),
                 };
             })
             /* how late, in the buckets `SalesInvoice::ageingBuckets()` names */
@@ -332,7 +346,7 @@ class SalesInvoiceFilters
             })
             /* who to chase today: still owed, and either due this week or a week
                without a word. "Asked" is the reminder log — a week is the office's
-               own rhythm, and the same week the chip counts use. */
+               own rhythm; its seven-day window starts from the office's business date. */
             ->when(in_array((string) $value('chase'), self::CHASE_KEYS, true), function (Builder $q) use ($value, $open, $today) {
                 $q->where($open);
 

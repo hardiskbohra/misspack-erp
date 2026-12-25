@@ -2,7 +2,16 @@
 
 @section('page-title', 'Statements of account')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="statementListFiltersForm"
+        drawer="statementListFiltersDrawer"
+        :count="(filled($q) ? 1 : 0) + ($partyType !== 'all' ? 1 : 0) + ($currency !== 'all' ? 1 : 0) + ($activeRange !== 'this_month' ? 1 : 0)"
+        search-name="q"
+        :search-value="$q"
+        search-placeholder="Search party name..."
+        search-label="Search party" />
     <a class="master-btn master-btn-ghost desktop-only" href="{{ route('cashflows.documents') }}">Document archive</a>
     <a class="master-btn master-btn-soft" href="{{ route('cashflows.index') }}">Back to Ledger</a>
 @endsection
@@ -12,8 +21,8 @@
     <link rel="stylesheet" href="{{ $assetVer('assets/css/cashflows.css') }}">
 @endpush
 @php
-    /* Every filter is one URL away from the others, so a chip keeps what it does
-       not own: the party type, the period and the currency travel together. */
+    /* Removing one applied criterion keeps the other query values and restarts
+       the list at its first page. */
     $chipUrl = function (array $overrides) {
         $keep = array_merge(request()->except(['page']), $overrides);
 
@@ -76,59 +85,32 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                @foreach ($typeChips as $key => $label)
-                    <a class="master-list-chip {{ $partyType === $key ? 'is-active' : '' }}"
-                        href="{{ $chipUrl(['party_type' => $key]) }}">{{ $label }}</a>
-                @endforeach
-            </div>
-
-            <div class="master-list-chips">
-                @foreach ($dateRanges as $rangeKey => $range)
-                    <a class="master-list-chip {{ $activeRange === $rangeKey ? 'is-active' : '' }}"
-                        href="{{ $chipUrl(['period' => $rangeKey, 'date_from' => $range['from'], 'date_to' => $range['to']]) }}">
-                        {{ $dateRangeLabels[$rangeKey] }}
-                    </a>
-                @endforeach
-                <a class="master-list-chip {{ $activeRange === 'all' ? 'is-active' : '' }}"
-                    href="{{ $chipUrl(['period' => 'all', 'date_from' => null, 'date_to' => null]) }}"
-                    aria-label="All time: every party with movement or a balance">All time</a>
-            </div>
-        </div>
-
-        <nav class="master-list-bar" aria-label="Statement currencies">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $currency === 'all' ? 'is-active' : '' }}" @if($currency === 'all') aria-current="true" @endif
-                    href="{{ $chipUrl(['currency' => 'all']) }}">All currencies</a>
-                @foreach ($currencyOptions as $code)
-                    <a class="master-list-chip {{ $currency === $code ? 'is-active' : '' }}" @if($currency === $code) aria-current="true" @endif
-                        href="{{ $chipUrl(['currency' => $code]) }}">{{ $code }}</a>
-                @endforeach
-            </div>
-        </nav>
-
+    <div class="master-card master-card--flat list-topbar-filter-card">
         <form method="GET" action="{{ route('cashflows.statements') }}" id="statementListFiltersForm">
-            <input type="hidden" name="period" value="{{ $periodKey }}">
-            {{-- The party-type chips remain quick filters; carry the active one
-                 while the Drawer criteria are applied. --}}
-            <input type="hidden" name="party_type" value="{{ $partyType }}">
 
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="q" value="{{ $q }}"
-                        placeholder="Search party name..." aria-label="Search party">
-                </div>
-                <x-filter-trigger drawer="statementListFiltersDrawer" label="Filters"
-                    :count="(filled($q) ? 1 : 0) + ($partyType !== 'all' ? 1 : 0) + ($currency !== 'all' ? 1 : 0) + ($activeRange !== 'this_month' ? 1 : 0)" />
-            </div>
             <x-drawer id="statementListFiltersDrawer" title="Filter statements" eyebrow="Statement filters"
-                subtitle="Keep the statement period, date range, and reporting currency together." size="medium">
+                subtitle="Choose parties, period and currency." size="medium">
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Statement period</h3>
                     <div class="core-drawer-fields">
+                        <div class="master-field">
+                            <label class="master-label" for="statementListPartyType">Party type</label>
+                            <select class="master-select" id="statementListPartyType" name="party_type">
+                                @foreach ($typeChips as $key => $label)
+                                    <option value="{{ $key }}" @selected($partyType === $key)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="master-field">
+                            <label class="master-label" for="statementListPeriod">Period</label>
+                            <select class="master-select" id="statementListPeriod" name="period">
+                                @foreach ($dateRanges as $key => $range)
+                                    <option value="{{ $key }}" @selected($periodKey === $key)>{{ $dateRangeLabels[$key] }}</option>
+                                @endforeach
+                                <option value="all" @selected($periodKey === 'all')>All time</option>
+                                <option value="custom" @selected($periodKey === 'custom')>Custom dates</option>
+                            </select>
+                        </div>
                         <div class="master-field">
                             <label class="master-label" for="statementListCurrency">Currency</label>
                             <select class="master-select" id="statementListCurrency" name="currency" aria-label="Statement currency">

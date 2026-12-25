@@ -6,8 +6,9 @@ const migration=read('database/migrations/2026_10_19_120000_add_soft_deletes_to_
 const project=read('app/Models/Project.php');
 const controller=read('app/Http/Controllers/ProjectController.php');
 const exception=read('app/Models/ProjectException.php');
-const exceptionView=read('resources/views/projects/exceptions.blade.php');
+const routes=read('routes/web.php');
 const registry=read('app/Services/ProjectExceptionRegistry.php');
+const exists=p=>fs.existsSync(path.join(root,p));
 const closure=read('app/Services/ProjectFeedbackClosure.php');
 const salesFilters=read('app/Services/SalesInvoiceFilters.php');
 const cashflowFilters=read('app/Services/CashflowFilters.php');
@@ -19,7 +20,12 @@ const destroy=(controller.match(/public function destroy\(Project \$project\)[\s
 check('project deletion preserves child and ledger evidence',destroy.includes('$project->delete()')&&!destroy.includes('comments()->delete()')&&!destroy.includes("cashflowAllocations()->update"));
 check('delete response explains retained evidence',destroy.includes('Workflow, financial and audit evidence has been retained'));
 check('deletion resolves vanished source exceptions through the registry',destroy.includes('ProjectExceptionRegistry::class')&&destroy.includes('synchronize(Auth::id())'));
-check('exception history can still identify a deleted project',exception.includes('belongsTo(Project::class)->withTrashed()')&&exceptionView.includes('$exception->project->trashed()')&&exceptionView.includes('Project deleted'));
+check('exception history keeps its deleted project identity without exposing the retired register',
+    exception.includes('belongsTo(Project::class)->withTrashed()')
+    && !exists('app/Http/Controllers/ProjectExceptionController.php')
+    && !exists('resources/views/projects/exceptions.blade.php')
+    && !routes.includes("name('projects.exceptions.index')")
+    && !controller.includes("'exceptions.owner'"));
 check('approval exception discovery rejects missing soft-deleted projects',registry.includes('$override->request->project')&&registry.includes("$override->request->project->status"));
 check('scheduled feedback automation ignores deleted project workflows',closure.includes("whereHas('project')"));
 check('raw sales and cashflow filter labels exclude deleted projects',salesFilters.includes("whereNull('deleted_at')->where('id', $id)")&&cashflowFilters.includes("whereNull('deleted_at')->where('id', $id)"));

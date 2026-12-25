@@ -4,14 +4,19 @@ namespace Tests\Feature;
 
 use App\Models\Client;
 use App\Models\PackagingList;
+use App\Models\PackagingListEditHistory;
 use App\Models\PackagingListItem;
 use App\Models\Product;
 use App\Models\Project;
 use App\Models\ProjectProduct;
+use App\Models\Shipment;
+use App\Models\ShipmentItem;
+use App\Models\ShipmentPackingAllocation;
 use App\Models\User;
 use App\Services\PackagingListProjectComparison;
 use App\Services\PackagingListVerifier;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class PackagingProjectComparisonTest extends TestCase
@@ -47,6 +52,7 @@ class PackagingProjectComparisonTest extends TestCase
             '2026_10_21_100000_add_packing_group_to_packaging_list_cartons',
             '2026_10_21_110000_add_print_columns_to_packaging_lists',
             '2026_10_21_120000_add_print_settings_to_packaging_lists',
+            '2026_11_06_140000_create_packaging_list_edit_histories',
         ] as $migration) {
             (require database_path('migrations/'.$migration.'.php'))->up();
         }
@@ -105,13 +111,12 @@ class PackagingProjectComparisonTest extends TestCase
         $inspection = app(PackagingListVerifier::class)->inspect($list->fresh());
         $this->assertSame(0, $inspection['failed']);
         $this->get(route('packaging-lists.show', $list))->assertOk()
-            ->assertSee('Project product comparison')->assertSee('Packing list product')
-            ->assertSee('Linked project product')->assertSee('Review difference')
-            ->assertSee('Catalog amber bottle')->assertSee('Amber bottle 100 ml')
-            ->assertSee('PACK-100')->assertSee('Actual products in this project');
+            ->assertSee('Amber glass 100ml — packed')
+            ->assertDontSee('Project product comparison')
+            ->assertDontSee('Automatic packing checks');
     }
 
-    public function test_six_unmatched_rows_are_visible_against_actual_project_products_without_guessing(): void
+    public function test_unmapped_project_items_do_not_block_confirmation_or_show_check_panels(): void
     {
         $project = $this->project();
         $list = $this->list($project);
@@ -123,13 +128,28 @@ class PackagingProjectComparisonTest extends TestCase
         $this->assertSame(6, $comparison['unresolved']);
         $this->assertCount(6, $comparison['rows']);
         $this->assertCount(6, $comparison['products']);
+
         $response = $this->get(route('packaging-lists.show', $list))->assertOk()
-            ->assertSee('6 need mapping')->assertSee('No project product linked');
-        for ($i = 1; $i <= 6; $i++) $response->assertSee('Packing label '.$i)->assertSee('Ordered bottle '.$i);
+            ->assertDontSee('Project product comparison')
+            ->assertDontSee('Automatic packing checks');
+        for ($i = 1; $i <= 6; $i++) {
+            $response->assertSee('Packing label '.$i)
+                ->assertDontSee('Ordered bottle '.$i);
+        }
+
+        $this->from(route('packaging-lists.show', $list))
+            ->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])
+            ->assertRedirect(route('packaging-lists.show', $list))
+            ->assertSessionHasNoErrors();
+        $this->assertSame('confirmed', $list->fresh()->status);
         $this->assertSame(6, PackagingListItem::whereNull('project_product_id')->count());
+
+        $this->patch(route('packaging-lists.status', $list), ['status' => 'dispatched'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('dispatched', $list->fresh()->status);
     }
 
-    public function test_cancelled_and_wrong_project_links_show_the_actual_names_but_fail_identity_checks(): void
+    public function test_invalid_project_links_remain_readiness_evidence_but_do_not_block_list_status(): void
     {
         $project = $this->project();
         $list = $this->list($project);
@@ -142,8 +162,13 @@ class PackagingProjectComparisonTest extends TestCase
         $this->assertSame(['Cancelled bottle', 'Other project bottle'], array_column($comparison['rows'], 'project_product'));
         $this->assertSame(2, $comparison['unresolved']);
         $this->assertCount(1, $comparison['products']);
-        $this->get(route('packaging-lists.edit', $list))->assertOk()->assertSee('Unavailable link #'.$cancelled->id)->assertSee('Unavailable link #'.$foreign->id);
+        $this->get(route('packaging-lists.edit', $list))->assertOk()
+            ->assertSee('The previous project-product link is no longer active in this project. It will be cleared; mapping is optional.');
         $this->assertGreaterThan(0, app(PackagingListVerifier::class)->inspect($list->fresh())['failed']);
+
+        $this->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('confirmed', $list->fresh()->status);
     }
 
     public function test_matched_identical_names_pass_without_review_and_comparison_does_not_change_records(): void
@@ -192,7 +217,7 @@ class PackagingProjectComparisonTest extends TestCase
         $this->assertSame($linked->id, $list->cartons()->first()->items()->first()->project_product_id);
     }
 
-    public function test_confirm_errors_identify_the_original_dynamic_row_keys_and_drafts_remain_saveable(): void
+    public function test_unmapped_project_items_can_be_saved_as_confirmed_with_dynamic_row_keys(): void
     {
         $project = $this->project();
         $this->projectProduct($project, 'First ordered product');
@@ -202,15 +227,22 @@ class PackagingProjectComparisonTest extends TestCase
         $payload = $this->payload($list, [null]);
         $payload['cartons'][8] = $payload['cartons'][0]; unset($payload['cartons'][0]);
         $payload['cartons'][8]['items'][170000] = $payload['cartons'][8]['items'][0]; unset($payload['cartons'][8]['items'][0]);
+        $payload['status'] = 'confirmed';
+
         $this->from(route('packaging-lists.edit', $list))->put(route('packaging-lists.update', $list), $payload)
-            ->assertSessionHasErrors(['status', 'cartons.8.items.170000.project_product_id']);
-        $this->assertSame('draft', $list->fresh()->status);
-        $payload['status'] = 'draft';
-        $this->put(route('packaging-lists.update', $list), $payload)->assertRedirect(route('packaging-lists.show', $list));
-        $this->assertSame('draft', $list->fresh()->status);
+            ->assertRedirect(route('packaging-lists.show', $list))->assertSessionHasNoErrors();
+        $this->assertSame('confirmed', $list->fresh()->status);
+        $this->assertNull($list->fresh()->cartons()->firstOrFail()->items()->firstOrFail()->project_product_id);
+
+        $create = $this->payload($list, [null]);
+        $create['packing_number'] = 'MP/PL/26-27/997';
+        $this->post(route('packaging-lists.store'), $create)->assertSessionHasNoErrors();
+        $created = PackagingList::query()->where('packing_number', $create['packing_number'])->firstOrFail();
+        $this->assertSame('confirmed', $created->status);
+        $this->assertNull($created->cartons()->firstOrFail()->items()->firstOrFail()->project_product_id);
     }
 
-    public function test_cancelled_or_foreign_project_selections_are_rejected_by_the_save_endpoint(): void
+    public function test_cancelled_or_foreign_project_selections_are_cleared_without_blocking_the_save(): void
     {
         $project = $this->project();
         $list = $this->list($project);
@@ -218,35 +250,40 @@ class PackagingProjectComparisonTest extends TestCase
         $cancelled = $this->projectProduct($project, 'Cancelled bottle', ['status' => 'cancelled']);
         $foreign = $this->projectProduct($this->project('PRJ-02'), 'Foreign bottle');
         foreach ([$cancelled, $foreign] as $product) {
-            $this->put(route('packaging-lists.update', $list), $this->payload($list, [$product->id]))
-                ->assertSessionHasErrors('cartons.0.items.0.project_product_id');
+            $payload = $this->payload($list, [$product->id]);
+            $this->put(route('packaging-lists.update', $list), $payload)
+                ->assertRedirect(route('packaging-lists.show', $list))
+                ->assertSessionHasNoErrors();
+            $this->assertNull($list->fresh()->cartons()->firstOrFail()->items()->firstOrFail()->project_product_id);
         }
-        $this->assertNull($list->cartons()->first()->items()->first()->project_product_id);
     }
 
-    public function test_names_are_escaped_and_lists_without_a_project_do_not_display_a_false_check(): void
+    public function test_unmapped_products_are_not_rendered_as_check_panels_and_list_text_remains_escaped(): void
     {
         $project = $this->project();
         $list = $this->list($project);
         $linked = $this->projectProduct($project, '<script>project()</script>');
         $this->line($list, '<script>packing()</script>', $linked);
-        $html = view('packaging_lists.partials.project-comparison', ['list' => $list, 'comparison' => $this->compare($list)])->render();
-        $this->assertStringNotContainsString('<script>', $html);
-        $this->assertStringContainsString('&lt;script&gt;packing()', $html);
-        $this->assertStringContainsString('&lt;script&gt;project()', $html);
-        $list->project_id = null;
-        $this->assertSame([], app(PackagingListProjectComparison::class)->inspect($list)['rows']);
+        $response = $this->get(route('packaging-lists.show', $list))->assertOk()
+            ->assertDontSee('Project product comparison')
+            ->assertDontSee('Automatic packing checks')
+            ->assertDontSee('<script>packing()</script>', false)
+            ->assertSee('&lt;script&gt;packing()', false);
+        $this->assertSame([], app(PackagingListProjectComparison::class)->inspect($list->forceFill(['project_id' => null]))['rows']);
     }
 
-    public function test_draft_detail_warns_and_can_confirm_directly_without_opening_edit(): void
+    public function test_draft_detail_shows_a_simple_confirmation_notice_without_packing_checks(): void
     {
         $list = $this->list(null);
         $this->line($list, 'Packed bottle');
         $this->get(route('packaging-lists.show', $list))->assertOk()
-            ->assertSee('Packaging list not confirmed')->assertSee('fa-triangle-exclamation', false)
+            ->assertSee('Packaging list not confirmed')->assertSee('fa-circle-info', false)
             ->assertSee('Confirmation does not dispatch the shipment.')
             ->assertSee('Mark as Confirmed')->assertSee('data-confirm-text="Yes"', false)
-            ->assertSee('data-confirm-danger="false"', false)->assertSee('href="#plWorkflowChecks"', false);
+            ->assertSee('data-confirm-danger="false"', false)
+            ->assertDontSee('Project product comparison')
+            ->assertDontSee('Automatic packing checks')
+            ->assertDontSee('href="#plWorkflowChecks"', false);
         $this->assertSame('draft', $list->fresh()->status);
         $this->from(route('packaging-lists.show', $list))
             ->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])
@@ -265,7 +302,7 @@ class PackagingProjectComparisonTest extends TestCase
         }
     }
 
-    public function test_confirmation_warning_points_to_mapping_issues_and_keeps_server_validation(): void
+    public function test_unmapped_project_items_do_not_add_confirmation_mapping_checks(): void
     {
         $project = $this->project();
         $this->projectProduct($project, 'First bottle');
@@ -273,24 +310,34 @@ class PackagingProjectComparisonTest extends TestCase
         $list = $this->list($project);
         $this->line($list, 'Unresolved packing label');
         $this->get(route('packaging-lists.show', $list))->assertOk()
-            ->assertSee('attention before confirmation.')->assertSee('href="#projectProductComparison"', false)
-            ->assertSee('Review product mapping');
+            ->assertSee('Packaging list not confirmed')
+            ->assertDontSee('Project product comparison')
+            ->assertDontSee('Automatic packing checks')
+            ->assertDontSee('Review product mapping');
+
         $this->from(route('packaging-lists.show', $list))
-            ->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])->assertSessionHasErrors('status');
-        $this->assertSame('draft', $list->fresh()->status);
+            ->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])
+            ->assertRedirect(route('packaging-lists.show', $list))
+            ->assertSessionHasNoErrors();
+        $this->assertSame('confirmed', $list->fresh()->status);
     }
 
-    public function test_confirmation_notice_explains_review_warnings_do_not_block_confirmation(): void
+    public function test_project_description_differences_do_not_render_checks_or_block_confirmation(): void
     {
         $project = $this->project();
         $linked = $this->projectProduct($project, 'Ordered bottle');
         $list = $this->list($project);
         $this->line($list, 'Custom packing description', $linked);
         $this->get(route('packaging-lists.show', $list))->assertOk()
-            ->assertSee('warnings alone do not prevent confirmation.')
-            ->assertSee('href="#projectProductComparison"', false)->assertSee('Mark as Confirmed');
+            ->assertSee('Packaging list not confirmed')
+            ->assertDontSee('Project product comparison')
+            ->assertDontSee('Automatic packing checks')
+            ->assertDontSee('warnings alone do not prevent confirmation.')
+            ->assertSee('Mark as Confirmed');
+
         $this->from(route('packaging-lists.show', $list))
-            ->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])->assertSessionHasNoErrors();
+            ->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])
+            ->assertSessionHasNoErrors();
         $this->assertSame('confirmed', $list->fresh()->status);
     }
 
@@ -306,6 +353,109 @@ class PackagingProjectComparisonTest extends TestCase
             ->assertDontSee('Mark as Confirmed')->assertDontSee('data-confirm-title="Confirm packaging list"', false);
         $this->patch(route('packaging-lists.status', $list), ['status' => 'confirmed'])->assertForbidden();
         $this->assertSame('draft', $list->fresh()->status);
+    }
+
+    public function test_packaging_list_crud_does_not_require_the_optional_edit_history_migration(): void
+    {
+        Schema::dropIfExists('packaging_list_edit_histories');
+        $this->assertFalse(Schema::hasTable('packaging_list_edit_histories'));
+
+        $project = $this->project();
+        $product = $this->projectProduct($project, 'Amber bottle');
+        $list = $this->list($project);
+        $this->line($list, 'Original packing description', $product);
+
+        $this->get(route('packaging-lists.edit', $list))->assertOk()
+            ->assertSee('Edit history is unavailable.')
+            ->assertSee('You can still save changes.');
+
+        $update = $this->payload($list, [$product->id]);
+        $update['status'] = 'draft';
+        $update['cartons'][0]['items'][0]['item_description'] = 'Updated packing description';
+        $this->put(route('packaging-lists.update', $list), $update)
+            ->assertRedirect(route('packaging-lists.show', $list))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success', fn ($message) => str_contains($message, 'updated successfully')
+                && str_contains($message, 'no immutable before-and-after record was saved'));
+        $this->assertSame('Updated packing description', $list->fresh()->cartons()->firstOrFail()->items()->firstOrFail()->item_description);
+        $this->get(route('packaging-lists.show', $list))->assertOk()->assertDontSee('Immutable edit history');
+
+        $create = $this->payload($list, [$product->id]);
+        $create['packing_number'] = 'MP/PL/26-27/998';
+        $create['status'] = 'draft';
+        $this->post(route('packaging-lists.store'), $create)->assertSessionHasNoErrors();
+        $created = PackagingList::query()->where('packing_number', $create['packing_number'])->firstOrFail();
+        $this->assertDatabaseHas('packaging_lists', ['id' => $created->id]);
+
+        $this->delete(route('packaging-lists.destroy', $created))
+            ->assertRedirect(route('packaging-lists.index'));
+        $this->assertDatabaseMissing('packaging_lists', ['id' => $created->id]);
+    }
+
+    public function test_dispatched_packing_evidence_blocks_status_and_deletion_but_allows_acknowledged_content_edits_with_history(): void
+    {
+        $project = $this->project();
+        $product = $this->projectProduct($project, 'Amber bottle 100 ml');
+        $this->projectProduct($project, 'Carton insert');
+        $list = $this->list($project);
+        $item = $this->line($list, 'Amber bottle 100 ml', $product);
+        $shipment = Shipment::create([
+            'shipment_number' => 'SHP-DISPATCHED-EDIT', 'identity_name' => 'Buyer',
+            'project_id' => $project->id, 'status' => Shipment::STATUS_IN_TRANSIT,
+        ]);
+        $shipmentItem = ShipmentItem::create([
+            'shipment_id' => $shipment->id, 'project_product_id' => $product->id,
+            'product_name' => $product->product_name, 'quantity' => 10, 'unit' => 'pcs',
+        ]);
+        $allocation = ShipmentPackingAllocation::create([
+            'shipment_item_id' => $shipmentItem->id, 'packaging_list_item_id' => $item->id,
+            'project_product_id' => $product->id, 'allocated_quantity' => 10,
+        ]);
+        $list->update(['shipment_id' => $shipment->id, 'status' => 'confirmed']);
+
+        $this->from(route('packaging-lists.show', $list))
+            ->patch(route('packaging-lists.status', $list), ['status' => 'cancelled'])
+            ->assertSessionHasErrors('status');
+        $this->assertSame('confirmed', $list->fresh()->status);
+        $this->from(route('packaging-lists.show', $list))
+            ->delete(route('packaging-lists.destroy', $list))->assertSessionHasErrors('status');
+        $this->assertDatabaseHas('shipment_packing_allocations', ['id' => $allocation->id]);
+
+        $payload = $this->payload($list, [$product->id]);
+        $this->from(route('packaging-lists.edit', $list))
+            ->put(route('packaging-lists.update', $list), $payload)
+            ->assertSessionHasErrors('downstream_evidence_acknowledged');
+        $payload['downstream_evidence_acknowledged'] = '1';
+        $payload['change_reason'] = 'short';
+        $this->put(route('packaging-lists.update', $list), $payload)->assertSessionHasErrors('change_reason');
+        $payload['status'] = 'cancelled';
+        $payload['change_reason'] = 'The package label was corrected after dispatch review.';
+        $this->put(route('packaging-lists.update', $list), $payload)->assertSessionHasErrors('status');
+        $this->assertDatabaseHas('shipment_packing_allocations', ['id' => $allocation->id]);
+
+        $payload['status'] = 'confirmed';
+        $payload['cartons'][0]['items'][0]['project_product_id'] = null;
+        $payload['cartons'][0]['items'][0]['item_description'] = 'Revised retail pack description';
+        $response = $this->from(route('packaging-lists.edit', $list))
+            ->put(route('packaging-lists.update', $list), $payload)
+            ->assertRedirect(route('packaging-lists.show', $list))->assertSessionHasNoErrors();
+        $response->assertSessionHas('warning', fn ($warning) => str_contains($warning, 'Packing content used by dispatched shipment(s) was changed.')
+            && ! str_contains(strtolower($warning), 'automatic packing checks'));
+
+        $edit = PackagingListEditHistory::query()->firstOrFail();
+        $this->assertSame('The package label was corrected after dispatch review.', $edit->change_reason);
+        $this->assertSame($allocation->id, $edit->downstream_evidence[0]['allocation_id']);
+        $this->assertSame($shipment->shipment_number, $edit->downstream_evidence[0]['shipment_number']);
+        $this->assertSame('Amber bottle 100 ml', $edit->before_snapshot['cartons'][0]['items'][0]['attributes']['item_description']);
+        $this->assertSame('Revised retail pack description', $edit->after_snapshot['cartons'][0]['items'][0]['attributes']['item_description']);
+        $this->assertArrayNotHasKey('automatic_check_warnings', $edit->after_snapshot);
+        $this->assertDatabaseMissing('shipment_packing_allocations', ['id' => $allocation->id]);
+        $this->assertSame('in_transit', $shipment->fresh()->status);
+        $this->get(route('packaging-lists.show', $list))->assertOk()
+            ->assertSee('Immutable edit history')->assertSee('Dispatched-shipment evidence retained')
+            ->assertSee('Revised retail pack description')
+            ->assertDontSee('Project product comparison')
+            ->assertDontSee('Automatic packing checks');
     }
 
     private function payload(PackagingList $list, array $ids): array

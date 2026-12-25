@@ -1,9 +1,10 @@
 # The projects module
 
 A project is the office's record of an order being made: the client it belongs
-to, the products and workflow controls it is built from, the money that moves against
-it, and the feedback that closes it. This file is the design of record for the
-screens that list and open it. `tools/checks/projects-check.cjs` is its guard,
+to, the products and shipment records it involves, the money that moves against
+it, and the feedback the client can provide. Legacy workflow evidence is retained
+for compatibility, but the project record no longer exposes internal workflow
+controls. This file is the design of record for the screens that list and open it. `tools/checks/projects-check.cjs` is its guard,
 run with `node tools/checks/projects-check.cjs` before any commit that touches
 `resources/views/projects/`, `public/assets/css/projects.css`,
 `public/assets/js/projects.js`, or the controller's `index()` and `show()`.
@@ -20,21 +21,20 @@ next door, and it is gone. The page is now:
 ```
 .project.project-index.master-list
 ├── .master-stats                 four .master-stat--flat tiles
-├── section.master-card           the chips, the search, the drawer  (aria-label="Search and filter projects")
+├── section.master-card           search, the drawer and applied summary  (aria-label="Search and filter projects")
 └── section.master-card.master-table-card   the records             (aria-label="Project records")
 ```
 
 - **The rhythm is the shell's.** The 24px between the two cards is
   `.master-list > .master-card + .master-card` in `master-list.css`. The module
   sheet declares no margin, padding or surface for `.master-card`,
-  `.master-list`, `.master-stat`, `.master-table`, `.master-list-chip` or
-  `.master-modal` — a second definition of the gap is how the two drift.
-- **The criteria live in one place.** Status and health are quick chips in the
-  card's bar; the search sits in the GET form; everything else (status, health,
-  client) is in the `projectFiltersDrawer`, opened by the shared
-  `<x-filter-trigger>`. A chip changes only what it owns and carries the rest
-  of the query with it, so the header's `Applied filters` strip can remove any
-  one criterion without dropping the others.
+  `.master-list`, `.master-stat`, `.master-table` or `.master-modal` — a second
+  definition of the gap is how the two drift.
+- **The criteria live in one place.** Search stays visible in the GET form;
+  status, health and client are selected in the `projectFiltersDrawer`, opened
+  by the shared `<x-filter-trigger>`. The applied summary makes each active
+  criterion removable without dropping its siblings. There are no quick status
+  or health links and no per-option tally queries.
 - **One row is one project.** `Project` cell (name, number, a priority chip
   when the priority is worth saying), client, stage with its progress bar,
   owner, target date (red once it is late and the project is still open),
@@ -67,16 +67,17 @@ button. It is now the shared record page:
 ├── .project-attention            only when the target date has passed
 ├── .master-stats                 four .master-stat--flat figures
 └── .master-tabs-card
-    ├── nav.master-tabs            twelve links, each ?tab=key, each with its count
+    ├── nav.master-tabs            ten links, each ?tab=key, each with its count
     └── .master-tabs-panels        one panel per request
 ```
 
 - **The tabs are links.** `SHOW_TABS` in `ProjectController` is the one list —
   the view draws the strip from it and the controller validates `?tab=` against
-  it (an unknown tab lands on the overview). Because every sub-action redirects
-  `back()`, adding a product, a workflow control, an attachment or a comment returns to the
-  tab it was posted from; and a panel can be shared, bookmarked, or opened in a
-  new window. The old `initTabs` handler and the ten-panel render are gone.
+  it (an unknown or retired `workflow` tab lands on the overview). Because each
+  sub-action redirects `back()`, editing a project product, adding a document or
+  comment, or recording an activity returns to the tab it was posted from; a
+  panel can be shared, bookmarked, or opened in a new window. Internal workflow
+  controls are not a tab or route on this record.
 - **The panels are the shell's.** Each is a `section.master-tab-panel` holding
   `master-card master-card--flat` cards laid out by `.project-blocks` (the
   guideline's 16px between cards), and each panel is *well formed*: the wrapper
@@ -86,14 +87,15 @@ button. It is now the shared record page:
   empty blocks are `master-empty-state`, tables are `master-table` inside
   `master-table-wrap` with scoped headers, and dialogs are the shared
   `.master-modal`, closed through `[data-close-modal]`.
-- **Execution state belongs to the Workflow Control Centre.** Project status,
-  stage and progress are read-only caches published by `ProjectWorkflowExecution`.
-  The project stage stores the exact current workflow stage key, so a current
-  sampling control is displayed as **PPS approval** rather than a loosely mapped
-  legacy stage. Project create/edit screens cannot submit execution state, and
-  the record page has no separate status drawer. Financial closure and reopening
-  remain explicit, audited workflow actions; health, priority and planning dates
-  remain editable project metadata.
+- **Published status and progress are administrator-managed.** An administrator
+  with the `projects.override` permission can set or clear a persistent status
+  and/or progress value from the compact **Admin controls** modal in the record
+  header. A reason is required, and the prior published value is retained so
+  clearing an override restores it. Project create/edit forms cannot submit these
+  fields, and historical workflow recalculation never overwrites them. Financial
+  closure is a separate decision with an immutable source snapshot; it does not
+  settle invoices, bills or cash allocations. Health, priority and planning dates
+  remain ordinary editable project metadata.
 - **Update URLs come from the server.** Each edit dialog carries
   `data-update-url="{{ route(...) }}"` with an `__ID__` placeholder and
   `projects.js` binds it through `bindUpdateUrl()`: a hand-built
@@ -101,12 +103,12 @@ button. It is now the shared record page:
   `[data-modal-open="id"]` binder opens the same dialog from a second door (an
   empty state), so an empty table is never a dead end.
 - **One colour vocabulary.** The `.status-*` and `.health-*` tones are scoped to
-  `.project` and shared by both pages, so a status reads the same in the list, in
-  the record header, in a workflow control badge and in the log.
+  `.project` and shared by both pages, so a status reads the same in the list,
+  in the record header, in the administrator controls and in the log.
 - **The feedback tab is a record panel, not a copy of the feedback module.** The
   ask is issued from here (one live link per kind, refused while it is open), the
   answers are read here, and every door leads into `feedback.*` — that is where the
-  queue lives. Its chrome is this page's vocabulary like the other ten panels:
+  queue lives. Its chrome is this page's vocabulary like the other project tabs:
   `feedback.css` (`.fb-*`) is only loaded by the feedback pages, so a class from
   that sheet landing here would arrive with no rules at all.
 
@@ -200,15 +202,15 @@ first to mention, because the client's invoice owns that figure once it exists. 
 matched to its row before anything is written — the row it already points at
 (`project_product_id`), then the same product, then the same name — so re-saving an invoice
 updates a product instead of adding a second one. Nothing is ever deleted: a project product
-carries workflow controls, comments and attachments, and a line dropped from a draft invoice must
-not take the job's work with it. And `total_amount` is still only written by
+carries historical execution evidence, comments and attachments, and a line dropped from a draft
+invoice must not take the job's work with it. And `total_amount` is still only written by
 `ProjectProduct::saving` — quantity × rate, once — because a second arithmetic is how the two
 start disagreeing.
 
 The tab has **no add door and no delete door**. Adding by hand is what made the same product
-exist twice in the first place, and deleting is the wrong verb for a row that carries
-workflow controls, comments and attachments — a line dropped from a draft invoice must not take the
-job's work with it. Gone with them: `ProjectProductController::store()` and `destroy()`, the
+exist twice in the first place, and deleting is the wrong verb for a row with historical execution
+evidence, comments and attachments — a line dropped from a draft invoice must not take the job's
+work with it. Gone with them: `ProjectProductController::store()` and `destroy()`, the
 two routes, the add modal, the row's delete form, and the `$products` / `$vendors` master
 lists the modals fed (the controller's `productModelAvailable()` / `vendorModelAvailable()`
 guards went too; `products.vendor` is eager-loaded instead, so the tab still names the vendor).
@@ -221,7 +223,11 @@ are the documents'), the empty state offers the two doors that *do* fill it — 
 invoice* and *Record a purchase* — and `ProjectProduct::saving` remains the only writer of
 `total_amount`.
 
-The Workflow tab is the sole authority for calculated project progress. Completing, skipping, or manager-overriding required workflow controls recalculates the percentage; project forms, activity updates, and status controls cannot write it.
+Project progress is a published project field, not a live calculation from legacy
+workflow steps. An administrator with `projects.override` may set or clear it,
+with the prior value saved for restoration and every change audited. Project create/edit
+forms and tracking updates cannot submit status or progress; the overview's
+administrator controls are the only write path.
 
 ## How the sheet is scoped
 
@@ -240,22 +246,22 @@ fact the check reads, not a decoration.
 
 | Fact | Written by | Read by |
 | --- | --- | --- |
-| how many projects are in each status / health | `ProjectController::index()`'s two grouped queries | the left "figures" row, the status/health chips, the filter drawer |
+| how many projects are in each status | `ProjectController::index()`'s one grouped status query | the left figures row; the drawer filters status and health without separate option-count queries |
 | whether the client sees this project | `projects.show_client_portal`, written by the project form | the login portal's dashboard, project list and record; the office record's *Client portal* card |
 | what a project is worth, and what it may spend | `Project::estimatedValue()` (tax invoices + un-converted proformas) and `Project::budgetAmount()` (purchase orders + bills) — derived from the documents, not a column; the `estimated_value` / `budget_amount` columns are gone | the Value cell, the quick-details drawer (Estimated + Budget), the record page's stat row, the *Money at a glance* card |
 | what has been received and spent | `Project::paymentTotals()` (`cashflowEntries` — the ledger is the source of truth for money movement; the `project_payments` table that used to add a second copy is gone) | the stat row, the quick-details drawer, the Payments panel |
 | what a row's relations are | the list's `with([...])` | the row, the drawer — `paymentTotals()` reuses the eager load instead of querying per project |
 
-The four figures are derived from the grouped counts (`total` is their sum,
-`waiting` is client + vendor), so a chip's tally and a tile's number can never
-disagree, and the list pays for two grouped queries instead of four
-`COUNT(*)` round trips. The list paginates at 25 with `withQueryString()`, the
-module's size, so a chip click keeps its page context.
+The four figures are derived from the grouped status counts (`total` is their
+sum, `waiting` is client + vendor). The list uses one grouped query for its
+status figures and no separate health-count query to decorate removed quick
+links. It paginates at 25 with `withQueryString()`, so drawer filters and search
+keep their page context.
 
 ## What the module sheet owns
 
-`public/assets/css/projects.css` is loaded by the office list, the project form,
-the tabbed project page and the workflow controls tab. It owns:
+`public/assets/css/projects.css` is loaded by the office list, the project form
+and the tabbed project record. It owns:
 
 - the domain's colour — `.status-*`, `.health-*` and `.band-*` tones, the
   priority chip, the late date, and their `:root[data-theme="dark"]`
@@ -285,8 +291,7 @@ the tabbed project page and the workflow controls tab. It owns:
   because a section head already spaces the table above it;
 - **nothing else.** A rule that names a `master-*` / `core-*` class must also
   name one of this module's scopes — `.project`, `.project-index`,
-  `.project-show`, `.project-form-page`, `.pd-page`, a `pf-*` class,
-  or a workflow modal's id. A bare `.master-field input` (`padding: 10px
+  `.project-show` or `.project-form-page`. A bare `.master-field input` (`padding: 10px
   11px`) used to beat the shell's `.master-input` (`padding: 10px 14px`) on
   every projects screen, so the same control was a different size here than
   everywhere else; the legacy page's field geometry and the form's label
@@ -297,15 +302,17 @@ One screen is still outside this file's scope: the form
 (`projects/form.blade.php`, `pf-*`). The client's own view of a project is the
 login portal's screen (`client_portal/projects/show.blade.php`), which loads the
 portal's own sheets — there is no second, public copy of the record any more.
-Everything the record page renders is in scope. The Workflow panel owns the execution matrix, current-action cards, production and QC modals, and the calculated progress displayed throughout the office and client views.
+Everything the record page renders is in scope. The header opens administrator state controls in a compact modal, and the Payments tab owns the financial-closure snapshot; shipment readiness and dispatch evidence are managed on the shipment, packaging and document surfaces.
 
 ## Checks
 
 `tools/checks/projects-check.cjs` (60 checks) pins the composition above: the
 root is the master-list, the two cards sit in that order, the gap is not
-declared in the module's sheet, every chip carries its tally, the columns are
-named in the order the table draws them, the figures come from the grouped
-rows, the row's relations are eager-loaded and `paymentTotals()` reuses them,
+declared in the module's sheet, drawer controls and removable applied filters
+match the query, there are no status/health quick-filter links or per-option
+tallies, the columns are named in the order the table draws them, the figures
+come from the grouped rows, the row's relations are eager-loaded and
+`paymentTotals()` reuses them,
 the row says it is a link, the module sheet declares no shell class and keeps
 every portal class, the dialog is the shared modal opened through
 `MasterModal`, and every route the screen links to is registered — and the

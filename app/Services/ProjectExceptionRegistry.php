@@ -134,6 +134,7 @@ class ProjectExceptionRegistry
             ->filter(function ($override) {
                 $evaluation = $override->evaluation;
                 if (! $evaluation?->workflow?->project || in_array($evaluation->workflow->project->status, ['closed', 'cancelled'], true)) return false;
+                if ($evaluation->project_product_id !== null && ! app(ProjectWorkflowSalesScope::class)->contains((int) $evaluation->workflow->project_id, (int) $evaluation->project_product_id)) return false;
                 if ($evaluation->gate_key === ProjectFinancialClosure::GATE) return false;
                 return (int) $evaluation->workflow->evaluations()
                     ->where('gate_key', $evaluation->gate_key)
@@ -169,6 +170,7 @@ class ProjectExceptionRegistry
             ->filter(fn ($override) => $override->request && $override->request->project
                 && $override->request->status === 'open'
                 && $override->version_number === $override->request->current_version_number
+                && app(ProjectWorkflowSalesScope::class)->contains((int) $override->request->project_id, (int) $override->request->project_product_id)
                 && ! in_array($override->request->project->status, ['closed', 'cancelled'], true))
             ->map(function ($override) {
                 $request = $override->request;
@@ -292,8 +294,8 @@ class ProjectExceptionRegistry
         ], [
             'event_key' => 'project.exception.escalated', 'title' => $exception->title,
             'body' => $reason, 'severity' => OfficeAlert::SEVERITY_CRITICAL, 'requires_ack' => true,
-            'team' => 'operations', 'action_url' => route('projects.exceptions.index', ['status' => 'active', 'focus' => $exception->id]),
-            'action_label' => 'Review exception', 'subject_type' => ProjectException::class,
+            'team' => 'operations', 'action_url' => route('projects.show', ['project' => $exception->project_id]),
+            'action_label' => 'Open project', 'subject_type' => ProjectException::class,
             'subject_id' => $exception->id, 'meta' => ['project_id' => $exception->project_id, 'level' => $exception->escalation_level],
         ]);
     }

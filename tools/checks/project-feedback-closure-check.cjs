@@ -1,33 +1,61 @@
 'use strict';
-const fs=require('fs'),path=require('path');
-const root=path.resolve(__dirname,'../..');
-const read=p=>fs.readFileSync(path.join(root,p),'utf8');
-const closure=read('app/Services/ProjectFeedbackClosure.php');
-const notifications=read('app/Services/ProjectWorkflowNotifications.php');
-const controller=read('app/Http/Controllers/ProjectWorkflowController.php');
-const feedbackController=read('app/Http/Controllers/FeedbackController.php');
-const intake=read('app/Services/FeedbackIntake.php');
-const financial=read('app/Services/ProjectFinancialClosure.php');
-const briefing=read('app/Services/OfficeBriefing.php');
-const schedule=read('routes/console.php');
-const matrix=read('resources/views/projects/partials/workflow-matrix.blade.php');
-const record=read('resources/views/projects/partials/record-workflow.blade.php');
-const docs=read('docs/project-execution-workflow.md');
-let passed=0,failed=0;
-function check(label,value){if(value){passed++;console.log(`PASS ${label}`)}else{failed++;console.error(`FAIL ${label}`)}}
-check('final closure is a source-controlled workflow step',closure.includes("GATE = 'feedback_closure'")&&closure.includes('CONTROLLED_STEPS')&&controller.includes('ProjectFeedbackClosure::CONTROLLED_STEPS'));
-check('commercial closure excludes only the post-commercial feedback gate',financial.includes('[self::GATE, ProjectFeedbackClosure::GATE]')&&financial.includes('ProjectFeedbackClosure::class)->sync'));
-check('eligible closure issues one close-out portal ask',closure.includes('FeedbackRequest::KIND_CLOSE_OUT')&&closure.includes("'shared_via' => 'portal'")&&closure.includes('if (! $request && $issueIfEligible'));
-check('immutable snapshot contains ask response band and exact action identities',['request_state','response_id','response_band','open_action_ids','resolved_action_ids'].every(value=>closure.includes(`'${value}'`))&&closure.includes("hash('sha256'"));
-check('unanswered feedback waits on client',closure.includes("'waiting_client'")&&closure.includes('Waiting for close-out feedback'));
-check('open feedback actions block rather than falsely complete',closure.includes('STATUS_IN_PROGRESS')&&closure.includes('feedback follow-up')&&closure.includes("return ['passed'"));
-check('feedback mutations refresh closure immediately',feedbackController.includes('syncFinalClosure')&&intake.match(/ProjectFeedbackClosure::class/g)?.length>=2);
-check('manual source mutation is rejected while manager override stays auditable',controller.includes('ProjectFeedbackClosure::CONTROLLED_STEPS')&&controller.includes('ProjectFeedbackClosure::class)->applyToStep'));
-check('scheduled reminders are bounded and elapsed-time based',closure.includes('FIRST_REMINDER_DAYS = 3')&&closure.includes('SECOND_REMINDER_DAYS = 7')&&closure.includes('FeedbackRequest::MAX_REMINDERS')&&closure.includes('reminderDue'));
-check('automation runs before daily office briefings',schedule.includes("projects:feedback-closure')->dailyAt('09:00')")&&schedule.indexOf('projects:feedback-closure')<schedule.indexOf('office:briefings'));
-check('workflow notices reuse deduplicated briefing and watcher email',briefing.includes('function workflowNotice')&&briefing.includes('return $this->raise($data, email: true)')&&notifications.includes('workflow.current_action'));
-check('current overdue feedback-action and override-resolution alerts have stable fingerprints',['workflow.current_action','workflow.action_overdue',"'source_resolved'","'resolution_overdue'",'fingerprint'].every(value=>notifications.includes(value))&&closure.includes('workflow.feedback_action_overdue')&&notifications.includes("'requires_ack' => true"));
-check('financially closed workflows remain in coordinator ownership until workflow complete',read('app/Services/ProjectCoordinatorQueue.php').includes("$query->where('status', '!=', 'cancelled')"));
-check('matrix and record UI expose authoritative feedback facts',matrix.includes("$matrixStep['feedback']")&&record.includes('ProjectFeedbackClosure::GATE')&&record.includes('Open actions'));
-check('delivery documentation explains authority reminders and notifications',docs.includes('Final feedback closure and scheduled workflow notifications delivered')&&docs.includes('two-reminder limit')&&docs.includes('hourly unacknowledged-chase'));
-console.log(`\n${passed} passed, ${failed} failed`); if(failed) process.exit(1);
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '../..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const exists = file => fs.existsSync(path.join(root, file));
+const closure = read('app/Services/ProjectFeedbackClosure.php');
+const notifications = read('app/Services/ProjectWorkflowNotifications.php');
+const financial = read('app/Services/ProjectFinancialClosure.php');
+const command = read('app/Console/Commands/AutomateProjectFeedbackClosure.php');
+const schedule = read('routes/console.php');
+const routes = read('routes/web.php');
+const projectController = read('app/Http/Controllers/ProjectController.php');
+const docs = read('docs/project-execution-workflow.md');
+let passed = 0;
+let failed = 0;
+function check(label, value) {
+    if (value) { passed++; console.log(`PASS ${label}`); }
+    else { failed++; console.error(`FAIL ${label}`); }
+}
+
+check('close-out feedback automation is confined to legacy workflow steps',
+    closure.includes("GATE = 'feedback_closure'")
+    && closure.includes("ProjectFinancialClosure::GATE")
+    && closure.includes('function runScheduled()')
+    && closure.includes("where('status', '!=', 'cancelled')")
+    && financial.includes("'workflow_retired' => true"));
+check('the close-out request snapshot records response and follow-up ownership',
+    ['request_state', 'response_id', 'response_band', 'open_action_ids', 'resolved_action_ids']
+        .every(key => closure.includes(`'${key}'`))
+    && closure.includes('FeedbackRequest::KIND_CLOSE_OUT')
+    && closure.includes('FeedbackRequest::MAX_REMINDERS'));
+check('reminders are elapsed-time based and bounded',
+    closure.includes('FIRST_REMINDER_DAYS = 3')
+    && closure.includes('SECOND_REMINDER_DAYS = 7')
+    && closure.includes('reminderDue')
+    && closure.includes('canRemind()'));
+check('scheduled automation runs before briefings and cannot overlap',
+    schedule.includes("projects:feedback-closure')->dailyAt('09:00')->withoutOverlapping()")
+    && schedule.indexOf('projects:feedback-closure') < schedule.indexOf('office:briefings')
+    && command.includes('ProjectFeedbackClosure $closure')
+    && command.includes('ProjectWorkflowNotifications $notifications'));
+check('new project records do not start the legacy workflow that makes them eligible',
+    !projectController.includes('ProjectWorkflowExecution')
+    && !projectController.includes('ProjectFeedbackClosure'));
+check('workflow notifications point to active project and Feedback destinations',
+    notifications.includes("route('projects.show', $project)")
+    && notifications.includes("route('feedback.show'")
+    && !/tab'\s*=>\s*'workflow'/.test(notifications));
+check('retired internal closure and approval actions remain absent while the client route survives',
+    !exists('app/Http/Controllers/ProjectWorkflowController.php')
+    && !exists('resources/views/projects/partials/record-workflow.blade.php')
+    && !routes.includes("name('projects.workflow.financial-closure.close')")
+    && routes.includes("->name('client-portal.')")
+    && routes.includes("name('projects.approvals.decision')"));
+check('documentation describes legacy-only feedback automation and retirement',
+    docs.includes('only for **existing legacy workflow instances**')
+    && docs.includes('New project creation no longer makes projects eligible'));
+
+console.log(`\nLegacy feedback closure: ${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);

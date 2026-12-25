@@ -15,7 +15,7 @@ controller that decides nothing on its own:
 | --- | --- |
 | `app/Services/NoteVocabulary.php` | the six colours, the default, the three limits |
 | `app/Services/NoteFilters.php` | every way the page can be narrowed, and the one query |
-| `app/Services/NoteFigures.php` | the four figures and the chip counts, each one row of sums |
+| `app/Services/NoteFigures.php` | the four figures, read from one row of sums |
 | `app/Services/NoteIntake.php` | the only writer: create, update, pin, file away, restore, delete |
 | `app/Http/Controllers/NoteController.php` | what a request may ask for, and who is asking |
 
@@ -84,7 +84,7 @@ not even be confirmed to exist.
 | `created_at`, `updated_at` | written once and edited last, which is what the board's order and the table's "Edited" column read |
 
 Two indexes, one per question the page asks: `[user_id, is_pinned, updated_at]`
-for the board's order, `[user_id, archived_at]` for the chips.
+for the board's order, `[user_id, archived_at]` for the active/filed state filter.
 
 There is **no status column and no state machine**. A note is on the desk or it
 is filed away; a note you are done with is deleted.
@@ -148,18 +148,12 @@ note is still readable, still searchable, and one click from being back.
 decides who that is. A hand-typed `?state=garbage` is the default state, not a
 query that quietly returns nothing.
 
-Two criteria live on the chip bar — the note's state (On the desk, Pinned, Filed
-away, Everything) and its colour — and two in the drawer: the period it was
-edited in (Any time, Today, This week, This month) and the order the table is
-read in. **Nothing is asked twice:** a criterion with a chip of its own is not
-printed again in the drawer, and the "Filtered by" strip names only the drawer's
-criteria, because what is visible on the page is not repeated underneath it.
-
-The drawer's two chips also carry a rule worth naming: the **chip counts are
-counted with the chip's own filter lifted** (`NoteFilters::withoutState()`).
-Otherwise "Filed away" reads 0 while you are standing on it, and "Pinned" reads
-the number of pinned notes that are filed away — the one number nobody asked
-for. A chip's count is the answer to "what would I get if I clicked this".
+The criteria live in one shared filter drawer: state (On the desk, Pinned, Filed
+away, Everything), colour, edited period (Any time, Today, This week, This month)
+and table order. Search stays visible beside the drawer trigger. The trigger
+counts active filters, and the applied summary names every selected criterion,
+including search, so each can be removed without losing its siblings. There are
+no quick state/colour links or per-option count queries.
 
 Every order a reader can choose (`edited`, `created`, `title`) is a scope the
 model owns, mapped in `NoteFilters::SORT_SCOPES`; the check reads both ends, so
@@ -170,8 +164,7 @@ a select that changes nothing cannot be shipped.
 `NoteFigures` returns four numbers — how many notes the filters leave, how many
 are pinned, how many are on the desk, how many moved this week — out of **one
 grouped query**, not one query per number. Four separate counts are four chances
-to count a different set; a single row of sums cannot disagree with itself. The
-chip counts come out of the same row.
+to count a different set; a single row of sums cannot disagree with itself.
 
 ### One query, two readouts
 
@@ -184,9 +177,9 @@ $board = (clone $query)->deskOrder()->limit(NoteVocabulary::BOARD_LIMIT)->get();
 $notes = $this->filters->order($query, $filters)->paginate(20)->withQueryString();
 ```
 
-The board and the table draw **the same rows**; the chips decide which rows, and
-the readouts differ in shape, not in content — the board is the sticky you think
-in front of, the table is the pile you work through. The board always keeps its
+The board and the table draw **the same rows**; the drawer's criteria decide
+which rows, and the readouts differ in shape, not in content — the board is the
+sticky you think in front of, the table is the pile you work through. The board always keeps its
 own order (pinned first, then last edited) because that is what a board *is*;
 the table takes the order the reader chose. The one asymmetry is deliberate and
 stated on the page: the board is capped at 24 and says so, the table is
@@ -197,10 +190,10 @@ paginated and shows its range.
 `resources/views/notes/index.blade.php`:
 
 1. **four figures** (the shared `.master-stats`);
-2. **search and filter** — the chips, the search box, the filter drawer, the
-   applied strip. The chips are links, so the search form carries the chips it
-   does not own as hidden fields: without them, typing a search silently drops
-   the state and the colour the reader had chosen;
+2. **search and filter** — the visible search box, one filter drawer for state,
+   colour, period and order, and a removable applied summary. Search and drawer
+   criteria submit in the same GET form; removing one summary item keeps the
+   other selected filters;
 3. **the board** — sticky cards, 240px minimum, auto-filled. Each card is one
    link to the note's page and holds **no control**: a button inside a link is
    two controls for one click, and the board is the place you *read* your desk.
@@ -329,11 +322,12 @@ holds:
 - the vocabulary: a `.nt-note--<key>` rule, a `.nt-dot--<key>` rule and a dark
   value for every colour, the default in the list, no view re-listing colours;
 - one query twice: the clone, the board limit and the sentence that admits it,
-  the figures cloned and de-ordered, the lifted chip counts, the sort map against
-  the model's scopes, the state words against the query, the date fallbacks;
-- the page: the shared shell classes, the shared drawer, a criterion asked once,
-  the chips carried through a search, a form for every write, the card with no
-  control inside it, `nl2br(e(…))`, the empty state's way out, the mobile cards;
+  the figures cloned and de-ordered, no obsolete state-count query, the sort map
+  against the model's scopes, the state words against the query, the date fallbacks;
+- the page: the shared shell classes, the shared drawer, search and all criteria
+  submitted together, each applied filter removable without dropping siblings,
+  a form for every write, the card with no control inside it, `nl2br(e(…))`, the
+  empty state's way out, the mobile cards;
 - the inset: `.nt .nt-card` carrying 20–22px, and the table's card **not** being
   one of those cards (it takes the shared list's own rhythm instead);
 - the dialog: the composer is `.master-modal` + the store route + `_dialog`, it

@@ -143,11 +143,74 @@ const filterDrawerPages = [
 ];
 const missingFilterDrawers = filterDrawerPages.filter((file) => {
     const source = read(file);
-    return ! source.includes('<x-filter-trigger') || ! source.includes('<x-drawer');
+    const hasFilterControl = source.includes('<x-filter-trigger') || source.includes('<x-list-filter-actions');
+    return ! hasFilterControl || ! source.includes('<x-drawer');
 });
 check('module filters use the shared right drawer across office and portal screens',
     missingFilterDrawers.length === 0,
     missingFilterDrawers.join(', '));
+
+const listTopbarPages = [
+    'resources/views/assets/index.blade.php',
+    'resources/views/cashflows/index.blade.php',
+    'resources/views/cashflows/documents.blade.php',
+    'resources/views/cashflows/reports.blade.php',
+    'resources/views/cashflows/statements.blade.php',
+    'resources/views/cashflows/recurring/index.blade.php',
+    'resources/views/feedback/index.blade.php',
+    'resources/views/notes/index.blade.php',
+    'resources/views/office_services/index.blade.php',
+    'resources/views/packaging_lists/index.blade.php',
+    'resources/views/projects/index.blade.php',
+    'resources/views/purchase_invoices/index.blade.php',
+    'resources/views/sales_invoices/index.blade.php',
+    'resources/views/shipments/index.blade.php',
+    'resources/views/users/index.blade.php',
+    'resources/views/vendors/index.blade.php',
+    'resources/views/office_alerts/centre.blade.php',
+    'resources/views/stock/index.blade.php',
+    'resources/views/stock/counts/index.blade.php',
+    'resources/views/audit/index.blade.php',
+    'resources/views/leads/index.blade.php',
+    'resources/views/products/index.blade.php',
+    'resources/views/tasks/index.blade.php',
+];
+const listFilterActionsView = read('resources/views/components/list-filter-actions.blade.php');
+const searchFormAssociations = (listFilterActionsView.match(/form="\{\{ \$formId \}\}"/g) || []).length;
+const brokenListTopbars = listTopbarPages.filter((file) => {
+    const source = read(file);
+    const component = source.match(/<x-list-filter-actions\b([\s\S]*?)\/>/);
+    const pageActionsStart = source.indexOf("@section('page-actions')");
+    const pageActionsEnd = source.indexOf('@endsection', pageActionsStart);
+    if (! component || (source.match(/<x-list-filter-actions\b/g) || []).length !== 1
+        || !source.includes("@section('page-actions-class', 'topbar-page-actions--filters')")
+        || pageActionsStart < 0 || pageActionsEnd <= pageActionsStart
+        || component.index < pageActionsStart || component.index > pageActionsEnd) return true;
+    const formId = component[1].match(/\bform-id="([^"]+)"/);
+    const drawerId = component[1].match(/\bdrawer="([^"]+)"/);
+    if (!formId || !drawerId) return true;
+    const formOpenings = [...source.matchAll(/<form\b[^>]*>/g)]
+        .filter(match => match[0].includes('id="' + formId[1] + '"'));
+    const drawerOpenings = [...source.matchAll(/<x-drawer\b[^>]*>/g)]
+        .filter(match => match[0].includes('id="' + drawerId[1] + '"'));
+    if (formOpenings.length !== 1 || drawerOpenings.length !== 1
+        || !/method="GET"/.test(formOpenings[0][0])) return true;
+    const formOpen = formOpenings[0];
+    const drawerOpen = drawerOpenings[0];
+    const formEnd = source.indexOf('</form>', formOpen.index + formOpen[0].length);
+    const drawerInsideForm = drawerOpen.index > formOpen.index && drawerOpen.index < formEnd;
+    const hasSearch = /\bsearch-name="[^"]+"/.test(component[1]);
+    return !drawerInsideForm
+        || (hasSearch && !/:search-value="/.test(component[1]))
+        || (hasSearch && (!listFilterActionsView.includes('type="search"')
+            || !listFilterActionsView.includes('name="{{ $searchName }}"')
+            || !listFilterActionsView.includes('value="{{ $searchValue }}"')
+            || searchFormAssociations !== 2));
+});
+check('topbar searches and drawers submit through each list’s own GET form',
+    brokenListTopbars.length === 0,
+    brokenListTopbars.join(', '));
+
 const taskView = read('resources/views/tasks/index.blade.php');
 const taskDrawerStart = taskView.indexOf('<x-drawer id="taskFiltersDrawer"');
 const taskDrawerEnd = taskView.indexOf('</x-drawer>', taskDrawerStart);
@@ -194,14 +257,13 @@ check('statement preview retains filtered PDF download and document-pack downloa
 
 /* Table geometry and column visibility are not the reader's to change any
    more: one comfortable rhythm for every table in the ERP, and the columns the
-   controller sends. The toolkit is behaviour — navigation, the pinned-header
-   shadow, the saved-view form — and the sheets keep no switch to style. */
+   controller sends. The toolkit is behaviour — navigation and the pinned-header
+   shadow — and the sheets keep no switch to style. */
 const listExports = (listJs.match(/return \{[\s\S]*?\};/) || [''])[0];
 check('the table toolkit carries behaviour, not geometry',
     /rowNavigation: rowNavigation/.test(listExports)
     && /gridShadow: gridShadow/.test(listExports)
-    && /saveViewToggle: saveViewToggle/.test(listExports)
-    && (listExports.match(/:\s*[a-zA-Z]+/g) || []).length === 3
+    && (listExports.match(/:\s*[a-zA-Z]+/g) || []).length === 2
     && !/createColumnChooser|createDensityControl|tableSettings|DENSITIES|localStorage/.test(listJs));
 check('one comfortable rhythm for every table, with no switch and no variants',
     (tableCss.match(/padding: 14px 16px/g) || []).length === 2

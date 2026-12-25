@@ -509,14 +509,18 @@ check('the list wears the same five-tile strip as the other two lists',
     /master-stats desktop-only/.test(userIndex)
     && (userIndex.match(/master-stat--flat/g) || []).length === 5);
 
-check('the list opens with role chips that carry their counts',
-    /master-list-chips/.test(userIndex)
-    && /master-list-chip-count/.test(userIndex)
-    && /\{\{ \$roleCounts\[\$key\] \?\? 0 \}\}/.test(userIndex)
-    && (userIndex.match(/master-list-chip /g) || []).length >= 1);
+check('role and the other criteria are selected in the shared drawer, not quick chips',
+    /<x-drawer id="userFiltersDrawer"/.test(userIndex)
+    && /name="role"/.test(userIndex)
+    && /name="department"/.test(userIndex)
+    && /:count="count\(\$filterChips\)"/.test(userIndex)
+    && !/class="master-list-chips"|class="master-list-chip\s/.test(userIndex));
 
-check('the chip-owned role survives the filter form below it',
-    /type="hidden" name="role"/.test(userIndex));
+check('the selected role submits with sibling filters and has a removable summary',
+    /method="GET" action="\{\{ route\('users\.index'\) \}\}"[\s\S]*?<x-drawer id="userFiltersDrawer"[\s\S]*name="role"[\s\S]*<\/x-drawer>/.test(userIndex)
+    && /private function filterChips\(array \$filters, array \$available\)/.test(userController)
+    && /'role' => 'Role'/.test(userController)
+    && /class="master-list-applied-chip"/.test(userIndex));
 
 check('every filter the list can hold is offered as a removable chip',
     /\$filterChips/.test(userIndex)
@@ -560,9 +564,10 @@ check('the row menu carries an icon on every item',
         return items.length >= 4 && items.every(item => /<i class="fa/.test(item));
     })());
 
-check('the users list says which side of the line each account is on',
+check('the users list labels each account role without using it as a quick filter',
     /roleLabel\(\)/.test(userIndex)
-    && /master-list-chip/.test(userIndex)
+    && /class="emp-pill \{\{ \$user->isAdmin\(\) \? 'is-info' : 'is-ok' \}\}"/.test(userIndex)
+    && !/class="master-list-chips"|class="master-list-chip\s/.test(userIndex)
     && /users\.show/.test(userIndex));
 
 check('the list paints the shared chrome without restating it',

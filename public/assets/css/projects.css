@@ -325,6 +325,7 @@
         }
 
         .projects-chip-status-closed_with_outstanding_financials,
+        .projects-chip-status-manually_closed,
         .projects-chip-status-on_hold,
         .projects-chip-status-waiting_client,
         .projects-chip-status-waiting_vendor {
@@ -519,6 +520,7 @@
 /* Somebody else has to act, or the date is slipping: a part-paid invoice is
    waiting for the rest, and goods received are waiting for the bill. */
 .project .status-waiting,
+.project .status-manually-closed,
 .project .status-closed-with-outstanding-financials,
 .project .status-waiting-client,
 .project .status-waiting-vendor,
@@ -535,6 +537,7 @@
    record — the same green the invoices listing gives them. */
 .project .status-completed,
 .project .status-closed,
+.project .status-financially-complete,
 .project .status-delivered,
 .project .status-resolved,
 .project .status-paid,
@@ -632,6 +635,7 @@
 }
 
 :root[data-theme="dark"] .project .status-waiting,
+:root[data-theme="dark"] .project .status-manually-closed,
 :root[data-theme="dark"] .project .status-closed-with-outstanding-financials,
 :root[data-theme="dark"] .project .status-waiting-client,
 :root[data-theme="dark"] .project .status-waiting-vendor,
@@ -648,6 +652,7 @@
 
 :root[data-theme="dark"] .project .status-completed,
 :root[data-theme="dark"] .project .status-closed,
+:root[data-theme="dark"] .project .status-financially-complete,
 :root[data-theme="dark"] .project .status-delivered,
 :root[data-theme="dark"] .project .status-resolved,
 :root[data-theme="dark"] .project .status-paid,
@@ -671,7 +676,7 @@
 
 /* ==========================================================================
    PROJECT LIST — resources/views/projects/index.blade.php
-   The list is the shared master-list: the chips and the filter drawer in the
+   The list is the shared master-list: search and the filter drawer in the
    first card, the records in the second, the shell's own rhythm between them,
    and the shared table (density, column chooser, stacked cards on a phone).
    Everything here is composition and status colour — surfaces, borders, type
@@ -2457,3 +2462,33 @@
 /* Project execution workflow: command-centre composition inside the shared record tab. */
 #project-panel-workflow{display:block}.project-workflow-report{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end}.project-workflow-report-note{grid-column:span 3}.project-workflow-report-action{display:flex;justify-content:flex-end;padding-bottom:1px}.project-workflow-stages{display:grid;gap:12px}.project-workflow-stage{border:1px solid var(--mc-border);border-radius:10px;overflow:hidden;background:var(--mc-card)}.project-workflow-stage.is-current{border-left:3px solid var(--master-primary)}.project-workflow-stage>header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;background:var(--mc-card-soft);border-bottom:1px solid var(--mc-border)}.project-workflow-stage>header>div{display:flex;align-items:center;gap:10px}.project-workflow-stage>header>div>span{display:grid;width:28px;height:28px;place-items:center;border-radius:8px;background:var(--mc-card);color:var(--master-primary);font-size:11px;font-weight:800}.project-workflow-stage h3,.project-workflow-stage p{margin:0}.project-workflow-stage h3{color:var(--mc-text);font-size:13px}.project-workflow-stage p{margin-top:2px;color:var(--mc-text-2);font-size:10.5px}.project-workflow-stage>header>strong{color:var(--mc-text);font-size:12px}.project-workflow-step-list{display:grid}.project-workflow-step{display:grid;grid-template-columns:minmax(240px,1fr) 160px minmax(150px,.7fr) auto;gap:10px;align-items:center;padding:10px 14px;border-top:1px solid var(--mc-border)}.project-workflow-step:first-child{border-top:0}.project-workflow-step-copy{display:grid;grid-template-columns:18px 1fr;gap:8px;align-items:start}.project-workflow-step-copy>i{margin-top:2px;color:var(--mc-text-3)}.project-workflow-step-copy .fa-circle-check{color:var(--master-green)}.project-workflow-step-copy .fa-circle-xmark{color:var(--master-red)}.project-workflow-step-copy strong,.project-workflow-step-copy span,.project-workflow-step-copy small{display:block}.project-workflow-step-copy strong{color:var(--mc-text);font-size:12px}.project-workflow-step-copy span{margin-top:2px;color:var(--mc-text-2);font-size:10.5px}.project-workflow-step-copy small{margin-top:3px;color:var(--master-red);font-size:10.5px}
 @media(max-width:900px){.project-workflow-report{grid-template-columns:1fr 1fr}.project-workflow-report-note{grid-column:1/-1}.project-workflow-step{grid-template-columns:1fr 1fr}.project-workflow-step-copy{grid-column:1/-1}.project-workflow-step .master-btn{justify-self:end}}@media(max-width:620px){.project-workflow-report,.project-workflow-step{grid-template-columns:1fr}.project-workflow-report-note{grid-column:auto}.project-workflow-report-action{justify-content:stretch}.project-workflow-report-action .master-btn,.project-workflow-step .master-btn{width:100%;justify-self:stretch}.project-workflow-step-copy{grid-column:auto}}
+
+/* Administrator state is edited in the shared, compact project modal. */
+.project-admin-modal .master-modal-card { width: min(540px, calc(100vw - 32px)); }
+.project-admin-state-form { display: grid; min-width: 0; }
+.project-admin-state-body { display: grid; gap: 12px; }
+.project-admin-state-form .master-modal-grid { align-items: start; }
+.project-admin-state-form .master-field { min-width: 0; }
+.project-admin-state-form .project-admin-reason { min-width: 0; }
+.project-admin-state-form .master-modal-footer { flex-wrap: wrap; }
+
+/* One rule heading, with independently actionable product checks underneath. */
+.project-workflow-rule{min-width:0;border-top:1px solid var(--mc-border)}
+.project-workflow-rule:first-child{border-top:0}
+.project-workflow-rule>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:10px 14px;cursor:pointer;list-style:none;background:var(--mc-card-soft)}
+.project-workflow-rule>summary::-webkit-details-marker{display:none}
+.project-workflow-rule>summary>span{display:grid;gap:3px;min-width:0}
+.project-workflow-rule>summary strong{color:var(--mc-text);font-size:12px;overflow-wrap:anywhere}
+.project-workflow-rule>summary small{color:var(--mc-text-2);font-size:10.5px}
+.project-workflow-rule>summary>i{flex:none;color:var(--mc-text-3);font-size:10px;transition:transform .18s}
+.project-workflow-rule[open]>summary>i{transform:rotate(180deg)}
+.project-workflow-instance{min-width:0;border-top:1px solid var(--mc-border)}
+.project-workflow-instance .project-workflow-step{border-top:0}
+.project-workflow-instance .project-workflow-step-copy{min-width:0}
+.project-workflow-instance .project-workflow-step-copy strong{overflow-wrap:anywhere}
+.project-workflow-rule>summary:focus-visible{outline:2px solid var(--master-primary);outline-offset:-2px}
+
+/* Keep gate ownership visible, including equal or long product names. */
+.project-workflow-step-copy .project-workflow-product{color:var(--mc-text);font-weight:700;overflow-wrap:anywhere}
+.project-gate-copy .workflow-gate-product{color:var(--mc-text);font-weight:700;overflow-wrap:anywhere}
+.workflow-action-card-head>div>span{overflow:visible;white-space:normal;overflow-wrap:anywhere;line-height:1.4}

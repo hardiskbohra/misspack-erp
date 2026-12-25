@@ -3,7 +3,17 @@
 @section('title', 'Projects')
 @section('page-title', 'Projects')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="projectFiltersForm"
+        drawer="projectFiltersDrawer"
+        :count="(filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($clientId !== 'all' ? 1 : 0) + ($health !== 'all' ? 1 : 0)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search project number, name, client or scope"
+        search-label="Search projects"
+        :search-max-length="150" />
     <button type="button" class="master-btn master-btn-soft" id="openQuickProjectModal">
         <i class="fa-solid fa-bolt" aria-hidden="true"></i> Quick project
     </button>
@@ -18,8 +28,8 @@
 @endpush
 
 @php
-    /* Every chip is one URL away from the others: a chip changes what it owns
-       and carries the search, the client and the health with it. */
+    /* Removing one applied criterion keeps the other query values and restarts
+       the list at its first page. */
     $clientFilter = (string) $clientId;
     $filtersActive = filled($search) || $status !== 'all' || $clientFilter !== 'all' || $health !== 'all';
     $activeFilterCount = (filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0)
@@ -28,35 +38,7 @@
     $keep = fn (array $drop) => collect(request()->except(array_merge($drop, ['page'])))
         ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
 
-    $statusUrl = function ($value) use ($keep) {
-        $query = $keep(['status'])->all();
-        if ($value !== 'all') {
-            $query['status'] = $value;
-        }
-
-        return route('projects.index', $query);
-    };
-    $healthUrl = function ($value) use ($keep) {
-        $query = $keep(['health'])->all();
-        if ($value !== 'all') {
-            $query['health'] = $value;
-        }
-
-        return route('projects.index', $query);
-    };
     $chipUrl = fn (string $key) => route('projects.index', $keep([$key])->all());
-
-    /* Keep only everyday operational states in the quick row. The complete
-       status and health lists remain available in the filter drawer. */
-    $quickStatusOptions = [
-        'in_progress' => 'In Progress',
-        'waiting' => 'Waiting',
-        'on_hold' => 'On Hold',
-    ];
-    $quickHealthOptions = collect($healthOptions)->only(['amber', 'red']);
-    $quickStatusCount = fn (string $key) => $key === 'waiting'
-        ? (int) ($statusCounts['waiting_client'] ?? 0) + (int) ($statusCounts['waiting_vendor'] ?? 0)
-        : (int) ($statusCounts[$key] ?? 0);
 
     $projectCount = $projects->total();
     $firstProject = $projects->firstItem() ?? 0;
@@ -81,7 +63,7 @@
             <div>
                 <p class="master-stat-title">In progress</p>
                 <p class="master-stat-value">{{ number_format($stats['in_progress']) }}</p>
-                <p class="master-sub">Production and workflow running</p>
+                <p class="master-sub">Projects marked in progress</p>
             </div>
         </div>
         <div class="master-stat master-stat--flat orange">
@@ -102,45 +84,14 @@
         </div>
     </div>
 
-    {{-- Search and filter: the chips are the quick filter, the drawer keeps the
-         rest of the criteria in the same GET form. --}}
-    <section class="master-card master-card--flat" aria-label="Search and filter projects">
-        <div class="master-list-bar">
-            <nav class="master-list-chips" aria-label="Quick project filters">
-                <a class="master-list-chip {{ $status === 'all' && $health === 'all' ? 'is-active' : '' }}"
-                    href="{{ route('projects.index', $keep(['status', 'health'])->all()) }}">All projects
-                    <span class="master-list-chip-count">{{ number_format($stats['total']) }}</span></a>
-                @foreach ($quickStatusOptions as $key => $label)
-                    <a class="master-list-chip {{ $status === $key ? 'is-active' : '' }}"
-                        href="{{ $statusUrl($key) }}">
-                        {{ $label }}
-                        <span class="master-list-chip-count">{{ number_format($quickStatusCount($key)) }}</span>
-                    </a>
-                @endforeach
-                @foreach ($quickHealthOptions as $key => $label)
-                    <a class="master-list-chip {{ $health === $key ? 'is-active' : '' }}"
-                        href="{{ $healthUrl($key) }}">
-                        <i class="fa-solid fa-circle project-health-dot project-health-dot--{{ $key }}" aria-hidden="true"></i>
-                        {{ \Illuminate\Support\Str::before($label, ' /') }}
-                        <span class="master-list-chip-count">{{ number_format($healthCounts[$key] ?? 0) }}</span>
-                    </a>
-                @endforeach
-            </nav>
-        </div>
+    {{-- The header search is associated with this GET form; the remaining
+         criteria stay in its drawer so every filter submits together. --}}
+    <section class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}" aria-label="Search and filter projects">
+        <form id="projectFiltersForm" method="GET" action="{{ route('projects.index') }}">
 
-        <form method="GET" action="{{ route('projects.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <label class="master-search">
-                    <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input class="master-input" type="search" name="search" value="{{ $search }}" maxlength="150"
-                        placeholder="Search project number, name, client or scope" aria-label="Search projects">
-                </label>
-
-                <x-filter-trigger drawer="projectFiltersDrawer" label="Filters" :count="$activeFilterCount" />
-            </div>
 
             <x-drawer id="projectFiltersDrawer" title="Filter projects" eyebrow="Project filters"
-                subtitle="Narrow the list by status, client or health — the chips carry the search." size="medium">
+                subtitle="Narrow the list by status, client or health." size="medium">
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">The project</h3>
                     <div class="core-drawer-fields">
@@ -248,7 +199,7 @@
                     <tr>
                         <th scope="col">Project</th>
                         <th scope="col">Client</th>
-                        <th scope="col">Stage</th>
+                        <th scope="col">Progress</th>
                         <th scope="col" class="ui-mobile-secondary">Owner</th>
                         <th scope="col">Target</th>
                         <th scope="col" class="is-num">Value</th>
@@ -262,9 +213,9 @@
                             $totals = $project->paymentTotals();
                             $statusClass = str_replace('_', '-', (string) $project->status);
                             $healthWord = \Illuminate\Support\Str::before($project->healthLabel(), ' /');
-                            $workflowProgress = max(0, min(100, (int) ($project->workflow?->calculated_progress ?? 0)));
+                            $publishedProgress = max(0, min(100, (int) ($project->progress_percent ?? 0)));
                             $isLate = $project->target_date
-                                && ! in_array($project->status, ['completed', 'cancelled'], true)
+                                && ! in_array($project->status, ['completed', 'cancelled', ...\App\Models\Project::closureStatuses()], true)
                                 && $project->target_date->lessThan($today);
                         @endphp
                         <tr class="project-row is-clickable" data-href="{{ route('projects.show', $project) }}">
@@ -282,14 +233,15 @@
                                         <i class="fa-solid fa-eye-slash" aria-hidden="true"></i> Portal hidden</span>
                                 @endunless
                             </td>
-                            <td data-label="Stage">
+                            <td data-label="Progress">
                                 <span class="project-table-stage">
-                                    <span>{{ $project->stageLabel() }}</span>
-                                    <strong>{{ $workflowProgress }}%</strong>
+                                    <span>Progress</span>
+                                    <strong>{{ $publishedProgress }}%</strong>
                                 </span>
                                 <span class="project-table-progress" aria-hidden="true">
-                                    <span style="width: {{ $workflowProgress }}%"></span>
+                                    <span style="width: {{ $publishedProgress }}%"></span>
                                 </span>
+                                @if ($project->manual_progress_percent !== null)<span class="master-sub">Administrator-set</span>@endif
                             </td>
                             <td data-label="Owner" class="ui-mobile-secondary">
                                 {{ $project->assignedUser?->name ?: 'Unassigned' }}
@@ -328,11 +280,10 @@
                                                 data-drawer-subtitle="{{ $project->project_number }}"
                                                 data-drawer-client="{{ $project->clientName() }}"
                                                 data-drawer-assignee="{{ $project->assignedUser?->name ?: 'Unassigned' }}"
-                                                data-drawer-stage="{{ $project->stageLabel() }}"
                                                 data-drawer-status="{{ $project->statusLabel() }}"
                                                 data-drawer-health="{{ $project->healthLabel() }}"
                                                 data-drawer-priority="{{ $project->priorityLabel() }}"
-                                                data-drawer-progress="{{ $workflowProgress }}%"
+                                                data-drawer-progress="{{ $publishedProgress }}%"
                                                 data-drawer-start-date="{{ $project->start_date?->format('d M Y') ?? 'No start date' }}"
                                                 data-drawer-target-date="{{ $project->target_date?->format('d M Y') ?? 'No target date' }}"
                                                 data-drawer-estimated="{{ \App\Helpers\CommonHelper::amount($project->estimatedValue(), $project->currency) }}"
@@ -369,7 +320,7 @@
                                     <p class="master-list-empty-text">
                                         {{ $filtersActive
                                             ? 'Try a different search or clear the filters to see every project.'
-                                            : 'Create a project when an order is confirmed, and track its workflow, products, payments and feedback from one page.' }}
+                                            : 'Create a project when an order is confirmed, and track status, progress, products, payments and feedback from one page.' }}
                                     </p>
                                     <div class="master-list-empty-actions">
                                         @if ($filtersActive)
@@ -397,8 +348,7 @@
             <div class="core-drawer-fields">
                 <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Client</span><span class="core-drawer-field-value" data-drawer-bind="client"></span></div>
                 <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Owner</span><span class="core-drawer-field-value" data-drawer-bind="assignee"></span></div>
-                <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Stage</span><span class="core-drawer-field-value" data-drawer-bind="stage"></span></div>
-                <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Progress</span><span class="core-drawer-field-value" data-drawer-bind="progress"></span></div>
+                                <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Progress</span><span class="core-drawer-field-value" data-drawer-bind="progress"></span></div>
                 <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Status</span><span class="core-drawer-field-value" data-drawer-bind="status"></span></div>
                 <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Health</span><span class="core-drawer-field-value" data-drawer-bind="health"></span></div>
                 <div class="core-drawer-field" data-drawer-field><span class="core-drawer-field-label">Priority</span><span class="core-drawer-field-value" data-drawer-bind="priority"></span></div>
@@ -434,7 +384,7 @@
                         <div>
                             <h2 class="master-modal-title" id="quickProjectTitle">Quick project</h2>
                             <p class="master-modal-subtitle" id="quickProjectDescription">
-                                Start the project with the essentials. Workflow, products and payments are managed on its page.</p>
+                                Start the project with the essentials. Status, products and payments are managed on its page.</p>
                         </div>
                     </div>
                     <button type="button" class="master-modal-close" data-close-modal="quickProjectModal"

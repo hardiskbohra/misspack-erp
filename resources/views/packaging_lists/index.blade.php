@@ -1,7 +1,16 @@
 @extends('layouts.app')
 @section('title', 'Packaging Lists')
 @section('page-title', 'Packaging Lists')
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="packagingListFiltersForm"
+        drawer="packagingListFilters"
+        :count="($status !== 'all' ? 1 : 0) + ($mode !== 'all' ? 1 : 0)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search PL number, project, invoice or party..."
+        search-label="Search packaging lists" />
 <a class="master-btn master-btn-primary" href="{{ route('packaging-lists.create') }}"><i class="fa-solid fa-plus"></i> New Packaging List</a>
 @endsection
 @push('styles')<link rel="stylesheet" href="{{ $assetVer('assets/css/packaging-lists.css') }}">@endpush
@@ -18,21 +27,9 @@
         <div class="master-stat master-stat--flat purple"><span class="icon"><i class="fa-solid fa-boxes-stacked"></i></span><div><p class="master-stat-title">Total Cartons</p><p class="master-stat-value">{{ number_format($stats['cartons']) }}</p></div></div>
     </div>
 
-    <section class="master-card master-card--flat">
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $status === 'all' ? 'is-active' : '' }}" href="{{ route('packaging-lists.index', request()->except(['status','page'])) }}">All</a>
-                @foreach($statusOptions as $key => $label)
-                    <a class="master-list-chip {{ $status === $key ? 'is-active' : '' }}" href="{{ route('packaging-lists.index', array_merge(request()->except('page'), ['status'=>$key])) }}">{{ $label }}</a>
-                @endforeach
-            </div>
-        </div>
+    <section class="master-card master-card--flat list-topbar-filter-card">
+        <form id="packagingListFiltersForm" method="GET" action="{{ route('packaging-lists.index') }}">
 
-        <form method="GET" action="{{ route('packaging-lists.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search"><span aria-hidden="true">⌕</span><input class="master-input" name="search" value="{{ $search }}" placeholder="Search PL number, project, invoice or party..." aria-label="Search packaging lists by number, project, invoice or party"></div>
-                <x-filter-trigger drawer="packagingListFilters" :count="($status !== 'all' ? 1 : 0) + ($mode !== 'all' ? 1 : 0)" />
-            </div>
             <x-drawer id="packagingListFilters" title="Filter packaging lists" eyebrow="Packaging list filters" subtitle="Narrow the list by workflow status or transport mode." size="medium">
                 <section class="core-drawer-section"><h3 class="core-drawer-section-title">Document details</h3><div class="core-drawer-fields">
                     <div class="master-field"><label class="master-label" for="plFilterStatus">Status</label><select class="master-select" id="plFilterStatus" name="status"><option value="all">All statuses</option>@foreach($statusOptions as $key=>$label)<option value="{{ $key }}" @selected($status===$key)>{{ $label }}</option>@endforeach</select></div>

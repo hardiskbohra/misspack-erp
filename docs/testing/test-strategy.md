@@ -2,9 +2,9 @@
 
 ## 1. Purpose and contracts
 
-Protect money, permission boundaries, product execution and historical evidence across the ERP. Derive expectations from the application services/controllers, the workflow/UI documentation and the owner's explicit business decisions. Proposed tests are reviewed acceptance contracts, not claims that all desired behaviour already exists.
+Protect money, permission boundaries, product execution and historical evidence across the ERP. Derive expectations from the application services/controllers, current module documentation and the owner's explicit business decisions. The internal project-workflow UI is retired; tests that still create workflow rows characterize legacy compatibility rather than current office actions. Proposed tests are reviewed acceptance contracts, not claims that all desired behaviour already exists.
 
-- **P0:** financial correctness, cross-user/client/vendor privacy, destructive operations, authoritative workflow gates, secure files and audit.
+- **P0:** financial correctness, cross-user/client/vendor privacy, destructive operations, shipment product identity/quantity authorization, secure files and audit.
 - **P1:** normal operational CRUD, reporting, filters, configuration, document consistency and accessibility.
 - **P2:** cosmetic variations and lower-risk compatibility, once P0/P1 are stable.
 
@@ -37,13 +37,12 @@ The current `tests/Unit` directory includes framework-bootstrapped component tes
 
 ## 4. Operational invariants
 
-- One standard execution workflow; project status, stage and progress are authoritative workflow caches, not ordinary form-editable fields.
-- Product lanes progress independently and support partial shipments. Starting/syncing workflow is idempotent and preserves completed work.
-- Packing verification is automatic. Identity discrepancies show both actual project product and linked packing product; invalid linkage is never silently approved.
-- Dispatch needs the full pre-dispatch financial balance plus relevant QC, approvals, packing and documents. Manager overrides require the sensitive grant and recorded reason/evidence.
-- Dispatch documents belong to the Project; shipment show supports direct upload. Receipt/POD evidence may be optional while receipt quantities remain valid.
-- Financial/cancellation terminal decisions survive workflow recalculation.
-- Closure, exception and feedback gates use current evidence; changing upstream facts must not leave stale approvals silently effective.
+- Internal project-workflow screens, action routes, coordinator queue, exception register, workflow settings and approval/QC entry forms are retired. Historical workflow/evaluation/approval/QC/exception rows remain stored but are not current internal action surfaces.
+- Project status/progress are published project fields. Only the permission-checked administrator route may override them with a reason; clearing restores the recorded prior value. Historical workflow recalculation never writes project state.
+- Financial closure uses a fresh finance-only snapshot and remains available for projects with no workflow. Ordinary close requires no outstanding financial categories; administrator close-with-outstanding requires explicit risk acceptance and an expected resolution date. Both preserve source balances and immutable decision history.
+- Shipment readiness is inspected from current source records without requiring a project workflow. When product lines are present, invalid/missing project-product identity and non-positive quantities remain blockers; an empty product list is an advisory finding and does not prevent a status change. Missing QC, approvals, packing, paperwork/POD, over-allocation and unpaid/unverifiable balances remain visible advisory warnings.
+- Warning-only findings never create an approval, bypass, packing allocation or completion record. A confirmed linked Packaging List can satisfy packing evidence after automatic checks; a project POD attachment or delivery receipt can satisfy POD; receipt quantities remain reconciled even when receipt-file evidence is optional.
+- Full and quick project creation never starts a workflow. `ProjectWorkflowExecution::start()` remains an explicit legacy-compatibility service, but there is no internal workflow-start route. Legacy feedback-closure automation is scheduled only for pre-existing workflow instances; ordinary creation does not make new projects eligible. Feedback issuing and follow-up remain in their own modules.
 
 ## 5. Security boundaries
 
@@ -51,7 +50,7 @@ Test every role/surface with at least: guest, full office, custom reader, custom
 
 For each sensitive record class test read, list/search, edit, mutation, download, print and export; vary both parent and child IDs. Assert the absence of foreign bytes, snippets and rows, not just a response status. Private notes remain private even from another office administrator. Payroll self-service cannot write role, permissions, pay, bank or designation fields.
 
-Use the generated route inventory to identify endpoints, but verify policy through HTTP and ownership fixtures. Middleware registration alone does not prove model-binding order, record isolation or correct policy decisions. Test unsafe methods with CSRF middleware **explicitly enabled** when verifying CSRF; Laravel's test defaults bypass that check. Existing cash reversal and shipment-upload regressions already exercise that boundary.
+Use the generated route inventory as a starting point only: the checked-in snapshot still contains retired workflow endpoints and is not a current route list until regenerated. Verify policy through HTTP and ownership fixtures. Middleware registration alone does not prove model-binding order, record isolation or correct policy decisions. Test unsafe methods with CSRF middleware **explicitly enabled** when verifying CSRF; Laravel's test defaults bypass that check. Existing cash reversal and shipment-upload regressions already exercise that boundary.
 
 Files require both the shared extension/size policy and controller MIME/content handling. An extension-only helper test is not proof that renamed executable content is safe. Validate download ownership, missing-file behaviour, storage path safety and failed-transaction cleanup.
 

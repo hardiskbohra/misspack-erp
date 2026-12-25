@@ -11,9 +11,9 @@ These are **designed release journeys**, not a claim that a complete browser sui
 3. Convert100000 to a cash invoice with chosen transfer100000.
 4. Verify cash document contains no GST claim, PI remains open, cash-first100000 transfers and bank50000 remains with PI.
 5. Convert remaining amount to tax invoice; inspect each original item, proportional rate, discount, GST and rounding.
-6. Open client profile, PI/invoice summary, cashflow allocation picker, statement and workflow gates.
+6. Open client profile, PI/invoice summary, cashflow allocation picker, statement and the project's current financial snapshot.
 
-**Expected:** one reconciled economic claim across canonical documents; no duplicated PI receivable or payments; currency buckets agree; physical project quantities not duplicated by amount-summary invoices. Read-only summaries do not mutate money. **Related:** SALES, CLIENT, CASH, STATEMENT, WORKFLOW.
+**Expected:** one reconciled economic claim across canonical documents; no duplicated PI receivable or payments; currency buckets agree; physical project quantities not duplicated by amount-summary invoices. Read-only summaries do not mutate money. **Related:** SALES, CLIENT, CASH, STATEMENT, PROJECT.
 
 ## SYS-02 — Reversal and failure recovery (P0)
 
@@ -34,25 +34,25 @@ These are **designed release journeys**, not a claim that a complete browser sui
 
 **Expected:** no duplicate mirror; only active economic payment counted; unrelated payments/opening amounts retained; cancellation reopens correct balance; bulk failure rolls back every selected reversal. Include FX source/document amounts. **Related:** VENDOR, PURCHASE, CASH.
 
-## SYS-04 — Independent product execution and partial shipment (P0)
+## SYS-04 — Current shipment readiness and partial delivery (P0)
 
-1. Start standard workflow twice for A100/B200; verify no duplicate steps.
-2. Complete A procurement/artwork/PPS/production, recording optional sample-lot QC evidence.
-3. Keep B unfinished. Confirm A packing and automatic product comparison.
-4. Pay full required dispatch balance or record an authorised, evidenced override.
-5. Dispatch/deliver A40 then A60 via two shipments. Record delivery receipt without attachment once.
-6. Recalculate workflow and reopen queue/UI.
+1. Create project products from sales documents; do not create an internal workflow. Confirm project state remains a separate administrator-managed value.
+2. Create a Planning shipment with directly linked project-product IDs and positive quantities.
+3. Attempt a first tracking change with missing packing, QC, approvals, dispatch documents and unpaid balance; record the advisory warning and unchanged source obligations.
+4. Correct any foreign/missing product identity or non-positive quantity and verify those invalid shipment lines remain blocked.
+5. Add a confirmed linked Packaging List, current project documents and delivery receipts, then dispatch/deliver A40 and A60 in separate partial shipments.
+6. Review the project financial snapshot and verify it does not depend on a workflow record or auto-close on delivery.
 
-**Expected:** A reaches100 delivered exactly; B remains uncompleted; no over-allocation; project not fully delivered/closed while B open; no unnecessary navigation outside Action Centre. Packing/QC/financial blockers stay actionable. **Related:** PROJECT, WORKFLOW, QC, PACK, SHIP.
+**Expected:** A reaches100 delivered exactly; no over-allocation is hidden; unpaid balances remain due; missing packing, QC, historical artwork/PPS approvals, documents/POD and payment produce visible warnings without creating bypasses or completing records. Product identity and positive quantity are the independent hard controls. **Related:** PROJECT, PACK, SHIP, CASH.
 
-## SYS-05 — Upstream change invalidates stale readiness (P0)
+## SYS-05 — Upstream change refreshes shipment warnings (P0)
 
-1. Approve current artwork, passing QC, packing and dispatch balance.
-2. Change a material upstream item/approved version or reverse relevant receipt.
-3. Attempt dispatch using the previously opened browser/route model.
-4. Re-evaluate, resolve the changed prerequisite, and retry.
+1. Record current project documents, packing and a passing QC sample; prepare a linked shipment.
+2. Change packing quantity/status, remove a required document, revise quality evidence or reverse a relevant receipt after the shipment form was opened.
+3. Submit the tracking change using the stale browser/route model.
+4. Correct any independently blocking project-product identity or quantity problem and review the current warning from persisted source records.
 
-**Expected:** previous approval/evidence does not silently authorise changed content; rejection is atomic and explains next unblocking action; only authorised sensitive override can bypass the appropriate gate. **Related:** WORKFLOW/QC/PACK/SHIP. Full stale-evidence system journey remains planned.
+**Expected:** the new assessment reflects the changed source facts; old evidence does not silently certify readiness, and the shipment warning does not mutate packing, quality, approval or payment records. Missing/reversed financial evidence remains advisory; invalid product identity and positive-quantity controls remain blocking. **Related:** PACK/SHIP/CASH. Full stale-evidence system journey remains planned.
 
 ## SYS-06 — Client portal isolation and revocation (P0)
 
@@ -90,7 +90,7 @@ Repeat SYS-06 with VP1/VP2 and shared purchase/project documents; narrow scope t
 ## SYS-10 — Reporting, currency and exports (P1)
 
 1. Place financial rows immediately before, at both boundaries and after custom10..12October.
-2. Use overview and all six module dashboards; switch custom/month/quarter/half/year without first submitting.
+2. Use the permission-filtered module directory and available module dashboards; switch custom/month/quarter/half/year without first submitting.
 3. Verify chosen dates survive module navigation; Apply once; compare prior7..9October.
 4. Run native day/month/year aggregation and reconcile statement/client/invoice views under declared respective accounting scopes.
 5. Print/export; verify currency labels and cancelled/transfer handling.
@@ -101,7 +101,7 @@ Repeat SYS-06 with VP1/VP2 and shared purchase/project documents; narrow scope t
 
 1. Upload valid and invalid batches directly on shipment show; inspect project document ownership and visibility opt-in.
 2. Print third-party and MissPack sender carton labels at100×140 and100×150mm, plus A5 and configured A4 orientation/columns.
-3. Open workflow/filter drawers and horizontally bounded carton/advance tab rails at320/390px and keyboard-only desktop.
+3. Open reporting-filter drawers and horizontally bounded carton/advance tab rails at320/390px and keyboard-only desktop.
 4. Close/reopen with Escape/backdrop and verify focus/Select2 cleanup.
 
 **Expected:** no partially stored invalid batch; no file path/foreign evidence leak; sender not recipient at label top; branding only for MissPack; configured paper rules honoured; every record/action accessible without page overflow.

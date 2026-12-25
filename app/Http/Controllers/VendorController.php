@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\SavedView;
 use App\Models\PurchaseInvoice;
 use App\Models\Vendor;
 use App\Models\VendorAttachment;
@@ -10,8 +9,8 @@ use App\Models\VendorComment;
 use App\Models\VendorContact;
 use App\Models\VendorPaymentAttachment;
 use App\Models\VendorPaymentEntry;
-use App\Services\SavedViews;
 use App\Services\VendorPaymentCashflowSync;
+use App\Rules\ValidGstin;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -65,12 +64,8 @@ class VendorController extends Controller
         'attachments' => 'documents',
     ];
 
-    public function index(Request $request): View|RedirectResponse
+    public function index(Request $request): View
     {
-        if ($savedQuery = $this->resolveSavedView($request)) {
-            return redirect()->route('vendors.index', $savedQuery);
-        }
-
         $search = $request->query('search');
         $search = is_string($search) ? trim($search) : '';
         $search = $search !== '' ? mb_substr($search, 0, 150) : null;
@@ -128,9 +123,8 @@ class VendorController extends Controller
             ->paginate(25)
             ->withQueryString();
 
-        /* The status chips count the module, not the page — a chip that shows
-           the number of rows it happens to be sitting above is a chip you
-           cannot use to decide where to go. */
+        /* The status breakdown feeds the module-wide overview tiles, not filter
+           options; keep those figures independent of the current page and filters. */
         $statusCounts = Vendor::query()
             ->selectRaw('status, COUNT(*) as aggregate')
             ->groupBy('status')
@@ -155,7 +149,6 @@ class VendorController extends Controller
         return view('vendors.index', [
             'vendors' => $vendors,
             'stats' => $stats,
-            'statusCounts' => $statusCounts,
             'countries' => $countries,
             'search' => $search,
             'status' => $status,
@@ -173,55 +166,7 @@ class VendorController extends Controller
                 'hold' => 'Put on hold',
                 'blacklist' => 'Blacklist',
             ],
-            'savedViews' => app(SavedViews::class)->forUser(Auth::id(), 'vendors'),
         ]);
-    }
-
-    /** Restore a named filter set as the normal list URL and controls. */
-    private function resolveSavedView(Request $request): array
-    {
-        $id = (int) $request->query('saved_view', 0);
-        $savedViews = app(SavedViews::class);
-
-        if (! $id || ! $savedViews->available()) {
-            return [];
-        }
-
-        $view = SavedView::query()
-            ->where('module', 'vendors')
-            ->where(function ($query) {
-                $query->where('user_id', Auth::id())->orWhere('is_shared', true);
-            })
-            ->find($id);
-
-        return $view ? $savedViews->queryFor($view) : [];
-    }
-
-    public function storeSavedView(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:60'],
-            'is_shared' => ['nullable', 'boolean'],
-        ]);
-
-        app(SavedViews::class)->save(
-            (int) Auth::id(),
-            'vendors',
-            $data['name'],
-            $request->query(),
-            $request->boolean('is_shared')
-        );
-
-        return back()->with('success', 'View "'.$data['name'].'" saved.');
-    }
-
-    public function destroySavedView(SavedView $savedView): RedirectResponse
-    {
-        abort_unless($savedView->module === 'vendors' && (int) $savedView->user_id === (int) Auth::id(), 403);
-
-        app(SavedViews::class)->delete((int) Auth::id(), (int) $savedView->id);
-
-        return back()->with('success', 'Saved view removed.');
     }
 
     public function create(): View
@@ -493,7 +438,7 @@ class VendorController extends Controller
             'paid_account_id' => ['nullable', 'integer'],
             'payment_mode' => ['nullable', 'string', 'max:40'],
             'bank_reference_number' => ['nullable', 'string', 'max:255'],
-            'amount_in_inr' => ['nullable', 'numeric', 'min:0'],
+            'amount_in_inr' => ['nullable', 'numeric', 'decimal:0,3', 'min:0'],
             'remarks' => ['nullable', 'string'],
             'also_create_cashflow' => ['nullable', 'boolean'],
             'attachments' => ['nullable', 'array'],
@@ -560,7 +505,7 @@ class VendorController extends Controller
             'paid_account_id' => ['nullable','integer'],
             'payment_mode' => ['nullable','string','max:40'],
             'bank_reference_number' => ['nullable','string','max:255'],
-            'amount_in_inr' => ['nullable','numeric','min:0'],
+            'amount_in_inr' => ['nullable','numeric','decimal:0,3','min:0'],
             'remarks' => ['nullable','string'],
             'also_create_cashflow' => ['nullable','boolean'],
             'attachments' => ['nullable','array'],
@@ -581,7 +526,9 @@ class VendorController extends Controller
 
         $this->assertCashflowMirrorPossible($data, $syncCashflow);
 
-        DB::transaction(function () use ($request,$data,$vendor,$entry,$syncCashflow) {
+        $updated = DB::transaction(function () use ($request,$data,$vendor,$entry,$syncCashflow) {
+            $entry = VendorPaymentEntry::whereKey($entry->id)->lockForUpdate()->firstOrFail();
+            if ($entry->protectedByPurchaseConversion()) return false;
             $oldPurchaseId = $entry->purchase_invoice_id;
             $entry->update($data);
             $this->attachPurchaseDocument($entry);
@@ -589,8 +536,10 @@ class VendorController extends Controller
             $this->cashflowSync()->sync($entry, $syncCashflow);
             $this->storeVendorPaymentAttachments($request,$entry);
             app(\App\Services\PurchaseInvoiceMoney::class)->refresh([$oldPurchaseId, $entry->purchase_invoice_id]);
+            return true;
         });
-    
+
+        if (! $updated) return $this->backToTab($vendor, 'money', 'This payment is linked to a partial purchase conversion. Reverse the conversions before changing it.', 'error');
         return $this->backToTab($vendor, 'money', $this->paymentSavedMessage($entry, 'updated'));
     }
 
@@ -610,7 +559,9 @@ class VendorController extends Controller
 
         $hadCashflow = (bool) $entry->cashflow_entry_id;
 
-        DB::transaction(function () use ($entry) {
+        $deleted = DB::transaction(function () use ($entry) {
+            $entry = VendorPaymentEntry::whereKey($entry->id)->lockForUpdate()->firstOrFail();
+            if ($entry->protectedByPurchaseConversion()) return false;
             // Remove the INR mirror too — one entry, both ledgers.
             $this->cashflowSync()->remove($entry);
 
@@ -622,8 +573,10 @@ class VendorController extends Controller
 
             $entry->delete();
             app(\App\Services\PurchaseInvoiceMoney::class)->refresh([$entry->purchase_invoice_id]);
+            return true;
         });
 
+        if (! $deleted) return $this->backToTab($entry->vendor, 'money', 'This payment is linked to a partial purchase conversion. Reverse the conversions before deleting it.', 'error');
         $vendor = $entry->vendor;
 
         if (! $vendor) {
@@ -749,8 +702,10 @@ class VendorController extends Controller
             return;
         }
 
+        // Serialize a new/reassigned payment with conversion, reversal and
+        // deletion of the document it is about to settle.
         $document = $entry->purchase_invoice_id
-            ? PurchaseInvoice::query()->find($entry->purchase_invoice_id)
+            ? PurchaseInvoice::query()->whereKey($entry->purchase_invoice_id)->lockForUpdate()->first()
             : null;
 
         if ($document && $document->canReceiveMoney()) {
@@ -820,14 +775,14 @@ class VendorController extends Controller
         $exchangeRate = (float) ($data['exchange_rate'] ?? 0);
 
         if ($amountInInr <= 0 && ($data['foreign_currency'] ?? null) === 'INR' && $foreignAmount > 0) {
-            return round($foreignAmount, 2);
+            return round($foreignAmount, 3);
         }
 
         if ($amountInInr <= 0 && $foreignAmount > 0 && $exchangeRate > 0) {
-            return round($foreignAmount * $exchangeRate, 2);
+            return round($foreignAmount * $exchangeRate, 3);
         }
 
-        return round($amountInInr, 2);
+        return round($amountInInr, 3);
     }
 
     private function storeVendorPaymentAttachments(Request $request, VendorPaymentEntry $entry): void
@@ -1034,7 +989,7 @@ class VendorController extends Controller
                 $share = $bill['foreign_total'] > 0 ? $appliedForeign / $bill['foreign_total'] : 0;
 
                 $open[$index]['foreign_left'] = round($bill['foreign_left'] - $appliedForeign, 4);
-                $open[$index]['rupee_left'] = round($bill['rupee_left'] * (1 - $share), 2);
+                $open[$index]['rupee_left'] = round($bill['rupee_left'] * (1 - $share), 3);
                 $remaining = round($remaining - $appliedForeign, 4);
             }
         }
@@ -1054,7 +1009,7 @@ class VendorController extends Controller
         $dueSoon = 0.0;
 
         foreach ($open as $bill) {
-            if ((float) $bill['foreign_left'] <= 0.0001 && (float) $bill['rupee_left'] <= 0.009) {
+            if ((float) $bill['foreign_left'] < 0.00005 && (float) $bill['rupee_left'] < 0.0005) {
                 continue;
             }
 
@@ -1116,9 +1071,9 @@ class VendorController extends Controller
         return [
             'rows' => $rows,
             'buckets' => $buckets,
-            'outstanding' => round($outstanding, 2),
-            'overdue' => round($overdue, 2),
-            'due_soon' => round($dueSoon, 2),
+            'outstanding' => round($outstanding, 3),
+            'overdue' => round($overdue, 3),
+            'due_soon' => round($dueSoon, 3),
             'overdue_count' => $overdueBills,
             'next_due' => $nextDue['due'] ?? null,
         ];
@@ -1158,7 +1113,7 @@ class VendorController extends Controller
                 ->sum('foreign_amount');
 
             $peak = max($peak, $amount);
-            $series[] = ['label' => $month->format('M'), 'amount' => round($amount, 2)];
+            $series[] = ['label' => $month->format('M'), 'amount' => round($amount, 3)];
         }
 
         $billAmounts = $bills->pluck('foreign_amount')->map(fn ($value) => (float) $value)->filter();
@@ -1167,13 +1122,13 @@ class VendorController extends Controller
         return [
             'series' => $series,
             'peak' => $peak > 0 ? $peak : 1,
-            'billed' => round($billed, 2),
-            'paid' => round($paid, 2),
+            'billed' => round($billed, 3),
+            'paid' => round($paid, 3),
             'settled_percent' => $billed > 0 ? (int) round(min($paid / $billed, 1) * 100) : ($paid > 0 ? 100 : 0),
             'bills' => $bills->count(),
             'payments' => $payments->count(),
-            'average_bill' => $billAmounts->count() > 0 ? round($billAmounts->sum() / $billAmounts->count(), 2) : 0.0,
-            'largest_bill' => round((float) ($billAmounts->max() ?: 0), 2),
+            'average_bill' => $billAmounts->count() > 0 ? round($billAmounts->sum() / $billAmounts->count(), 3) : 0.0,
+            'largest_bill' => round((float) ($billAmounts->max() ?: 0), 3),
             'open_bills' => count($payables['rows']),
             'first_entry' => $dates->min() ? Carbon::parse($dates->min()) : null,
             'last_entry' => $dates->max() ? Carbon::parse($dates->max()) : null,
@@ -1209,7 +1164,7 @@ class VendorController extends Controller
                 select coalesce(sum(case when transaction_type = \'credit\' then foreign_amount else -foreign_amount end), 0)
                 from vendor_payment_entries
                 where vendor_id = vendors.id
-            ) > 0.009')
+            ) >= 0.001')
             ->count();
     }
 
@@ -1228,7 +1183,7 @@ class VendorController extends Controller
             ->where('transaction_type', 'credit')
             ->whereNotNull('due_date')
             ->whereDate('due_date', '<', Carbon::today())
-            ->sum('amount_in_inr'), 2);
+            ->sum('amount_in_inr'), 3);
     }
 
     private function overdueVendorCount(): int
@@ -1499,6 +1454,12 @@ class VendorController extends Controller
         if (class_exists(\App\Models\CashflowEntry::class) && Schema::hasTable('cashflow_entries')) {
             $relations[] = 'cashflowEntry';
         }
+        if (Schema::hasTable('purchase_invoices')) {
+            $relations[] = 'purchaseInvoice';
+        }
+        if (Schema::hasTable('purchase_payment_splits')) {
+            $relations[] = 'purchaseSplits.purchaseInvoice';
+        }
 
         $entries = VendorPaymentEntry::query()
             ->with($relations)
@@ -1713,7 +1674,7 @@ class VendorController extends Controller
             'pincode' => ['nullable', 'string', 'max:30'],
             'address' => ['nullable', 'string'],
 
-            'gstin' => ['nullable', 'string', 'max:30'],
+            'gstin' => ['nullable', 'string', 'max:30', new ValidGstin],
             'pan' => ['nullable', 'string', 'max:20'],
             'tax_id' => ['nullable', 'string', 'max:255'],
             'import_export_code' => ['nullable', 'string', 'max:255'],

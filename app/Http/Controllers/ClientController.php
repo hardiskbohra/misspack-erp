@@ -9,11 +9,10 @@ use App\Models\ClientPortalConversation;
 use App\Models\ClientPortalDocument;
 use App\Models\ClientPortalNotification;
 use App\Models\ClientPortalUser;
-use App\Models\SavedView;
 use App\Models\SalesInvoice;
 use App\Services\ClientInvoiceSnapshot;
 use App\Services\PartyStatement;
-use App\Services\SavedViews;
+use App\Rules\ValidGstin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,12 +40,8 @@ class ClientController extends Controller
         'feedback' => 'Feedback',
     ];
 
-    public function index(Request $request): View|RedirectResponse
+    public function index(Request $request): View
     {
-        if ($savedQuery = $this->resolveSavedView($request)) {
-            return redirect()->route('clients.index', $savedQuery);
-        }
-
         $search = $request->query('search');
         $search = is_string($search) ? trim($search) : '';
         $search = $search !== '' ? mb_substr($search, 0, 150) : null;
@@ -98,55 +93,7 @@ class ClientController extends Controller
             'typeOptions' => Client::typeOptions(),
             'currencyOptions' => Client::currencyOptions(),
             'portalInstalled' => $portalInstalled,
-            'savedViews' => app(SavedViews::class)->forUser(Auth::id(), 'clients'),
         ]);
-    }
-
-    /** Restore a named filter set as the normal list URL and controls. */
-    private function resolveSavedView(Request $request): array
-    {
-        $id = (int) $request->query('saved_view', 0);
-        $savedViews = app(SavedViews::class);
-
-        if (! $id || ! $savedViews->available()) {
-            return [];
-        }
-
-        $view = SavedView::query()
-            ->where('module', 'clients')
-            ->where(function ($query) {
-                $query->where('user_id', Auth::id())->orWhere('is_shared', true);
-            })
-            ->find($id);
-
-        return $view ? $savedViews->queryFor($view) : [];
-    }
-
-    public function storeSavedView(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:60'],
-            'is_shared' => ['nullable', 'boolean'],
-        ]);
-
-        app(SavedViews::class)->save(
-            (int) Auth::id(),
-            'clients',
-            $data['name'],
-            $request->query(),
-            $request->boolean('is_shared')
-        );
-
-        return back()->with('success', 'View "'.$data['name'].'" saved.');
-    }
-
-    public function destroySavedView(SavedView $savedView): RedirectResponse
-    {
-        abort_unless($savedView->module === 'clients' && (int) $savedView->user_id === (int) Auth::id(), 403);
-
-        app(SavedViews::class)->delete((int) Auth::id(), (int) $savedView->id);
-
-        return back()->with('success', 'Saved view removed.');
     }
 
     public function create(): View
@@ -194,7 +141,7 @@ class ClientController extends Controller
             'account_person_name' => ['nullable', 'string', 'max:255'],
             'account_person_email' => ['nullable', 'email', 'max:255'],
             'account_person_contact' => ['nullable', 'string', 'max:40'],
-            'gstin' => ['nullable', 'string', 'max:30'],
+            'gstin' => ['nullable', 'string', 'max:30', new ValidGstin],
             'pan' => ['nullable', 'string', 'max:20'],
             'notes' => ['nullable', 'string'],
             'billing_address' => ['nullable', 'string', 'max:5000'],
@@ -254,8 +201,8 @@ class ClientController extends Controller
         $oneTimePassword = (int) session('portal_plain_password_user_id') === (int) ($credentialUser?->id)
             ? session('portal_plain_password')
             : null;
-        $portalLoginUrl = \Illuminate\Support\Facades\Route::has('client-portal.login')
-            ? route('client-portal.login')
+        $portalLoginUrl = \Illuminate\Support\Facades\Route::has('public-links.client-login')
+            ? route('public-links.client-login')
             : null;
         $shareMessage = $this->portalShareMessage($client, $credentialUser, $oneTimePassword, $portalLoginUrl);
 
@@ -726,7 +673,7 @@ class ClientController extends Controller
             'shipping_pincode' => ['nullable', 'string', 'max:30'],
             'shipping_same_as_billing' => ['nullable', 'boolean'],
 
-            'gstin' => array_merge(['nullable', 'string', 'max:30'], $public ? ['regex:/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/i'] : []),
+            'gstin' => ['nullable', 'string', 'max:30', new ValidGstin],
             'pan' => array_merge(['nullable', 'string', 'max:20'], $public ? ['regex:/^[A-Z]{5}[0-9]{4}[A-Z]$/i'] : []),
             'tan' => ['nullable', 'string', 'max:20'],
             'cin' => ['nullable', 'string', 'max:255'],
@@ -755,7 +702,6 @@ class ClientController extends Controller
             'billing_state.required' => 'Billing state is required.',
             'billing_country.required' => 'Billing country is required.',
             'billing_pincode.required' => 'Billing pincode is required.',
-            'gstin.regex' => 'GSTIN should look like 24AAAAA0000A1Z5.',
             'pan.regex' => 'PAN should look like ABCDE1234F.',
             'ifsc_code.regex' => 'IFSC should look like HDFC0001234.',
         ]);

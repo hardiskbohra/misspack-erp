@@ -16,7 +16,7 @@
        disagreeing with the ledger next door again;
      - every class the invoices screens wear is defined — an `.si-*` used and
        never declared prints as ordinary text;
-     - one rule for the money (`SalesInvoice::RECEIVED_SQL` / `receivedAmount()`)
+     - one rule for the money (`SalesInvoice::receivedSql()` / `receivedAmount()`)
        and one for how late it is (`ageingBuckets()`), used by the row, the
        chips, the figures, the filter and the CSV. Two spellings of one rule is
        how the list and the client's statement started disagreeing;
@@ -25,7 +25,7 @@
        `->value('alias')` replaces the select list with the alias;
      - the receipt lands in the **ledger**, linked to the invoice, because that
        is where the bank line is reconciled and where the statement is built;
-     - the vocabulary routes (`/export`, `/saved-views`) are registered before
+     - the export route is registered before
        `Route::resource`, or `/sales-invoices/export` is an invoice called
        "export";
      - the sheet is loaded with a version, or the browser keeps serving the fork
@@ -52,6 +52,7 @@ const view = read('resources/views/sales_invoices/index.blade.php');
 const form = read('resources/views/sales_invoices/form.blade.php');
 const record = read('resources/views/sales_invoices/show.blade.php');
 const sheet = strip(read('public/assets/css/sales-invoices.css'));
+const clientAccountSheet = strip(read('public/assets/css/client-account-summary.css'));
 const js = read('public/assets/js/sales-invoices.js');
 const model = read('app/Models/SalesInvoice.php');
 const controller = read('app/Http/Controllers/SalesInvoiceController.php');
@@ -113,7 +114,12 @@ check('a shared class may only appear here scoped under the module\'s own',
         ! /\.master-[a-z0-9-]+/.test(sel) || /\.si-[a-z0-9-]+/.test(sel))),
     'an unscoped .master-* here overrides the design system for every page that loads it');
 
+// The shared client-account component owns its own si-* classes and is
+// explicitly loaded by the form. Do not mistake those for missing invoice CSS.
+const componentLoaded = /assets\/css\/client-account-summary\.css/.test(form);
 const definedSi = new Set(sheetRules.flatMap(rule =>
+    [...rule.sel.matchAll(/\.(si-[a-z0-9-]+)/g)].map(m => m[1])));
+const componentSi = new Set(cssRules(clientAccountSheet).flatMap(rule =>
     [...rule.sel.matchAll(/\.(si-[a-z0-9-]+)/g)].map(m => m[1])));
 
 const usedSi = new Set();
@@ -121,19 +127,27 @@ Object.values(screens).forEach(text =>
     [...text.matchAll(/(?<![\w-])si-[a-z0-9-]+/g)].forEach(m => usedSi.add(m[0])));
 [...js.matchAll(/(?<![\w-])(si-[a-z0-9-]+)/g)].forEach(m => usedSi.add(m[1]));
 
-const undefinedSi = [...usedSi].filter(name => ! definedSi.has(name));
+const undefinedSi = [...usedSi].filter(name => ! definedSi.has(name) && ! (
+    componentLoaded && componentSi.has(name) && form.includes(name)
+    && ! view.includes(name) && ! record.includes(name) && ! js.includes(name)
+));
 
-check('every class the invoice screens wear is defined in the module\'s sheet',
+check('every invoice class is defined in the module or an explicitly loaded component sheet',
     undefinedSi.length === 0,
     'used and never declared: ' + undefinedSi.join(', '));
 
 /* ---- 2. one money rule, one ageing vocabulary --------------------------- */
 
+/* The controller asks the model for the schema-aware SQL once and uses its
+   local alias: re-typing the ledger join outside the model never counts. */
+const spellsModelMoney = /\$receivedSql = SalesInvoice::receivedSql\(\)/.test(controller);
+
 check('the money rule is spelled once, and it is the model\'s',
-    /public const RECEIVED_SQL = /.test(model)
+    /public static function receivedSql\(\): string/.test(model)
+    && /CashflowEntry::customerMoneyConditionSql\(\)/.test(model)
     && /public function receivedAmount\(\): float/.test(model)
     && /public function balanceDue\(\): float/.test(model)
-    && (controller.match(/SalesInvoice::RECEIVED_SQL/g) || []).length >= 3
+    && spellsModelMoney
     && ! /from cashflow_entries/.test(controller)
     && ! /from cashflow_entries/.test(service)
     && ! /from cashflow_entries/.test(view),
@@ -160,7 +174,7 @@ check('the figures are one aggregate over the filtered rows, not a loop',
     && /coalesce\(sum\(/.test(indexBody)
     && ! /->get\(\)\s*->sum\(/.test(indexBody)
     && ! /->get\(\)/.test(indexBody.replace(/->first\(\)/g, ''))
-    && /SalesInvoice::RECEIVED_SQL/.test(indexBody),
+    && /SalesInvoice::receivedSql\(\)/.test(indexBody),
     'the old figures hydrated every invoice three times');
 
 check('an aggregate alias is read off the row, never through value()',
@@ -227,7 +241,7 @@ const viewKeyNames = [...viewKeysBlock.matchAll(/^\s*'([a-zA-Z]+)' => '([a-z_]+)
 const viewKeySet = new Set(viewKeyNames.map(([camel]) => camel));
 const rangeKeyNames = [...constBlock('RANGE_LABELS').matchAll(/^\s*'([a-zA-Z]+)' =>/gm)].map(m => m[1]);
 
-/* the chase worklist's own vocabulary, held to the chips the view draws */
+/* the chase worklist's vocabulary, held to the filters and applied summary */
 const chaseKeyNames = [...constBlock('CHASE_KEYS').matchAll(/'([a-z0-9_]+)'/g)].map(m => m[1]);
 const chaseLabelNames = [...constBlock('CHASE_LABELS').matchAll(/^\s*'([a-z0-9_]+)' =>/gm)].map(m => m[1]);
 
@@ -262,9 +276,8 @@ check('the chase worklist is one vocabulary too',
     chaseKeyNames.length === 3
     && chaseKeyNames.every(key => chaseLabelNames.includes(key))
     /* one loop draws the chase filter, from the labels the controller passes —
-       it is a select in the filter row now; the chips that used to carry it
-       were removed from the strip at the office's request, and with them the
-       counts they asked for */
+       it is a select in the drawer; no quick-view links or per-chip count
+       queries remain */
     && /@foreach\s*\(\$chaseLabels as \$chaseKey => \$chaseLabel\)/.test(view)
     && /<option value="\{\{ \$chaseKey \}\}" @selected\(\$chase === \$chaseKey\)>/.test(view)
     && /'chaseLabels' => SalesInvoiceFilters::CHASE_LABELS/.test(controller)
@@ -277,7 +290,7 @@ check('the chase worklist is one vocabulary too',
     && /withCount\('reminders'\)/.test(model)
     && /withMax\('reminders as last_reminded_at', 'reminded_at'\)/.test(model)
     && /->withReminders\(\)/.test(controller),
-    'a chip that says "not nudged in a week" has to ask the reminder log — and the '
+    'a filter that says "not nudged in a week" has to ask the reminder log — and the '
     + 'list has to read that log without a query per row');
 
 check('a value the module does not know widens the list',
@@ -287,9 +300,11 @@ check('a value the module does not know widens the list',
     'an unknown filter is a filter that failed — showing everything is the honest answer');
 
 check('the money filter asks the money, not a stored word',
-    /whereRaw\("\{\$received\} <= 0\.01"\)/.test(service)
-    && /whereRaw\("\{\$received\} > 0\.01"\)/.test(service)
-    && /whereRaw\("\{\$received\} >= \{\$invoiceTotal\} - 0\.01"\)/.test(service),
+    /whereRaw\("\{\$received\} < 0\.001"\)/.test(service)
+    && /whereRaw\("\{\$received\} >= 0\.001"\)/.test(service)
+    /* "Covered" is judged against the note-adjusted payable. A one-thousandth
+       outstanding amount is still real money, not a paid invoice. */
+    && /whereRaw\("\{\$received\} >= \{\$payable\} - 0\.0005"\)/.test(service),
     'an invoice marked paid a year ago, whose receipt was deleted, is not paid');
 
 /* ---- 4. the list wears the shared chrome ------------------------------- */
@@ -297,9 +312,8 @@ check('the money filter asks the money, not a stored word',
 const chrome = [
     'class="si-index master-list"',
     'class="master-stats"',
-    'class="master-list-bar"',
-    'class="master-list-chips"',
-    'class="si-filter-toolbar"',
+    '<x-list-filter-actions',
+    'class="master-list-applied-chip"',
     'class="master-list-applied"',
     'class="master-card master-table-card master-card--flat"',
     'class="master-list-toolbar"',
@@ -310,6 +324,7 @@ const chrome = [
 check('the list wears the chrome every other listing wears',
     chrome.every(needle => view.includes(needle))
     && /<x-pagination :items="\$invoices" \/>/.test(view)
+    && !/class="master-list-chips"|class="master-list-chip\s/.test(view)
     && (view.match(/data-label="/g) || []).length >= 9,
     'the module does not draw its own list; it fills the shared one');
 
@@ -319,15 +334,18 @@ const filterDrawer = filterDrawerStart >= 0 && filterDrawerEnd > filterDrawerSta
     ? view.slice(filterDrawerStart, filterDrawerEnd)
     : '';
 check('invoice filters move into the shared right drawer while search stays visible',
-    /<x-filter-trigger drawer="invoiceFiltersDrawer"/.test(view)
+    /<x-list-filter-actions[\s\S]*form-id="invoiceFiltersForm"[\s\S]*drawer="invoiceFiltersDrawer"[\s\S]*search-name="search"/.test(view)
     && /:count="count\(\$appliedChips\)"/.test(view)
-    && /name="search"/.test(view.slice(0, filterDrawerStart))
+    && /:search-value="\$search"/.test(view.slice(0, filterDrawerStart))
     && ['invoice_type', 'status', 'client_id', 'project_id', 'payment', 'chase', 'ageing', 'date_from', 'date_to']
         .every(name => filterDrawer.includes('name="' + name + '"'))
     && /Apply filters/.test(filterDrawer)
     && /Reset/.test(filterDrawer)
-    && /count\(\$appliedChips\)/.test(view),
-    'the drawer keeps all server filters, a visible search, and the active-filter count');
+    && /count\(\$appliedChips\)/.test(view)
+    && /'search' => 'Search'/.test(service)
+    && /'query' => \[\$queryKey\]/.test(service)
+    && /master-list-applied-chip/.test(view),
+    'the drawer keeps all server filters, while search and each applied criterion remain visible and removable');
 
 check('the page rhythm belongs to the shell, not to an inline style',
     /\.master-list > \.master-card \+ \.master-card/.test(listCss)
@@ -365,11 +383,10 @@ check('an invoice number, a date and a figure never break in the middle',
     '`MP/INV/26-27/001` broke after its hyphen and `10 Oct 2026` after the month: '
     + 'a wrapped number is a number the office reads twice');
 
-check('the footer explains itself where there is room for it',
+check('the footer explains itself and names the active module total',
     /Filtered totals cover every page · a converted proforma counts\s+once/.test(view)
-    && /<span class="master-sub">Sales \+ potential<\/span>/.test(view),
-    'the sentence about converted proformas sat in the TOTAL column, and the '
-    + 'column was as wide as the sentence');
+    && /\$invoiceModule\['valueLabel'\] \?\? 'Sales \+ potential'/.test(view),
+    'the footer should explain all-page totals without labelling a single module as a combined sales figure');
 
 /* ---- 4b. the record screen ------------------------------------------- */
 
@@ -436,11 +453,10 @@ check('the product cells name themselves for the stacked view',
     'below 768px the shell stacks the row and prints each cell\'s own column '
     + 'name: a cell without one stacks as loose text');
 
-check('the actions run in the order the page is read',
-    ['sales-invoices.index', 'sales-invoices.edit', 'sales-invoices.print']
-        .map(name => record.indexOf("route('" + name + "'"))
-        .every((at, i, all) => at > -1 && (i === 0 || at > all[i - 1]))
-    && record.indexOf('data-open-payment') > record.indexOf("route('sales-invoices.edit'"),
+check('the actions run in the order the page is read and return to the invoice module',
+    /route\(\$moduleIndexRoute\)/.test(record)
+    && /route\(\$moduleEditRoute, \$invoice\)/.test(record)
+    && record.indexOf('data-open-payment') > record.indexOf('route($moduleEditRoute, $invoice)'),
     'back, then edit, then the two things this page is opened to do, then the '
     + 'document: the old header was Back · Edit · Log reminder · Print · Mark '
     + 'Sent / Portal in no order anyone could learn');
@@ -472,8 +488,11 @@ const owedClauses = [...controller.matchAll(/coalesce\(sum\(case when ([\s\S]{0,
 
 check('still owed is the Balance column, summed — a draft is money too',
     owedClauses.length === 2
-    && owedClauses.every(clause => /RECEIVED_SQL/.test(clause)
-        && /invoiceTotal/.test(clause)
+    && owedClauses.every(clause => /(RECEIVED_SQL|\$receivedSql)/.test(clause)
+        /* Owed is payable − received: credits and debits net into the figure,
+           one rule from the model (payableSql() falls back to the receivable
+           where corrections cannot exist yet), so list, card and CSV agree. */
+        && /(invoiceTotal|PAYABLE_TOTAL_SQL|payableSql\(\)|\$payableSql)/.test(clause)
         && /status <> 'cancelled'/.test(clause)
         && ! /'draft'/.test(clause))
     && /The Balance column, added up/.test(view),
@@ -544,7 +563,8 @@ check('sales and potential revenue are two figures, and one document is never in
     /'sales' => \(float\) \(\$figures->sales \?\? 0\)/.test(controller)
     && /'potential' => \(float\) \(\$figures->potential \?\? 0\)/.test(controller)
     && /invoice_type in \(\\'tax\\', \\'cash\\'\)/.test(controller)
-    && (controller.match(/converted_invoice_id is null/g) || []).length >= 2
+    && /\$live = .*converted_invoice_id is null\{\$remaining\}/.test(controller)
+    && (controller.match(/\{\$live\}/g) || []).length >= 2
     && /Sales \(filtered\)/.test(view)
     && /Potential revenue \(filtered\)/.test(view),
     'a proforma is potential revenue until a tax invoice is raised from it and '
@@ -556,7 +576,7 @@ check('sales and potential revenue are two figures, and one document is never in
 const PARTIAL = 'resources/views/sales_invoices/partials/payment-modal.blade.php';
 const dialog = fs.existsSync(path.join(ROOT, PARTIAL)) ? read(PARTIAL) : '';
 
-const viewRouteNames = [...(view + form + record + js).matchAll(/route\('(sales-invoices\.[a-zA-Z.]+)'/g)]
+const viewRouteNames = [...(view + form + record + js).matchAll(/route\('((?:sales-invoices|proforma-invoices|cash-invoices|tax-invoices)\.[a-zA-Z.]+)'/g)]
     .map(m => m[1]);
 
 /* `Route::resource('sales-invoices')` registers these seven names itself — a
@@ -572,12 +592,40 @@ check('every route the screens link to is registered',
     && unregistered.length === 0,
     'a menu item that 500s is worse than a missing one: ' + unregistered.join(', '));
 
+const invoiceModuleRoutes = {
+    proforma: 'proforma-invoices',
+    cash: 'cash-invoices',
+    tax: 'tax-invoices',
+};
+check('proforma, cash and tax have separate scoped workspaces over the same invoice records',
+    Object.entries(invoiceModuleRoutes).every(([type, prefix]) =>
+        routes.includes("->defaults('salesInvoiceModule', '" + type + "')")
+        && ['index', 'create', 'store', 'update', 'edit', 'show'].every(action =>
+            routes.includes("name('" + prefix + '.' + action + "')")))
+    && /\$queryFilters\['type'\] = \$moduleType/.test(controller)
+    && /filteredQuery\(\$queryFilters\)/.test(controller)
+    && /if \(\$moduleType !== null\) \{\s*\$request->merge\(\['invoice_type' => \$moduleType\]\);\s*\}/.test(controller)
+    && /assertModuleMatchesInvoice\(\$request, \$salesInvoice\)/.test(controller)
+    && /\$moduleTypeIsFixed = ! empty\(\$invoiceModuleScoped\)/.test(form)
+    && /route\(\$moduleStoreRoute\)/.test(form)
+    && /route\(\$moduleUpdateRoute, \$invoice\)/.test(form)
+    && /si-module-switcher/.test(view)
+    && /route\(\$moduleIndexRoute\)/.test(view),
+    'each module needs its own landing and fixed-type form routes, with a scoped record query');
+
+check('proforma cash and tax conversion actions still use their existing endpoints',
+    routes.includes("name('sales-invoices.convert-cash')")
+    && routes.includes("name('sales-invoices.convert')")
+    && /public function convertCash\(/.test(controller)
+    && /public function convert\(/.test(controller)
+    && /cashInvoiceConversion|remainderTaxInvoice/.test(controller),
+    'the new module fronts must not replace or fork the PI conversion workflow');
+
 const exportAt = routes.indexOf("'/sales-invoices/export'");
-const savedAt = routes.indexOf("'/sales-invoices/saved-views'");
 const resourceAt = routes.indexOf("Route::resource('sales-invoices'");
 
-check('the vocabulary routes are registered before the resource route',
-    exportAt !== -1 && savedAt !== -1 && resourceAt !== -1 && exportAt < resourceAt && savedAt < resourceAt,
+check('the export route is registered before the resource route',
+    exportAt !== -1 && resourceAt !== -1 && exportAt < resourceAt,
     '/sales-invoices/export read by the resource route is an invoice called "export"');
 
 check('a receipt is a ledger entry, linked to the invoice it pays',
@@ -691,7 +739,8 @@ check('no aggregate is appended to a builder that carries subselects',
 check('the figures and the page totals are asked of a query of their own',
     /* one aggregate for the tiles, one for the footer — neither off the listing's
        own builder */
-    (controller.match(/filteredQuery\(\$filters\)->reorder\(\)->selectRaw\(/g) || []).length === 2
+    (controller.match(/filteredQuery\(\$(?:filters|queryFilters)\)->reorder\(\)->selectRaw\(/g) || []).length === 2
+    && /filteredQuery\(\$queryFilters\)->reorder\(\)->selectRaw\(/.test(controller)
     && ! /clone \$query\)->reorder\(\)->selectRaw\(/.test(controller)
     && /'counted' => \(float\) \(\$totals->counted \?\? 0\)/.test(controller)
     && /'received' => \(float\) \(\$totals->received \?\? 0\)/.test(controller),
@@ -931,7 +980,7 @@ check('the framework variables the screens read are the shell\'s own',
 check('the module explains itself where the next person will look',
     fs.existsSync(path.join(ROOT, 'docs/invoice-management.md'))
     && /receivedAmount\(\)/.test(read('docs/invoice-management.md'))
-    && /RECEIVED_SQL/.test(read('docs/invoice-management.md'))
+    && /receivedSql\(\)/.test(read('docs/invoice-management.md'))
     && /ageingBuckets\(\)/.test(read('docs/invoice-management.md'))
     && /Record payment|record a receipt/i.test(read('docs/invoice-management.md')),
     'the money rule is the part nobody can re-derive from the code in a hurry');

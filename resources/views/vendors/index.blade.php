@@ -3,7 +3,17 @@
 @section('title', 'Vendors')
 @section('page-title', 'Vendors')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="vendorFiltersForm"
+        drawer="vendorFiltersDrawer"
+        :count="(filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($type !== 'all' ? 1 : 0) + ($country !== 'all' ? 1 : 0) + ($overdue === '1' ? 1 : 0)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search vendor, brand, category, GSTIN, contact or country"
+        search-label="Search vendors"
+        :search-max-length="150" />
     {{-- The page's primary action lives in the header, so it stays reachable
          however far the list scrolls — the same slot every other list uses. --}}
     <button type="button" class="master-btn master-btn-primary" data-open-quick-vendor>
@@ -21,20 +31,10 @@
        and a filter that has no visible control above (it arrived from a URL or
        a bookmark) can still be taken off. */
     $chipUrl = function (string $key) {
-        $keep = collect(request()->except([$key, 'page', 'saved_view']))
+        $keep = collect(request()->except([$key, 'page']))
             ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
 
         return route('vendors.index', $keep->all());
-    };
-    $baseFilters = collect(request()->except(['page', 'saved_view']))
-        ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-    $statusUrl = function ($value) use ($baseFilters) {
-        $query = $baseFilters->except(['status'])->all();
-        if ($value !== 'all') {
-            $query['status'] = $value;
-        }
-
-        return route('vendors.index', $query);
     };
     $vendorCount = $vendors->total();
     $firstVendor = $vendors->firstItem() ?? 0;
@@ -91,71 +91,10 @@
         </div>
     </div>
 
-    <section class="master-card master-card--flat" aria-label="Search and filter vendors">
-        <div class="master-list-bar">
-            <nav class="master-list-chips" aria-label="Quick vendor filters">
-                <a class="master-list-chip {{ $status === 'all' ? 'is-active' : '' }}" href="{{ $statusUrl('all') }}">
-                    All vendors <span class="master-list-chip-count">{{ $stats['total'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'active' ? 'is-active' : '' }}" href="{{ $statusUrl('active') }}">
-                    Active <span class="master-list-chip-count">{{ $stats['active'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'inactive' ? 'is-active' : '' }}" href="{{ $statusUrl('inactive') }}">
-                    Inactive <span class="master-list-chip-count">{{ $stats['inactive'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'on_hold' ? 'is-active' : '' }}" href="{{ $statusUrl('on_hold') }}">
-                    On hold <span class="master-list-chip-count">{{ $stats['on_hold'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'blacklisted' ? 'is-active' : '' }}" href="{{ $statusUrl('blacklisted') }}">
-                    Blacklisted <span class="master-list-chip-count">{{ $stats['blacklisted'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $overdue === '1' ? 'is-active' : '' }}"
-                    href="{{ route('vendors.index', $baseFilters->except(['overdue', 'page'])->all() + ($overdue === '1' ? [] : ['overdue' => '1'])) }}"
-                    @if ($overdue === '1') aria-current="true" @endif>
-                    Owing &amp; overdue <span class="master-list-chip-count">{{ $stats['overdue_vendors'] }}</span>
-                </a>
-            </nav>
+    <section class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}" aria-label="Search and filter vendors">
 
-            <div class="master-list-saved" aria-label="Saved vendor views">
-                @foreach ($savedViews as $view)
-                    <span class="master-list-saved-chip">
-                        <a href="{{ route('vendors.index', ['saved_view' => $view->id]) }}"
-                            title="{{ $view->is_shared ? 'Shared view' : 'Your view' }}">{{ $view->name }}</a>
-                        @if ((int) $view->user_id === (int) auth()->id())
-                            <form method="POST" action="{{ route('vendors.saved-views.destroy', $view) }}">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" title="Remove saved view" aria-label="Remove {{ $view->name }}">&times;</button>
-                            </form>
-                        @endif
-                    </span>
-                @endforeach
-                <button type="button" class="master-btn master-btn-soft master-btn-sm" id="toggleSaveView">☆ Save this view</button>
-                <form method="POST" action="{{ route('vendors.saved-views.store', $baseFilters->all()) }}"
-                    class="master-list-save-view" id="saveViewForm" hidden>
-                    @csrf
-                    <input class="master-input" name="name" placeholder="View name" maxlength="60" aria-label="Saved view name" required>
-                    <label class="master-check"><input type="checkbox" name="is_shared" value="1"> Share</label>
-                    <button class="master-btn master-btn-primary master-btn-sm" type="submit">Save</button>
-                </form>
-            </div>
-        </div>
+        <form id="vendorFiltersForm" method="GET" action="{{ route('vendors.index') }}">
 
-        <form method="GET" action="{{ route('vendors.index') }}">
-            {{-- The chip and the drawer drive the same filter; carrying it in
-                 the form keeps a search or a filter change from dropping it. --}}
-            @if ($overdue === '1')
-                <input type="hidden" name="overdue" value="1">
-            @endif
-            <div class="master-filter-row core-filter-toolbar">
-                <label class="master-search">
-                    <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input class="master-input" type="search" name="search" value="{{ $search }}" maxlength="150"
-                        placeholder="Search vendor, brand, category, GSTIN, contact or country" aria-label="Search vendors">
-                </label>
-                <x-filter-trigger drawer="vendorFiltersDrawer"
-                    :count="(filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($type !== 'all' ? 1 : 0) + ($country !== 'all' ? 1 : 0) + ($overdue === '1' ? 1 : 0)" />
-            </div>
 
             <x-drawer id="vendorFiltersDrawer" title="Filter vendors" eyebrow="Vendor filters"
                 subtitle="Narrow the list by status, vendor type, or country." size="medium">

@@ -23,8 +23,8 @@
     }
 
     /* The list behaves like every other list screen: the shared toolkit owns
-       row navigation, the pinned-header shadow and the saved-view form; this
-       file names the cashflow lists. The ledger, the archive and the
+       row navigation and the pinned-header shadow; this file names the cashflow
+       lists. The ledger, the archive and the
        statements run are the same surface, so the shadow is shared between
        them. */
     function initList() {
@@ -37,7 +37,6 @@
 
         /* only the ledger's rows carry data-href */
         window.MasterList.rowNavigation({ root: '.cashflow-index' });
-        window.MasterList.saveViewToggle();
     }
 
     /* ------------------------------------------------------- the party picker

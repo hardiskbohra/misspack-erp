@@ -2,7 +2,16 @@
 
 @section('page-title', 'Recurring cashflow')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="recurringFiltersForm"
+        drawer="recurringFiltersDrawer"
+        :count="count($applied)"
+        search-name="q"
+        :search-value="$q"
+        search-placeholder="Search a rule, a party or a note"
+        search-label="Search recurring rules" />
     {{-- Two doors: back to the ledger, and the one write this page has. The
          button is a button because it opens a dialog — and it lives in the
          header so a rule is two clicks from anywhere on the page. --}}
@@ -82,7 +91,7 @@
 
     {{-- ─────────────────────────────────────────────────────── the day's work --}}
     {{-- Approving is a button, not a trip: every date that has reached its
-         effective date is answered from here. It obeys the chips above it, so
+         effective date is answered from here. It obeys the filters above it, so
          the list and this queue are always the same set of rules read twice. --}}
     @if ($due->isNotEmpty())
         <section class="master-card master-card--flat cfr-card" aria-labelledby="cfrDueTitle">
@@ -155,40 +164,24 @@
     @endif
 
     {{-- ─────────────────────────────────────────────── search and filter --}}
-    <section class="master-card master-card--flat" aria-label="Search and filter recurring rules">
-        <div class="master-list-bar">
-            <nav class="master-list-chips" aria-label="Filter rules by state">
-                @foreach ($stateOptions as $key => $label)
-                    <a class="master-list-chip {{ $state === $key ? 'is-active' : '' }}"
-                        href="{{ $chipUrl(['state' => $key]) }}">
-                        {{ $label }}
-                        <span class="master-list-chip-count">{{ number_format($stateCounts[$key] ?? 0) }}</span>
-                    </a>
-                @endforeach
-            </nav>
-        </div>
+    <section class="master-card master-card--flat list-topbar-filter-card {{ $filtered ? '' : 'list-topbar-filter-card--empty' }}" aria-label="Search and filter recurring rules">
+        <form id="recurringFiltersForm" method="GET" action="{{ route('cashflows.recurring.index') }}">
 
-        <form method="GET" action="{{ route('cashflows.recurring.index') }}">
-            {{-- The chips are links, so they are not part of this form. Carrying
-                 them as hidden fields is what keeps a search from quietly
-                 dropping the state the reader had chosen. --}}
-            @if ($state !== 'everything')
-                <input type="hidden" name="state" value="{{ $state }}">
-            @endif
-
-            <div class="master-filter-row core-filter-toolbar">
-                <label class="master-search">
-                    <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input class="master-input" type="search" name="q" value="{{ $q }}"
-                        placeholder="Search a rule, a party or a note" aria-label="Search recurring rules">
-                </label>
-
-                <x-filter-trigger drawer="recurringFiltersDrawer" label="Filters" :count="count($applied)" />
-            </div>
 
             <x-drawer id="recurringFiltersDrawer" title="Filter rules" eyebrow="Recurring filters"
-                subtitle="The chips carry the state; this carries the rhythm, the plan's window and the order."
-                size="medium">
+                subtitle="Choose a rule state, rhythm, plan window and order." size="medium">
+                <section class="core-drawer-section">
+                    <h3 class="core-drawer-section-title">Rule state</h3>
+                    <label class="master-field">
+                        <span class="master-label">State</span>
+                        <select class="master-select" name="state">
+                            @foreach ($stateOptions as $key => $label)
+                                <option value="{{ $key }}" @selected($state === $key)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                </section>
+
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Rhythm</h3>
                     <div class="core-drawer-fields">
@@ -425,7 +418,7 @@
                 </h3>
                 <p class="master-list-empty-text">
                     @if ($filtered)
-                        Nothing left after the chips and filters above. Widen them, or write a new rule.
+                        Nothing left after the filters above. Widen them, or write a new rule.
                     @else
                         Salary, rent, the internet bill, a monthly supplier — this is where a payment
                         that happens every month stops being retyped every month. A rule starts as a

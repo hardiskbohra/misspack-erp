@@ -11,7 +11,7 @@
         <div class="client-account-currency" data-account-currency="{{ $code }}">
             <h3>{{ $code }} account</h3>
             <dl class="client-account-metrics">
-                <div><dt>Invoice / PI value</dt><dd data-account-invoiced>{{ \App\Helpers\CommonHelper::amount($position['invoice_total'], $code) }}</dd></div>
+                <div><dt>Invoice / PI value</dt><dd data-account-invoiced>{{ \App\Helpers\CommonHelper::amount($position['invoice_total'], $code) }}</dd>@if (abs($position['adjustments'] ?? 0) >= 0.001)<small>Note adjustments: {{ \App\Helpers\CommonHelper::amount($position['adjustments'], $code) }}</small>@endif</div>
                 <div><dt>Net payments</dt><dd data-account-payments>{{ \App\Helpers\CommonHelper::amount($position['payments'], $code) }}</dd><small>Receipts less refunds</small></div>
                 <div><dt>{{ $position['net_credit'] > 0 ? 'Net credit balance' : 'Net balance due' }}</dt><dd data-account-balance>{{ \App\Helpers\CommonHelper::amount($position['net_credit'] > 0 ? $position['net_credit'] : $position['balance_due'], $code) }}</dd><small>Invoice balances: {{ \App\Helpers\CommonHelper::amount($position['invoice_balance'], $code) }}</small></div>
                 <div><dt>Unapplied advance / credit</dt><dd data-account-advance>{{ \App\Helpers\CommonHelper::amount($position['unapplied_credit'], $code) }}</dd><small>Already included in net balance</small></div>

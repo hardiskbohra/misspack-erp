@@ -23,8 +23,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..', '..');
 const VIEW = path.join(ROOT, 'resources/views/shipments/index.blade.php');
 const CSS = path.join(ROOT, 'public/assets/css/shipments.css');
-/* the list chrome is shared: chips, applied strip, pinned grid, the mobile
-   card, the divider row, the totals row and the empty state all live here so
+/* the list chrome is shared: applied strip, pinned grid, the mobile card,
+   divider row, totals row and empty state live here so
    every module list is the same surface. Row geometry is the table contract's
    (components/tables.css): one comfortable rhythm, no switch, no variants. */
 const LIST_CSS = path.join(ROOT, 'public/assets/css/master-list.css');
@@ -121,11 +121,11 @@ check('the primary action is bound by attribute, not by a single id',
     /\[data-quick-shipment\]/.test(js) && (view.match(/data-quick-shipment/g) || []).length >= 2);
 
 /* toolbar */
-check('the chips row and filter row share one inset',
+check('the list bar and filter row share one inset',
     /\.master-list \.master-list-bar \{[\s\S]{0,120}padding: 16px/.test(listCss));
 
-/* The filter row sits under the chip bar's hairline. Its top gap and its side
-   inset belong to the surface, so every list gets them — the archive included,
+/* The filter row sits below the list bar. Its top gap and side inset belong
+   to the surface, so every list gets them — the archive included,
    which is the list that had nothing at all and let its controls touch the
    divider. A module that restates them is the one place a fourth list could
    fall back out of line. */
@@ -203,10 +203,10 @@ const missingDark = STATUSES.filter(status =>
     !new RegExp(`:root\\[data-theme="dark"\\] \\.ship-index \\.ship-status\\.status-${slug(status)}`).test(css));
 check('every status has a dark-theme foreground', missingDark.length === 0, missingDark.join(', '));
 
-check('status chips are tinted, not filled',
+check('status badges are tinted, not filled',
     /\.ship-index \.ship-status,[\s\S]{0,400}background: var\(--tone-bg\)/.test(css)
     && /background: var\(--tone-bg\)[\s\S]{0,200}color: var\(--tone-fg\)/.test(css));
-check('status chips carry a colour dot as well as the label',
+check('status badges carry a colour dot as well as the label',
     /\.ship-index \.ship-status::before/.test(css));
 check('the raw label palette is gone (no unmixed CSS colours)',
     !/\.label-\d \{[^}]*background:(red|green|yellow|pink|blue|orange)/.test(css));
@@ -271,9 +271,8 @@ const shipmentFilterDrawer = shipmentDrawerStart >= 0 && shipmentDrawerEnd > shi
 check('shipment type and both pickup-date bounds stay in the drawer',
     ['type', 'from_date', 'to_date'].every(name => shipmentFilterDrawer.includes('name="' + name + '"'))
     && ['type', 'from_date', 'to_date'].every(name => appliedChips.includes(name)));
-check('an applied chip removes only its own filter and keeps the rest',
-    /request\(\)->except\(\[\$key, 'page', 'saved_view'\]\)/.test(view)
-    && /'saved_view'/.test(view));
+check('an applied chip drops only its own filter and resets pagination',
+    /request\(\)->except\(\[\$key, 'page'\]\)/.test(view));
 check('the applied strip carries a clear-all escape',
     /class="master-list-applied-clear"/.test(view) && /Clear all filters/.test(view));
 check('the applied strip is themed rather than light-only',
@@ -302,11 +301,13 @@ check('no screen offers a density or a column switch',
 check('no module script binds one either',
     !/MasterList\.density/.test(js + cashflowJs + listJs));
 
-/* The toolkit is behaviour: navigation, the pinned-header shadow, the saved
-   view form. Geometry is the sheet's, so the exports say exactly that. */
+/* The toolkit is behaviour: navigation and the pinned-header shadow.
+   Geometry is the sheet's, so the exports say exactly that. */
+const listExports = (listJs.match(/return \{[\s\S]*?\};/) || [''])[0];
 check('the toolkit carries behaviour, not table geometry',
-    /return \{[\s\S]{0,200}rowNavigation: rowNavigation,[\s\S]{0,120}gridShadow: gridShadow,[\s\S]{0,120}saveViewToggle: saveViewToggle/
-        .test(listJs)
+    /rowNavigation: rowNavigation/.test(listExports)
+    && /gridShadow: gridShadow/.test(listExports)
+    && (listExports.match(/:\s*[a-zA-Z]+/g) || []).length === 2
     && !/createColumnChooser|createDensityControl|tableSettings|DENSITIES/.test(listJs));
 
 /* the desktop grid — header and totals stay with the reader */
@@ -455,11 +456,6 @@ check('the closed rows are muted in colour, not in alpha',
    one of them fails here. */
 const CHROME = [
     ['root opts in', /\bmaster-list\b/],
-    ['chip bar', /class="master-list-bar"/],
-    ['quick-view chips', /class="master-list-chip /],
-    ['chip counts', /class="master-list-chip-count"/],
-    ['saved views', /class="master-list-saved"/],
-    ['save-view form', /class="master-list-save-view"/],
     ['applied strip', /class="master-list-applied"/],
     ['applied chips', /class="master-list-applied-chip"/],
     ['clear-all escape', /class="master-list-applied-clear"/],
@@ -478,6 +474,9 @@ for (const [label, rx] of CHROME) {
 }
 check('both list screens carry the same chrome', missingChrome.length === 0,
     missingChrome.join(' | '));
+check('quick-filter chips are absent from the list headers',
+    !/class="master-list-chips"/.test(view + cashView)
+    && !/class="master-list-chip /.test(view + cashView));
 
 /* every chrome class a view uses must exist in the shared sheet, so a list can
    never render an unstyled block */
@@ -492,13 +491,14 @@ check('every chrome class the lists use is defined in the shared sheet',
 /* one owner: the module sheets keep their own cells, not a second copy of the
    chrome */
 check('no module sheet re-declares the list chrome',
-    !/\.master-list/.test(css) && !/\.master-list/.test(cashCss));
+    !/\.master-list(?:-(?:bar|saved|save-view|applied|toolbar|hint|group|total|empty|chips|chip))?(?![a-z-])/.test(css)
+    && !/\.master-list(?:-(?:bar|saved|save-view|applied|toolbar|hint|group|total|empty|chips|chip))?(?![a-z-])/.test(cashCss));
 
 /* the same behaviour, from one toolkit */
-const toolkitCalls = ['rowNavigation', 'gridShadow', 'saveViewToggle']
+const toolkitCalls = ['rowNavigation', 'gridShadow']
     .filter(name => js.includes('MasterList.' + name) && cashflowJs.includes('MasterList.' + name));
 check('both lists drive the shared list toolkit',
-    toolkitCalls.length === 3, 'missing in one list: ' + toolkitCalls.join(', '));
+    toolkitCalls.length === 2, 'missing in one list: ' + toolkitCalls.join(', '));
 
 /* the list is the module's front door: the pages it links to and the dialogs
    it opens must stay reachable from it (a rebuild once shipped a list that
@@ -718,7 +718,7 @@ check('every table in a view sits in a .master-table-wrap',
    belong to the shared surface. Module compatibility sheets may normalize a
    table cell beneath the list root, but must not redraw those controls. The
    generated fallback duplicates its source and is excluded from this scan. */
-const chromeSelector = /\.master-list-(?:bar|chip|saved|save-view|applied|toolbar|hint|density|bulk|group|total|empty)\b/;
+const chromeSelector = /\.master-list-(?:bar|saved|save-view|applied|toolbar|hint|density|group|total|empty)\b/;
 const chromeOwners = CSS_SHEETS
     .filter(f => !['master-list.css', 'design-system.css'].includes(f))
     .filter(f => chromeSelector.test(fs.readFileSync(path.join(CSS_DIR, f), 'utf8')
@@ -727,12 +727,12 @@ check('no sheet but the surface styles the list chrome',
     chromeOwners.length === 0, chromeOwners.join(', '));
 
 /* A view that carries any of the list chrome must opt into the surface: the
-   root class is what hands it the bar, the chips, the applied strip and the
+   root class is what hands it the bar, applied strip and
    row insets. A view that carries the chrome without the root inherits none of
    it — which is exactly how the archive's controls ended up sitting on the
    divider. */
 const carriesChrome = f =>
-    /class="[^"]*\bmaster-list-|master-list-(bar|chips|chip|applied|toolbar|table)\b/
+    /class="[^"]*\bmaster-list-|master-list-(bar|saved|applied|toolbar|table)\b/
         .test(fs.readFileSync(f, 'utf8'));
 /* the root is the class on its own — not a chrome element that merely starts
    with the same name (master-list-bar is not the opt-in) */
@@ -762,23 +762,103 @@ check('a fragment borrows the surface from the page that draws it',
         .map(e => e.name + ' -> ' + (e.hosts.map(h => path.relative(ROOT, h)).join(' ') || 'no page includes it'))
         .join(', '));
 
-/* The bar is what gives a chip row its inset. Chips dropped straight onto the
-   card touch its top-left corner — the exception register did exactly that,
-   so its tabs sat flush against the card edge while the filter row below it
-   was inset. Every chip row has to open inside a bar, in the same card. */
-const unwrappedChips = bladeFiles.filter(file => {
+/* Quick-filter links are no longer a list-header control. Their dimensions
+   remain available in the same GET drawer form, so applying one criterion does
+   not discard the others. */
+const listingBladeFiles = bladeFiles.filter(file => !isFragment(file));
+const quickFilterViews = listingBladeFiles.filter(file => {
     const text = fs.readFileSync(file, 'utf8');
-    const chips = [...text.matchAll(/class="[^"]*\bmaster-list-chips\b/g)].map(match => match.index);
-    if (!chips.length) return false;
-    const bars = [...text.matchAll(/class="[^"]*\bmaster-list-bar\b/g)].map(match => match.index);
-    return chips.some(position => {
-        const bar = bars.filter(at => at < position).pop();
-        return bar === undefined || /<\/section>/.test(text.slice(bar, position));
-    });
+    return /class="[^"]*\bmaster-list-chips\b/.test(text)
+        || /class="[^"]*\bmaster-list-chip(?:\s|\")/.test(text);
 });
-check('every chip row opens inside the list bar that insets it',
-    unwrappedChips.length === 0,
-    unwrappedChips.map(f => path.relative(ROOT, f)).join(', '));
+check('listing views have no quick-filter chip rows', quickFilterViews.length === 0,
+    quickFilterViews.map(file => path.relative(ROOT, file)).join(', '));
+
+/* Stock's register and count history are lists too: their remaining GET
+   criteria belong in the shared drawer, and each applied value needs its own
+   removal URL. Keep the browser workflow wired to the same contract. */
+const stockIndexView = fs.readFileSync(path.join(ROOT, 'resources/views/stock/index.blade.php'), 'utf8');
+const stockCountsView = fs.readFileSync(path.join(ROOT, 'resources/views/stock/counts/index.blade.php'), 'utf8');
+const stockCss = fs.readFileSync(path.join(ROOT, 'public/assets/css/stock.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const stockBrowser = fs.readFileSync(path.join(ROOT, 'tools/checks/stock-reconciliation-browser.cjs'), 'utf8');
+const drawerContent = (source, id) => {
+    const start = source.indexOf(`<x-drawer id="${id}"`);
+    const end = source.indexOf('</x-drawer>', start);
+    return start >= 0 && end > start ? source.slice(start, end) : '';
+};
+const stockDrawer = drawerContent(stockIndexView, 'stockFiltersDrawer');
+const stockCountsDrawer = drawerContent(stockCountsView, 'stockCountFiltersDrawer');
+const listFilterActions = fs.readFileSync(path.join(ROOT, 'resources/views/components/list-filter-actions.blade.php'), 'utf8');
+check('stock register search stays visible while archive and balance filters use a shared drawer',
+    /<x-list-filter-actions[\s\S]*form-id="stockFiltersForm"[\s\S]*drawer="stockFiltersDrawer"[\s\S]*search-name="search"/.test(stockIndexView)
+    && /<form id="stockFiltersForm" method="GET"/.test(stockIndexView)
+    && /name="\{\{ \$searchName \}\}"[\s\S]*form="\{\{ \$formId \}\}"/.test(listFilterActions)
+    && ['status', 'filter'].every(name => stockDrawer.includes(`name="${name}"`))
+    && !/class="master-list-chips"/.test(stockIndexView));
+check('stock register applied filters each remove their own key and retain siblings',
+    ['search', 'status', 'filter'].every(key => stockIndexView.includes(`$filterUrl('${key}')`))
+    && /collect\(request\(\)->query\(\)\)->except\(\[\$key, 'page'\]\)/.test(stockIndexView)
+    && /\$name === 'filter' && \$value === 'all'/.test(stockIndexView)
+    && /\$name === 'status' && \$value === 'active'/.test(stockIndexView)
+    && /class="master-list-applied-clear"/.test(stockIndexView));
+check('physical-count status lives in a shared drawer with removable applied state',
+    /<x-list-filter-actions[\s\S]*form-id="stockCountFiltersForm"[\s\S]*drawer="stockCountFiltersDrawer"/.test(stockCountsView)
+    && /<form id="stockCountFiltersForm" method="GET"/.test(stockCountsView)
+    && stockCountsDrawer.includes('name="status"')
+    && /\$filterUrl\(\)/.test(stockCountsView)
+    && /collect\(request\(\)->query\(\)\)->except\(\['status', 'page'\]\)/.test(stockCountsView)
+    && !/class="master-list-chips"/.test(stockCountsView));
+check('both stock filter drawers use a supported shared-drawer size',
+    /size="medium"/.test(stockDrawer) && /size="medium"/.test(stockCountsDrawer)
+    && !/size="small"/.test(stockIndexView + stockCountsView));
+check('stock list styles no longer impose the old standalone filter grid',
+    /\.stock-filter\s*\{\s*display:\s*block;/.test(stockCss)
+    && !/\.stock-filter\s*\{[^}]*display:\s*grid/.test(stockCss));
+check('the stock browser workflow opens both filter drawers and checks sibling preservation',
+    /async function testListFilters\(page\)/.test(stockBrowser)
+    && /await testListFilters\(page\)/.test(stockBrowser)
+    && /stockFiltersDrawer/.test(stockBrowser)
+    && /stockCountFiltersDrawer/.test(stockBrowser)
+    && /query\.get\('filter'\)/.test(stockBrowser));
+
+const cashDrawerStart = cashView.indexOf('<x-drawer id="cashflowFiltersDrawer"');
+const cashDrawerEnd = cashView.indexOf('</x-drawer>', cashDrawerStart);
+const cashDrawer = cashDrawerStart >= 0 && cashDrawerEnd > cashDrawerStart
+    ? cashView.slice(cashDrawerStart, cashDrawerEnd)
+    : '';
+const documentDrawerStart = documentsView.indexOf('<x-drawer id="cashflowDocumentFiltersDrawer"');
+const documentDrawerEnd = documentsView.indexOf('</x-drawer>', documentDrawerStart);
+const documentDrawer = documentDrawerStart >= 0 && documentDrawerEnd > documentDrawerStart
+    ? documentsView.slice(documentDrawerStart, documentDrawerEnd)
+    : '';
+check('cashflow direction, document state and dates remain in the drawer forms',
+    ['transaction_type', 'documents', 'accounting_status', 'date_from', 'date_to'].every(name => cashDrawer.includes(`name="${name}"`))
+    && ['state', 'party', 'date_from', 'date_to'].every(name => documentDrawer.includes(`name="${name}"`))
+    && /@selected\(\$transactionType === 'debit'\)/.test(cashDrawer)
+    && /@selected\(\$documents === 'missing'\)/.test(cashDrawer)
+    && /@selected\(\(\$state \?\? 'all'\) === 'unlinked'\)/.test(documentDrawer));
+
+/* The shared date vocabulary still names applied date ranges and handles
+   periods throughout the application; the ledger no longer presents them as
+   quick-view links or performs count-per-chip queries. */
+const rangeHelper = fs.readFileSync(path.join(ROOT, 'app/Helpers/DateRanges.php'), 'utf8');
+const cashController = fs.readFileSync(path.join(ROOT, 'app/Http/Controllers/CashflowController.php'), 'utf8');
+const rangeLabels = /public const LABELS = \[([\s\S]*?)\];/.exec(rangeHelper);
+check('the shared date-range keys and labels remain available',
+    !!rangeLabels
+    && ['this_month', 'last_month', 'this_year', 'last_year']
+        .every(key => rangeLabels[1].includes(`'${key}'`))
+    && /public static function presets\(/.test(rangeHelper)
+    && /public static function keyOf\(/.test(rangeHelper)
+    && /DateRanges::keyOf\(/.test(cashController));
+check('applied date ranges remain named and removable as one date pair',
+    /\$activeRange \? 'Period' : 'Dates'/.test(cashView)
+    && /\$dateRangeLabels\[\$activeRange\]/.test(cashView)
+    && /except\(\['date_from', 'date_to', 'page'\]\)/.test(cashView));
+check('the ledger no longer computes count-per-chip queries',
+    !/function chipCounts\(/.test(cashController)
+    && !/chipCounts/.test(cashView)
+    && !/DateRanges::presets\(/.test(cashController));
 
 /* And nobody patches the shared chrome with an inline style: that is how a
    missing inset gets hidden — products/index carried an inline
@@ -795,62 +875,6 @@ check('no view patches the shared chrome with an inline style',
 check('the sheet gives an opening filter row its top inset',
     /\.master-filter-row:first-child \{[\s\S]{0,120}padding-top: 22px/.test(layoutCss)
     && /\.master-list \.master-filter-row:first-child \{/.test(listCss));
-
-/* The chips are links, the filter row is a form: a dimension the chips own has
-   to travel through the form as a hidden field, or applying the filters below
-   silently drops the chip that is lit. */
-const chipForms = [
-    ['cashflows/index.blade.php', 'transaction_type', 'master-list-chip'],
-    ['cashflows/documents.blade.php', 'state', 'master-list-chip'],
-];
-const droppedChips = chipForms.filter(([file, key]) => {
-    const text = fs.readFileSync(path.join(ROOT, 'resources/views', file), 'utf8');
-    if (!text.includes('master-list-chip')) return false;
-    const chipSets = new RegExp("\\['" + key + "'");
-    return chipSets.test(text) && !new RegExp('type="hidden" name="' + key + '"').test(text);
-});
-check('a chip-owned filter survives the form it sits above',
-    droppedChips.length === 0, droppedChips.map(c => c[0] + ' ' + c[1]).join(', '));
-
-/* ---- quick date ranges ----
-   The period chips are one shared definition (App\Helpers\DateRanges): the key,
-   the label and the closed from/to pair behind the link. The count on a chip is
-   the number of rows that chip would show, and the lit state is the range that
-   is actually applied — so a chip can never name a month its link does not
-   filter by. */
-const rangeHelper = fs.readFileSync(path.join(ROOT, 'app/Helpers/DateRanges.php'), 'utf8');
-const cashController = fs.readFileSync(path.join(ROOT, 'app/Http/Controllers/CashflowController.php'), 'utf8');
-const rangeLabels = /public const LABELS = \[([\s\S]*?)\];/.exec(rangeHelper);
-
-check('the quick date ranges are declared once, in render order',
-    !!rangeLabels
-    && ['this_month', 'last_month', 'this_year', 'last_year']
-        .every((key, i, all) => rangeLabels[1].indexOf(`'${key}'`) > (i ? rangeLabels[1].indexOf(`'${all[i - 1]}'`) : -1))
-    && /public static function presets\(/.test(rangeHelper)
-    && /public static function keyOf\(/.test(rangeHelper));
-
-check('the list reads its periods from the shared helper, not from month math',
-    /DateRanges::presets\(\)/.test(cashController)
-    && /DateRanges::LABELS/.test(cashController)
-    && /DateRanges::keyOf\(/.test(cashController)
-    && !/startOfMonth|endOfMonth/.test(cashView)
-    && !/\$monthFrom|\$monthTo/.test(cashView));
-
-check('a count is computed for every period chip',
-    /foreach \(DateRanges::presets\(\) as \$key => \$range\)/.test(cashController)
-    && /\$counts\[\$key\] = \$count\(/.test(cashController));
-
-check('every period chip carries its label, its range, its count and its lit state',
-    (cashView.match(/@foreach \(\$dateRanges as /g) || []).length === 1
-    && /\$chipActive\[\$rangeKey\] = \$activeRange === \$rangeKey;/.test(cashView)
-    && /\$dateRangeLabels\[\$rangeKey\]/.test(cashView)
-    && /\['date_from' => \$range\['from'\], 'date_to' => \$range\['to'\]\]/.test(cashView)
-    && /\$chipCounts\[\$rangeKey\]/.test(cashView)
-    && /\$chipActive\[\$rangeKey\]/.test(cashView));
-
-check('the applied-filters chip names the period it stands for',
-    /\$activeRange \? 'Period' : 'Dates'/.test(cashView)
-    && /\$dateRangeLabels\[\$activeRange\]/.test(cashView));
 
 /* ---- same opening strip ----
    Both lists open with five flat tiles in the same shape: a title and a value,
@@ -882,8 +906,6 @@ const accountLabelAt = cashView.indexOf('for="cashflowFilterAccount"');
 const accountSelectAt = cashView.indexOf('name="account_id"', accountLabelAt);
 const accountButtonAt = cashView.indexOf('id="openAccountModal"');
 const statusLabelAt = cashView.indexOf('for="cashflowFilterAccountingStatus"');
-const cashDrawerStart = cashView.indexOf('<x-drawer id="cashflowFiltersDrawer"');
-const cashDrawerEnd = cashView.indexOf('</x-drawer>', cashDrawerStart);
 const cashFooterAt = cashView.indexOf('<x-slot:footer>', accountButtonAt);
 check('the ledger keeps every door open',
     cashView.includes("route('cashflows.create')")
@@ -897,9 +919,9 @@ check('the ledger keeps every door open',
 
 /* ---- same composition, same order ----
    The two lists are the same screen with different data, so they render the
-   same components in the same sequence. Blade comments are stripped (a mention
-   of a javascript file is not markup) and repeats collapse to first appearance,
-   because one list has six chips and the other five. */
+   same components in the same sequence. Blade comments are stripped and repeats
+   collapse to first appearance.
+*/
 const composition = text => {
     const markup = text.replace(/\{\{--[\s\S]*?--\}\}/g, '');
     const seen = [];
@@ -912,8 +934,7 @@ const composition = text => {
 const shipComposition = composition(view);
 const cashComposition = composition(cashView);
 const sharedComposition = [
-    'master-list', 'master-list-bar', 'master-list-chips', 'master-list-chip',
-    'master-list-applied', 'master-list-toolbar', 'master-list-group',
+    'master-list', 'master-list-applied', 'master-list-toolbar', 'master-list-group',
     'master-list-empty', 'master-list-total'
 ];
 const followsOrder = (composition, required) => {
@@ -1015,15 +1036,18 @@ check('the shared sheet loads after the module sheet, for every page',
         .every(f => ! /assets\/css\/master-list\.css/.test(fs.readFileSync(f, 'utf8'))));
 
 /* The list prints the date it was filtered by; it never parses it. A filter
-   value that is not a day (a range name from a link or a saved view) used to
+   value that is not a day (a range name from a link) used to
    reach Carbon inside the template and take the page down with a 500. */
 /* An empty search box is an empty search box: the ledger's own control must
    print the filter it was given (nothing), not the filter vocabulary's sentinel.
    The value the box shows is the same value that narrows the query, so a
    sentinel leaking into one leaks into the other. */
-check('an empty search box shows nothing, and searches for nothing',
-    /name="search" value="\{\{ \$search \}\}"/.test(cashView)
-    && ! /name="search"[^>]*'all'/.test(cashView)
+check('an empty topbar search shows nothing, and searches for nothing',
+    /search-name="search"/.test(cashView)
+    && /:search-value="\$search"/.test(cashView)
+    && /name="\{\{ \$searchName \}\}"/.test(listFilterActions)
+    && /value="\{\{ \$searchValue \}\}"/.test(listFilterActions)
+    && /'searchValue' => ''/.test(listFilterActions)
     && ! /\$search \?: 'all'/.test(cashView));
 
 check('a date filter is printed by the list, never parsed by it',

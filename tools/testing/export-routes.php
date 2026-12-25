@@ -13,7 +13,7 @@ foreach (Illuminate\Support\Facades\Route::getRoutes() as $route) {
     ];
 }
 usort($routes, fn ($a, $b) => [$a['uri'], implode(',', $a['methods'])] <=> [$b['uri'], implode(',', $b['methods'])]);
-$contents = json_encode(['note' => 'Declared routes and middleware, not evidence of executed requests or correct record ownership.', 'routes' => $routes], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n";
+$contents = json_encode(['note' => 'Declared routes and middleware only. Treat the checked-in JSON as current only when this export matches routes/web.php (`php tools/testing/export-routes.php --check`); a stale snapshot may include deleted routes. Even a matched export is not evidence of executed requests or correct record ownership.', 'routes' => $routes], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n";
 $file = __DIR__.'/../../docs/testing/route-inventory.json';
 if (in_array('--check', $argv, true)) {
     if (! is_file($file) || file_get_contents($file) !== $contents) {

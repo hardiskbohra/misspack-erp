@@ -24,8 +24,8 @@ use Illuminate\View\View;
  * line in this file is `mine()`.
  *
  * The page is one query read twice: a board of sticky cards to think in front
- * of, and a table to work through. The chips decide which notes both draw; the
- * board always puts pinned first; the table takes the order the reader chose.
+ * of, and a table to work through. The drawer filters both readouts; the board
+ * always puts pinned first; the table takes the order the reader chose.
  */
 class NoteController extends Controller
 {
@@ -44,23 +44,13 @@ class NoteController extends Controller
         $owner = $request->user();
 
         /* **One query.** The board below, the table under it and the figures
-           above them are this builder or a clone of it, so the two readouts
-           cannot drift apart — a filter added here reaches all three. */
+           above them are this builder or a clone of it, so the readouts cannot
+           drift apart — a filter added here reaches all three. */
         $query = $this->filters->apply(Note::query()->ownedBy($owner->id), $filters);
 
         $board = (clone $query)->deskOrder()->limit(NoteVocabulary::BOARD_LIMIT)->get();
 
         $figures = $this->figures->summary($query);
-
-        /* The chip counts are the one reading that needs its own builder: they
-           are counted with the state chip lifted, or each chip would report on
-           the state it is standing in rather than the state it offers. */
-        $stateCounts = $this->figures->stateCounts(
-            $this->filters->apply(
-                Note::query()->ownedBy($owner->id),
-                $this->filters->withoutState($filters)
-            )
-        );
 
         $notes = $this->filters->order($query, $filters)->paginate(20)->withQueryString();
 
@@ -70,7 +60,6 @@ class NoteController extends Controller
             'board' => $board,
             'notes' => $notes,
             'figures' => $figures,
-            'stateCounts' => $stateCounts,
             'stateOptions' => NoteFilters::STATE_LABELS,
             'colourOptions' => NoteVocabulary::colours(),
             'periodOptions' => NoteFilters::PERIOD_LABELS,

@@ -6,9 +6,9 @@ use App\Events\ShipmentStatusChanged;
 use App\Models\CashflowAccount;
 use App\Models\CashflowEntry;
 use App\Models\SalesInvoice;
-use App\Models\SavedView;
 use App\Models\Project;
 use App\Models\ProjectProduct;
+use App\Helpers\CommonHelper;
 use App\Helpers\DateRanges;
 use App\Models\Shipment;
 use App\Models\ShipmentAttachment;
@@ -16,9 +16,9 @@ use App\Models\ShipmentCost;
 use App\Models\ShipmentItem;
 use App\Models\ShipmentTrackingHistory;
 use App\Services\ClientPortalNotifier;
-use App\Services\SavedViews;
 use App\Services\ShipmentCostCashflowSync;
 use App\Services\ShipmentCostLedger;
+use App\Services\ShipmentCommentFiles;
 use App\Services\ShipmentDocuments;
 use App\Services\ShipmentDispatchAuthorization;
 use App\Services\ShipmentPartyDirectory;
@@ -27,6 +27,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Str;
@@ -39,13 +40,17 @@ class ShipmentController extends Controller
     /** Ceiling for the bulk sticker sheet — a 60-sticker run is already 8 A4 pages. */
     private const STICKER_SHEET_LIMIT = 60;
 
+    private const SHOW_TABS = [
+        'overview' => 'Overview',
+        'tracking' => 'Tracking',
+        'products' => 'Products & delivery',
+        'costs' => 'Costs',
+        'documents' => 'Documents',
+        'comments' => 'Comments',
+    ];
+
     public function index(Request $request): View
     {
-        // Jumping back into a saved view simply re-runs its filters.
-        if ($savedQuery = $this->resolveSavedView($request)) {
-            return redirect()->route('shipments.index', $savedQuery);
-        }
-
         $search = $request->query('search');
         $status = $request->query('status', 'all');
         $type = $request->query('type', 'all');
@@ -109,7 +114,14 @@ class ShipmentController extends Controller
             'delivered' => Shipment::where('status', Shipment::STATUS_DELIVERED)->count(),
         ];
 
-        $savedViews = app(SavedViews::class);
+        // Validation may return to a filtered page that no longer contains the
+        // submitted shipment. Reopen that exact record, not a different row.
+        $statusModalShipment = null;
+        $oldShipmentId = $request->session()->getOldInput('_list_shipment_id');
+        if ($request->session()->has('errors') && $request->session()->getOldInput('_list_status_modal') === '1'
+            && $request->user()->hasPermission('operations.manage') && is_scalar($oldShipmentId) && ctype_digit((string) $oldShipmentId)) {
+            $statusModalShipment = Shipment::find((int) $oldShipmentId);
+        }
 
         return view('shipments.index', [
             'shipments' => $shipments,
@@ -120,8 +132,7 @@ class ShipmentController extends Controller
             'partyFields' => ShipmentPartyDirectory::PARTIES,
             'partyNames' => $this->partyNames(),
             'attention' => $attention,
-            'attentionCounts' => $this->attentionCounts($request),
-            'savedViews' => $savedViews->forUser(Auth::id(), 'shipments'),
+            'statusModalShipment' => $statusModalShipment,
             'documentTypes' => ShipmentDocuments::labels(),
             'search' => $search,
             'status' => $status,
@@ -166,16 +177,19 @@ class ShipmentController extends Controller
         $items = $data['items'] ?? [];
         unset($data['items'], $data['attachment_photos'], $data['notify_client'], $data['document_type']);
 
-        /* a shipment can be created already delivered: same rule, same default */
+        /* A shipment can be created at a later status; delivery dates still
+           receive the same defaults and validation as status updates. */
         $data = Shipment::withDeliveryDefaults($data);
         $this->assertDeliveryDateAllowed($data['drop_date'] ?? null, $data['pickup_date'] ?? null);
-        if (! empty($data['project_id']) && in_array($data['status'], Shipment::dispatchedStatuses(), true)) {
-            throw ValidationException::withMessages(['status' => 'Save the project shipment in Planning first. Then create or link and confirm its Packaging List before authorizing dispatch.']);
-        }
         $probe = new Shipment(['status' => Shipment::STATUS_PLANNING, 'project_id' => $data['project_id'] ?? null]);
         $this->assertStatusChangeAllowed($probe, $data['status'], ['remarks' => $data['delay_reason'] ?? $data['notes'] ?? null]);
 
-        $shipment = DB::transaction(function () use ($request, $data, $items) {
+        $readinessWarning = null;
+        $balanceWarning = null;
+        $shipment = DB::transaction(function () use ($request, $data, $items, &$readinessWarning, &$balanceWarning) {
+            // Serialize project-product reservations with shipment status writes.
+            $this->lockShipmentProjects([$data['project_id'] ?? null]);
+            app(\App\Services\SalesInvoiceLinkGuard::class)->lockInvoices([$data['sales_invoice_id'] ?? null]);
             $data['shipment_number'] = $data['shipment_number'] ?: $this->makeShipmentNumber();
             $data['show_client_portal'] = $request->boolean('show_client_portal');
             $data['public_token'] = Str::random(48);
@@ -186,17 +200,21 @@ class ShipmentController extends Controller
             $this->storePhotoAttachments($request, $shipment);
             $this->addHistory($shipment, $shipment->status, 'Shipment created', $shipment->from_city ?: $shipment->from_country);
 
+            if ($shipment->project_id && in_array($shipment->status, Shipment::dispatchedStatuses(), true)) {
+                $authorization = app(ShipmentDispatchAuthorization::class);
+                $assessment = $authorization->inspectCurrent($shipment, $authorization->rowsFromShipment($shipment, true), true);
+                $this->assertTrackingAuthorization($assessment);
+                $readinessWarning = $this->dispatchReadinessWarning($shipment, $assessment);
+                $balanceWarning = $this->dispatchBalanceWarning($shipment);
+            }
+
             return $shipment;
         });
 
-        $this->refreshProjectReadiness($shipment);
+        $redirect = redirect()->route('shipments.show', $shipment)
+            ->with('success', 'Shipment created successfully. Create its packaging list from the Packaging Lists module when packing details are ready.');
 
-        $returnTo = app(\App\Services\ProjectWorkflowReturn::class)->from($request);
-        return $returnTo
-            ? redirect()->to($returnTo)->with('success', 'Shipment saved. Workflow sources were recalculated.')
-            : redirect()
-                ->route('shipments.show', $shipment)
-                ->with('success', 'Shipment created successfully. Create its packaging list from the Packaging Lists module when packing details are ready.');
+        return $this->withReadinessWarning($this->withBalanceWarning($redirect, $balanceWarning), $readinessWarning);
     }
 
     public function quickStore(Request $request): RedirectResponse
@@ -237,14 +255,35 @@ class ShipmentController extends Controller
             ->with('success', 'Quick shipment created successfully. Create its packaging list from the Packaging Lists module when needed.');
     }
 
-    public function show(Shipment $shipment): View
+    public function show(Request $request, Shipment $shipment): View
     {
+        $requestedTab = $request->query('tab');
+        $tab = is_string($requestedTab) && array_key_exists($requestedTab, self::SHOW_TABS) ? $requestedTab : 'overview';
+        // Preserve existing entry points from the shipment/project lists and
+        // reopen the same receipt sheet after a failed submission.
+        if ($request->boolean('record_delivery_receipt') || old('delivery_receipt_form')) $tab = 'products';
+        if (old('shipment_comment_form')) $tab = 'comments';
+
         $shipment->load([
             'items.packingAllocations.packagingListItem.carton.packagingList', 'items.deliveryReceiptLines', 'deliveryReceipts.lines.shipmentItem', 'deliveryReceipts.recorder', 'histories', 'attachments', 'client', 'project', 'salesInvoice', 'latestPackagingList',
             'costs.vendor', 'costs.paidAccount',
         ]);
+        $commentsAvailable = Schema::hasTable('shipment_comments') && Schema::hasTable('shipment_comment_attachments');
+        $commentCount = $commentsAvailable ? $shipment->comments()->count() : 0;
+        if ($commentsAvailable && $tab === 'comments') $shipment->load(['comments.creator', 'comments.attachments']);
 
-        return view('shipments.show', $this->formData($shipment));
+        return view('shipments.show', array_merge($this->formData($shipment), [
+            'tabs' => self::SHOW_TABS,
+            'tab' => $tab,
+            'commentsAvailable' => $commentsAvailable,
+            'tabCounts' => [
+                'tracking' => $shipment->histories->count(),
+                'products' => $shipment->items->count(),
+                'costs' => $shipment->costs->count(),
+                'documents' => $shipment->attachments->count(),
+                'comments' => $commentCount,
+            ],
+        ]));
     }
 
     public function edit(Shipment $shipment): View
@@ -256,6 +295,9 @@ class ShipmentController extends Controller
 
     public function update(Request $request, Shipment $shipment): RedirectResponse
     {
+        // A missing collection is not the same as an operator clearing every
+        // row. The editable form sends a marker even when it has no rows.
+        $replaceItems = $request->has('items') || $request->boolean('items_present');
         $data = $this->validatedData($request, $shipment);
         $this->validatePhotoAttachments($request);
         $items = $data['items'] ?? [];
@@ -274,37 +316,50 @@ class ShipmentController extends Controller
             'remarks' => $request->input('delay_reason') ?: $request->input('remarks'),
         ]);
 
-        $dispatchTransition = $shipment->status === Shipment::STATUS_PLANNING
+        $readinessTransition = $shipment->status !== $data['status']
             && in_array($data['status'], Shipment::dispatchedStatuses(), true);
-        $workflow = $shipment->project?->workflow;
-        $evaluation = null;
-        if ($dispatchTransition && $workflow) {
-            $authorizationCandidate = clone $shipment;
-            $authorizationCandidate->status = $data['status'];
-            $evaluation = app(ShipmentDispatchAuthorization::class)->evaluate($authorizationCandidate, $workflow, $items, Auth::id());
-            $evaluation->loadMissing('activeOverride');
-            if (! in_array($evaluation->effectiveResult(), ['passed', 'overridden'], true)) {
-                throw ValidationException::withMessages([
-                    'status' => $evaluation->summary.' Complete the named Packaging List or Project document action, then retry dispatch.',
-                ]);
-            }
-        }
-
+        $dispatchTransition = $shipment->status === Shipment::STATUS_PLANNING && $readinessTransition;
         $oldStatus = $shipment->status;
+        $oldProjectId = (int) $shipment->project_id;
+        $targetProjectId = (int) (array_key_exists('project_id', $data) ? $data['project_id'] : $oldProjectId);
+        $balanceWarning = null;
+        $readinessWarning = null;
 
-        DB::transaction(function () use ($request, $shipment, $data, $items, $oldStatus, $dispatchTransition, $workflow, $evaluation) {
-            $data['show_client_portal'] = $request->boolean('show_client_portal');
-            $shipment->update($data);
-            if ($oldStatus === Shipment::STATUS_PLANNING) {
-                $this->syncItems($shipment, $items);
+        DB::transaction(function () use ($request, $shipment, $data, $items, $replaceItems, $oldStatus, $oldProjectId, $targetProjectId, $dispatchTransition, $readinessTransition, &$balanceWarning, &$readinessWarning) {
+            // Lock both projects in deterministic order if the shipment is reassigned.
+            $this->lockShipmentProjects([$oldProjectId, $targetProjectId]);
+            app(\App\Services\SalesInvoiceLinkGuard::class)->lockInvoices([$data['sales_invoice_id'] ?? null]);
+            $current = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
+            if ($current->status !== $oldStatus || (int) $current->project_id !== $oldProjectId) {
+                throw ValidationException::withMessages(['status' => 'The shipment status or project changed. Refresh the shipment before saving again.']);
             }
-            if ($dispatchTransition && $workflow && $evaluation) {
+            $shipment->setRawAttributes($current->getAttributes(), true);
+            $data['show_client_portal'] = $request->boolean('show_client_portal');
+
+            if ($readinessTransition && $targetProjectId > 0) {
                 $authorization = app(ShipmentDispatchAuthorization::class);
-                $lockedDetails = $authorization->inspect($shipment, $workflow, $authorization->rowsFromShipment($shipment), true);
-                $lockedHash = hash('sha256', json_encode($lockedDetails, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-                if (! hash_equals((string)$evaluation->content_hash, $lockedHash)) {
-                    throw ValidationException::withMessages(['status' => 'Linked Packaging List details changed while dispatch was being authorized. Review the current packing evidence and retry.']);
+                $candidate = clone $shipment;
+                $candidate->fill($data);
+                $candidate->unsetRelation('project');
+                // Inspect the proposed lines without requiring or mutating a
+                // project workflow. Initial product/quantity failures still block;
+                // packing, QC, approval and paperwork findings remain warnings.
+                $rows = $replaceItems
+                    ? array_map(fn ($item) => array_merge($item, ['quantity' => $item['quantity'] ?? 1, 'unit' => $item['unit'] ?? 'pcs']), $items)
+                    : $authorization->rowsFromShipment($shipment, true);
+                $assessment = $authorization->inspectCurrent($candidate, $rows, true);
+                if ($dispatchTransition) {
+                    $this->assertTrackingAuthorization($assessment);
+                    $readinessWarning = $this->dispatchReadinessWarning($candidate, $assessment);
+                    $balanceWarning = $this->dispatchBalanceWarning($candidate);
+                } else {
+                    $readinessWarning = $this->dispatchReadinessWarning($candidate, $assessment, true);
                 }
+            }
+
+            $shipment->update($data);
+            if ($oldStatus === Shipment::STATUS_PLANNING && $replaceItems) {
+                $this->syncItems($shipment, $items);
             }
             $this->storePhotoAttachments($request, $shipment, $request->boolean('is_public'));
 
@@ -317,8 +372,6 @@ class ShipmentController extends Controller
         if ($oldStatus !== $shipment->status) {
             ShipmentStatusChanged::dispatch($shipment->fresh(), $oldStatus);
         }
-        $this->refreshProjectReadiness($shipment->fresh());
-
         $redirect = redirect()
             ->route('shipments.show', $shipment)
             ->with('success', 'Shipment updated successfully.');
@@ -336,32 +389,52 @@ class ShipmentController extends Controller
             }
         }
 
-        return $redirect;
+        return $this->withReadinessWarning($this->withBalanceWarning($redirect, $balanceWarning), $readinessWarning);
     }
 
     public function destroy(Shipment $shipment): RedirectResponse
     {
-        abort_if(in_array($shipment->status, Shipment::dispatchedStatuses(), true), 422, 'A dispatched shipment is an operational audit record. Cancel it before deletion.');
-        abort_if($shipment->deliveryReceipts()->exists(), 422, 'A shipment with immutable delivery receipts cannot be deleted.');
-        $project = $shipment->project;
-        foreach ($shipment->attachments as $attachment) {
-            if ($attachment->file_path) {
-                Storage::disk('public')->delete($attachment->file_path);
+        $publicFiles = [];
+        $privateFiles = [];
+        $project = null;
+        DB::transaction(function () use ($shipment, &$project, &$publicFiles, &$privateFiles) {
+            // Match comment writes: hold the parent before reading its files or
+            // deleting it, and do not remove any files if the DB delete fails.
+            $locked = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->firstOrFail();
+            abort_if(in_array($locked->status, Shipment::dispatchedStatuses(), true), 422, 'A dispatched shipment is an operational audit record. Cancel it before deletion.');
+            abort_if($locked->deliveryReceipts()->exists(), 422, 'A shipment with immutable delivery receipts cannot be deleted.');
+            $project = $locked->project;
+            $publicFiles = $locked->attachments()->lockForUpdate()->pluck('file_path')->filter()->all();
+            if (Schema::hasTable('shipment_comments') && Schema::hasTable('shipment_comment_attachments')) {
+                $privateFiles = DB::table('shipment_comment_attachments as files')
+                    ->join('shipment_comments as comments', 'comments.id', '=', 'files.shipment_comment_id')
+                    ->where('comments.shipment_id', $locked->id)->lockForUpdate()->pluck('files.file_path')->all();
             }
-        }
+            $locked->delete();
+        });
+        if ($publicFiles) Storage::disk('public')->delete($publicFiles);
+        $removed = app(ShipmentCommentFiles::class)->remove($privateFiles);
 
-        $shipment->delete();
-        if ($project?->workflow) {
-            app(\App\Services\ProjectOperationalReadiness::class)->evaluateAll($project->workflow, Auth::id());
-        }
-
-        return redirect()
-            ->route('shipments.index')
-            ->with('success', 'Shipment deleted successfully.');
+        return redirect()->route('shipments.index')->with($removed ? 'success' : 'warning', $removed
+            ? 'Shipment deleted successfully.'
+            : 'Shipment deleted, but some private comment files could not be removed. Please contact an administrator.');
     }
 
     public function storeHistory(Request $request, Shipment $shipment): RedirectResponse
     {
+        $expectedStatus = null;
+        if ($request->input('_list_status_modal') === '1') {
+            // The route-bound record, not an editable hidden field, determines
+            // which shipment is reopened when validation returns to the list.
+            $request->merge(['_list_shipment_id' => (string) $shipment->getKey()]);
+            $expectedStatus = $request->validate([
+                // A legacy status may no longer be in the current options;
+                // it still serves as a valid comparison token.
+                '_expected_status' => ['required', 'string', 'max:30'],
+            ])['_expected_status'];
+            $this->assertListStatusCurrent($shipment, $expectedStatus);
+        }
+
         $data = $this->validatedHistoryData($request);
 
         /* The delivery date belongs to the shipment, not to the history row, so
@@ -399,33 +472,38 @@ class ShipmentController extends Controller
             'remarks' => $data['remarks'] ?? null,
         ]);
 
-        $dispatchTransition = $shipment->status === Shipment::STATUS_PLANNING && in_array($data['status'], Shipment::dispatchedStatuses(), true);
-        $workflow = $shipment->project?->workflow;
-        $dispatchEvaluation = null;
-        if ($dispatchTransition && $workflow) {
-            $authorization = app(ShipmentDispatchAuthorization::class);
-            $candidate = clone $shipment; $candidate->status = $data['status'];
-            $dispatchRows = $authorization->rowsFromShipment($shipment);
-            $dispatchEvaluation = $authorization->evaluate($candidate, $workflow, $dispatchRows, Auth::id());
-            $dispatchEvaluation->loadMissing('activeOverride');
-            if (! in_array($dispatchEvaluation->effectiveResult(), ['passed','overridden'], true)) {
-                throw ValidationException::withMessages(['status' => $dispatchEvaluation->summary.' Complete the named Packaging List or Project document action before dispatch.']);
-            }
-        }
+        $readinessTransition = $shipment->status !== $data['status'] && in_array($data['status'], Shipment::dispatchedStatuses(), true);
+        $dispatchTransition = $shipment->status === Shipment::STATUS_PLANNING && $readinessTransition;
 
         $oldStatus = $shipment->status;
+        $oldProjectId = (int) $shipment->project_id;
         $notify = $request->boolean('notify_client', true);
+        $balanceWarning = null;
+        $readinessWarning = null;
 
-        DB::transaction(function () use ($shipment, $data, $attributes, $oldStatus, $notify, $dispatchTransition, $workflow, $dispatchEvaluation) {
-            if ($dispatchTransition && $workflow && $dispatchEvaluation) {
+        DB::transaction(function () use ($shipment, $data, $attributes, $oldStatus, $oldProjectId, $notify, $dispatchTransition, $readinessTransition, $expectedStatus, &$balanceWarning, &$readinessWarning) {
+            $this->lockShipmentProjects([$oldProjectId]);
+            $current = Shipment::whereKey($shipment->id)->lockForUpdate()->firstOrFail();
+            if ($expectedStatus !== null) $this->assertListStatusCurrent($current, $expectedStatus);
+            if ($current->status !== $oldStatus || (int) $current->project_id !== $oldProjectId) {
+                throw ValidationException::withMessages(['status' => 'The shipment status or project changed. Refresh the shipment before saving again.']);
+            }
+            $shipment->setRawAttributes($current->getAttributes(), true);
+
+            if ($readinessTransition && $oldProjectId > 0) {
                 $authorization = app(ShipmentDispatchAuthorization::class);
-                $candidate = clone $shipment; $candidate->status = $data['status'];
-                $lockedDetails = $authorization->inspect($candidate, $workflow, $authorization->rowsFromShipment($shipment), true);
-                $lockedHash = hash('sha256', json_encode($lockedDetails, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-                if (! hash_equals((string)$dispatchEvaluation->content_hash, $lockedHash)) {
-                    throw ValidationException::withMessages(['status' => 'Linked Packaging List details changed while dispatch was being authorized. Review the current packing evidence and retry.']);
+                $candidate = clone $shipment;
+                $candidate->status = $data['status'];
+                $assessment = $authorization->inspectCurrent($candidate, $authorization->rowsFromShipment($shipment, true), true);
+                if ($dispatchTransition) {
+                    $this->assertTrackingAuthorization($assessment);
+                    $readinessWarning = $this->dispatchReadinessWarning($shipment, $assessment);
+                    $balanceWarning = $this->dispatchBalanceWarning($shipment);
+                } else {
+                    $readinessWarning = $this->dispatchReadinessWarning($shipment, $assessment, true);
                 }
             }
+
             $shipment->histories()->create($data);
             $shipment->update($attributes);
 
@@ -437,8 +515,6 @@ class ShipmentController extends Controller
         if ($oldStatus !== $shipment->status) {
             ShipmentStatusChanged::dispatch($shipment->fresh(), $oldStatus);
         }
-        $this->refreshProjectReadiness($shipment->fresh());
-
         $message = 'Tracking history added successfully.';
 
         if ($wasDefaulted) {
@@ -447,7 +523,23 @@ class ShipmentController extends Controller
                 .' because none was given — edit the shipment to correct it.';
         }
 
-        return back()->with('success', $message);
+        return $this->withReadinessWarning($this->withBalanceWarning(back()->with('success', $message), $balanceWarning), $readinessWarning);
+    }
+
+    /** @return \Illuminate\Support\Collection<int, Project> */
+    private function lockShipmentProjects(array $projectIds): \Illuminate\Support\Collection
+    {
+        $ids = collect($projectIds)->map(fn ($id) => (int) $id)->filter()->unique()->sort()->values()->all();
+        return $ids === [] ? collect() : Project::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+    }
+
+    private function assertListStatusCurrent(Shipment $shipment, string $expectedStatus): void
+    {
+        if ($shipment->status !== $expectedStatus) {
+            throw ValidationException::withMessages([
+                'status' => 'This shipment status changed since you opened the form. Review the current status before saving again.',
+            ]);
+        }
     }
 
     /**
@@ -465,28 +557,86 @@ class ShipmentController extends Controller
             return;
         }
 
-        if ($shipment->status === Shipment::STATUS_PLANNING
-            && in_array($status, Shipment::dispatchedStatuses(), true)
-            && $shipment->project_id) {
-            $workflow = \App\Models\ProjectWorkflow::query()->where('project_id', $shipment->project_id)->first();
-            if ($workflow) {
-                $evaluations = app(\App\Services\ProjectWorkflowGates::class)->evaluateAll($workflow, Auth::id());
-                $dispatchGate = collect($evaluations)->firstWhere('gate_key', \App\Services\ProjectWorkflowGates::GATE_DISPATCH_BALANCE);
-                $dispatchGate?->loadMissing('activeOverride');
-                if (! $dispatchGate || ! in_array($dispatchGate->effectiveResult(), ['passed', 'overridden'], true)) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Shipment pickup is blocked until the complete Proforma balance is received or a manager records a current workflow override.',
-                    ]);
-                }
-            }
-        }
-
         if (in_array($status, [Shipment::STATUS_CUSTOM_HOLD, Shipment::STATUS_DELAYED], true)
             && trim((string) ($context['remarks'] ?? '')) === '') {
             throw ValidationException::withMessages([
                 'remarks' => 'Add a remark explaining why the shipment is on hold or delayed.',
             ]);
         }
+    }
+
+    /** Product identity and positive quantities remain hard checks for every present line at first dispatch. */
+    private function assertTrackingAuthorization(array $assessment): void
+    {
+        $blockingIssues = (array) ($assessment['blocking_issues'] ?? []);
+        if ($blockingIssues !== []) {
+            throw ValidationException::withMessages([
+                'status' => implode(' ', $blockingIssues).' Review the shipment product and quantity before trying again.',
+            ]);
+        }
+    }
+
+    /** @return array{message: string, issues: array}|null */
+    private function dispatchReadinessWarning(Shipment $shipment, array $assessment, bool $includeBlocking = false): ?array
+    {
+        $issues = (array) ($assessment['warnings'] ?? []);
+        if ($includeBlocking) {
+            $issues = array_values(array_unique(array_merge($issues, (array) ($assessment['blocking_issues'] ?? []))));
+        }
+        if ($issues === []) return null;
+
+        return ['message' => 'Shipment '.$shipment->shipment_number.' was saved with outstanding dispatch checks. Please follow up on these items.',
+            'issues' => $issues];
+    }
+
+    /** @param array{message: string, issues: array}|null $warning */
+    private function withReadinessWarning(RedirectResponse $redirect, ?array $warning): RedirectResponse
+    {
+        return $warning === null ? $redirect : $redirect->with('shipment_readiness_warning', $warning);
+    }
+
+    /**
+     * A shipment can proceed without workflow documents, but its current
+     * project receivables remain visible as an advisory to Operations/Accounts.
+     * The closure snapshot reads current invoices and ledger allocations only;
+     * it does not write or recalculate any workflow state.
+     *
+     * @return array{message: string, detail: ?string}|null
+     */
+    private function dispatchBalanceWarning(Shipment $shipment): ?array
+    {
+        if (! $shipment->project_id) return null;
+        $project = Project::query()->find((int) $shipment->project_id);
+        if (! $project) return null;
+
+        $snapshot = app(\App\Services\ProjectFinancialClosure::class)->snapshot($project, true);
+        $openReceivables = collect($snapshot['receivables'] ?? [])
+            ->filter(fn ($row) => (float) ($row['outstanding'] ?? 0) >= 0.001);
+        if ($openReceivables->isEmpty()) return null;
+
+        $canViewFinancials = Auth::user()?->hasPermission('sales.view') || Auth::user()?->hasPermission('projects.view');
+        $detail = null;
+        if ($canViewFinancials) {
+            $detail = $openReceivables->groupBy('currency')->map(fn ($rows, $currency) =>
+                CommonHelper::amount((float) $rows->sum('outstanding'), (string) $currency)
+            )->values()->implode(' · ');
+        }
+
+        return [
+            'message' => 'Shipment '.$shipment->shipment_number.' was saved while project receivables remain outstanding. Please follow up with Accounts; the balances remain due.',
+            'detail' => $detail,
+        ];
+    }
+
+    /** @param array{message: string, detail: ?string}|null $warning */
+    private function withBalanceWarning(RedirectResponse $redirect, ?array $warning): RedirectResponse
+    {
+        if ($warning !== null) {
+            $redirect->with('shipment_balance_warning', $warning['message']);
+            if ($warning['detail'] !== null) $redirect->with('shipment_balance_warning_detail', $warning['detail']);
+        }
+
+        return $redirect;
     }
 
     /**
@@ -500,7 +650,7 @@ class ShipmentController extends Controller
         }
 
         $label = $shipment->statusLabel();
-        $url = route('shipments.publicTrack', $shipment->public_token);
+        $url = \App\Services\PublicShareLinks::url($shipment);
 
         app(ClientPortalNotifier::class)->notifyClient(
             (int) $shipment->client_id,
@@ -520,23 +670,43 @@ class ShipmentController extends Controller
         $data['event_time'] = $data['event_time'] ?? $history->event_time ?? now();
         $data['is_public'] = $request->boolean('is_public');
 
-        DB::transaction(function () use ($history, $data) {
+        $warnings = DB::transaction(function () use ($history, $data) {
+            $shipment = $this->lockHistoryShipment($history);
+            $history = ShipmentTrackingHistory::query()->whereKey($history->id)->lockForUpdate()->firstOrFail();
             $history->update($data);
-            $this->syncShipmentStatusFromLatestHistory($history->shipment);
+
+            return $this->syncShipmentStatusFromLatestHistory($shipment);
         });
 
-        return back()->with('success', 'Tracking history updated successfully.');
+        return $this->withReadinessWarning($this->withBalanceWarning(back()->with('success', 'Tracking history updated successfully.'), $warnings['balance']), $warnings['readiness']);
     }
 
     public function destroyHistory(ShipmentTrackingHistory $history): RedirectResponse
     {
-        DB::transaction(function () use ($history) {
-            $shipment = $history->shipment;
+        $warnings = DB::transaction(function () use ($history) {
+            $shipment = $this->lockHistoryShipment($history);
+            $history = ShipmentTrackingHistory::query()->whereKey($history->id)->lockForUpdate()->firstOrFail();
             $history->delete();
-            $this->syncShipmentStatusFromLatestHistory($shipment);
+
+            return $this->syncShipmentStatusFromLatestHistory($shipment);
         });
 
-        return back()->with('success', 'Tracking history deleted successfully.');
+        return $this->withReadinessWarning($this->withBalanceWarning(back()->with('success', 'Tracking history deleted successfully.'), $warnings['balance']), $warnings['readiness']);
+    }
+
+    /** Follow the project-before-shipment lock order used by dispatch writes. */
+    private function lockHistoryShipment(ShipmentTrackingHistory $history): ?Shipment
+    {
+        $shipment = $history->shipment;
+        if (! $shipment) return null;
+        $projects = $this->lockShipmentProjects([$shipment->project_id]);
+        $locked = Shipment::query()->whereKey($shipment->id)->lockForUpdate()->first();
+        if ($locked && (int) $locked->project_id !== (int) $shipment->project_id) {
+            throw ValidationException::withMessages(['status' => 'The shipment project changed. Refresh the tracking history and retry.']);
+        }
+        if ($locked) $locked->setRelation('project', $projects->get((int) $locked->project_id));
+
+        return $locked;
     }
 
     public function storeAttachment(Request $request, Shipment $shipment): RedirectResponse
@@ -551,7 +721,9 @@ class ShipmentController extends Controller
 
         $this->storePhotoAttachments($request, $shipment, $request->boolean('is_public'));
 
-        return redirect()->route('shipments.show', $shipment)->withFragment('shipmentAttachments')
+        $parameters = ['shipment' => $shipment];
+        if ($request->input('_shipment_tab') === 'documents') $parameters['tab'] = 'documents';
+        return redirect()->route('shipments.show', $parameters)->withFragment('shipmentAttachments')
             ->with('success', 'Shipment attachments uploaded successfully.');
     }
 
@@ -625,23 +797,40 @@ class ShipmentController extends Controller
         }
     }
 
-    private function syncShipmentStatusFromLatestHistory(?Shipment $shipment): void
+    /** @return array{balance: ?array, readiness: ?array} */
+    private function syncShipmentStatusFromLatestHistory(?Shipment $shipment): array
     {
-        if (! $shipment) {
-            return;
+        $warnings = ['balance' => null, 'readiness' => null];
+        if (! $shipment) return $warnings;
+
+        // Derive the live status from the latest committed history under the
+        // shipment lock; workflow rows are not a prerequisite for dispatch.
+        $latestHistory = $shipment->histories()->lockForUpdate()->first();
+        if (! $latestHistory) return $warnings;
+
+        $this->assertStatusChangeAllowed($shipment, $latestHistory->status, ['remarks' => $latestHistory->remarks]);
+        $readinessTransition = $shipment->status !== $latestHistory->status
+            && in_array($latestHistory->status, Shipment::dispatchedStatuses(), true);
+        $dispatchTransition = $shipment->status === Shipment::STATUS_PLANNING && $readinessTransition;
+        if ($readinessTransition && $shipment->project_id) {
+            $authorization = app(ShipmentDispatchAuthorization::class);
+            $candidate = clone $shipment;
+            $candidate->status = $latestHistory->status;
+            $assessment = $authorization->inspectCurrent($candidate, $authorization->rowsFromShipment($shipment, true), true);
+            if ($dispatchTransition) {
+                $this->assertTrackingAuthorization($assessment);
+                $warnings['readiness'] = $this->dispatchReadinessWarning($shipment, $assessment);
+                $warnings['balance'] = $this->dispatchBalanceWarning($shipment);
+            } else {
+                $warnings['readiness'] = $this->dispatchReadinessWarning($shipment, $assessment, true);
+            }
         }
 
-        $latestHistory = $shipment->histories()->first();
+        /* The status is derived from history here, so the delivery default
+           has to follow it: a history edit can make the row delivered. */
+        $shipment->update(Shipment::withDeliveryDefaults(['status' => $latestHistory->status], $shipment));
 
-        if ($latestHistory) {
-            $this->assertStatusChangeAllowed($shipment, $latestHistory->status, ['remarks' => $latestHistory->remarks]);
-            /* the status is derived from history here, so the delivery default
-               has to follow it: a history edit can make the row delivered */
-            $shipment->update(Shipment::withDeliveryDefaults(
-                ['status' => $latestHistory->status],
-                $shipment
-            ));
-        }
+        return $warnings;
     }
 
     public function publicTrack(string $token): View
@@ -663,9 +852,33 @@ class ShipmentController extends Controller
 
     private function validatedData(Request $request, ?Shipment $shipment = null): array
     {
+        $items = $request->input('items', []);
+        if (! is_array($items)) {
+            throw ValidationException::withMessages(['items' => 'Shipment lines must be a list of items.']);
+        }
+        foreach ($items as $index => $item) {
+            if (! is_array($item)) {
+                throw ValidationException::withMessages(['items.'.$index => 'Each shipment line must be an item.']);
+            }
+        }
+
+        // Ignore only genuinely empty form-template rows. A partially entered
+        // line must produce an error rather than disappear when syncItems replaces
+        // the existing shipment lines.
         $request->merge([
-            'items' => collect($request->input('items', []))
-                ->filter(fn ($item) => filled($item['project_product_id'] ?? null) || filled($item['product_name'] ?? null))
+            'items' => collect($items)
+                ->filter(function (array $item): bool {
+                    foreach (['project_product_id', 'product_name', 'sku', 'hs_code', 'declared_value', 'net_weight', 'gross_weight', 'description'] as $field) {
+                        if (filled($item[$field] ?? null)) return true;
+                    }
+                    $quantity = $item['quantity'] ?? null;
+                    if (filled($quantity) && (! is_numeric($quantity) || (float) $quantity !== 1.0)) return true;
+                    if (filled($item['unit'] ?? null) && $item['unit'] !== 'pcs') return true;
+                    // A new row's dropdown defaults to INR even when the
+                    // shipment uses another currency; that alone is not data.
+                    $currency = $item['currency'] ?? null;
+                    return filled($currency) && ! in_array($currency, ['INR', 'RMB', 'USD'], true);
+                })
                 ->values()
                 ->all(),
         ]);
@@ -713,31 +926,34 @@ class ShipmentController extends Controller
             'delay_reason' => ['nullable', 'string', 'max:60'],
             'sales_invoice_id' => ['nullable', 'integer'],
             'notify_client' => ['nullable', 'boolean'],
-            'shipment_cost' => ['nullable', 'numeric', 'min:0'],
+            // Match the actual DECIMAL and unsigned integer storage limits;
+            // reject excess precision instead of depending on MySQL rounding.
+            'shipment_cost' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99', 'decimal:0,2'],
             'currency' => ['required', 'in:INR,RMB,USD'],
             'cost_borne_by' => ['required', 'in:shipper,receiver,misspack'],
-            'package_count' => ['nullable', 'integer', 'min:0'],
-            'gross_weight' => ['nullable', 'numeric', 'min:0'],
-            'chargeable_weight' => ['nullable', 'numeric', 'min:0'],
+            'package_count' => ['nullable', 'integer', 'min:0', 'max:4294967295'],
+            'gross_weight' => ['nullable', 'numeric', 'min:0', 'max:999999999.999', 'decimal:0,3'],
+            'chargeable_weight' => ['nullable', 'numeric', 'min:0', 'max:999999999.999', 'decimal:0,3'],
             'notes' => ['nullable', 'string'],
 
             'attachment_photos' => ['nullable', 'array'],
             'attachment_photos.*' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp,gif', 'max:8192'],
 
             'items' => ['nullable', 'array'],
-            'items.*.project_product_id' => [Rule::requiredIf(fn () => filled($request->input('project_id'))), 'nullable', Rule::exists('project_products', 'id')->where(fn ($query) => $query->where('project_id', $request->input('project_id')))],
-            'items.*.product_name' => ['nullable', 'string', 'max:255'],
+            // A project shipment may include manually entered lines outside
+            // the project's product catalogue; any chosen link stays scoped.
+            'items.*.project_product_id' => ['bail', 'nullable', 'integer', Rule::exists('project_products', 'id')->where(fn ($query) => $query->where('project_id', $request->input('project_id')))],
+            'items.*.product_name' => ['required', 'string', 'max:255'],
             'items.*.sku' => ['nullable', 'string', 'max:255'],
             'items.*.hs_code' => ['nullable', 'string', 'max:255'],
-            'items.*.quantity' => ['nullable', 'numeric', 'min:0'],
+            'items.*.quantity' => ['nullable', 'numeric', 'min:0', 'max:999999999.999', 'decimal:0,3'],
             'items.*.unit' => ['nullable', 'string', 'max:30'],
-            'items.*.declared_value' => ['nullable', 'numeric', 'min:0'],
+            'items.*.declared_value' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99', 'decimal:0,2'],
             'items.*.currency' => ['nullable', 'in:INR,RMB,USD'],
-            'items.*.net_weight' => ['nullable', 'numeric', 'min:0'],
-            'items.*.gross_weight' => ['nullable', 'numeric', 'min:0'],
+            'items.*.net_weight' => ['nullable', 'numeric', 'min:0', 'max:999999999.999', 'decimal:0,3'],
+            'items.*.gross_weight' => ['nullable', 'numeric', 'min:0', 'max:999999999.999', 'decimal:0,3'],
             'items.*.description' => ['nullable', 'string'],
         ], [
-            'items.*.project_product_id.required' => 'Select the matching project product for each shipment line.',
             'items.*.project_product_id.exists' => 'A selected product does not belong to this project. Choose it again.',
         ], [
             'items.*.project_product_id' => 'shipment product',
@@ -875,33 +1091,6 @@ class ShipmentController extends Controller
         $field = $directory->normaliseField($request->query('field'));
 
         return response()->json($directory->payload($field, $request->query('name')));
-    }
-
-    /**
-     * From / To names already used, for the form and quick-create datalists.
-     */
-    /**
-     * Save the filter set currently on screen as a named view.
-     */
-    public function storeSavedView(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:60'],
-            'is_shared' => ['nullable', 'boolean'],
-        ]);
-
-        app(SavedViews::class)->save(Auth::id(), 'shipments', $data['name'], $request->query(), $request->boolean('is_shared'));
-
-        return back()->with('success', 'View "'.$data['name'].'" saved.');
-    }
-
-    public function destroySavedView(SavedView $savedView): RedirectResponse
-    {
-        abort_unless((int) $savedView->user_id === (int) Auth::id(), 403);
-
-        app(SavedViews::class)->delete((int) Auth::id(), (int) $savedView->id);
-
-        return back()->with('success', 'Saved view removed.');
     }
 
     /**
@@ -1154,30 +1343,6 @@ class ShipmentController extends Controller
      * The list query shared by the index, its counters and its money totals,
      * so a new filter only has to be added in one place.
      */
-    /**
-     * When the request carries ?saved_view=ID, the saved query is what should
-     * be rendered — this turns it back into the URL the list already speaks.
-     *
-     * @return array<string, string>
-     */
-    private function resolveSavedView(Request $request): array
-    {
-        $id = (int) $request->query('saved_view', 0);
-
-        if (! $id) {
-            return [];
-        }
-
-        $view = SavedView::query()
-            ->where('module', 'shipments')
-            ->where(function ($query) {
-                $query->where('user_id', Auth::id())->orWhere('is_shared', true);
-            })
-            ->find($id);
-
-        return $view ? app(SavedViews::class)->queryFor($view) : [];
-    }
-
     private function filteredQuery(Request $request, bool $withAttention = true)
     {
         $search = $request->query('search');
@@ -1195,23 +1360,6 @@ class ShipmentController extends Controller
             ->when($fromDate, fn ($q) => $q->whereDate('pickup_date', '>=', $fromDate))
             ->when($toDate, fn ($q) => $q->whereDate('pickup_date', '<=', $toDate))
             ->when($withAttention, fn ($q) => $q->attention($request->query('attention')));
-    }
-
-    /**
-     * How many shipments sit behind each "needs attention" chip, using the
-     * filters already on screen — so the counts never lie about the list.
-     *
-     * @return array<string, int>
-     */
-    private function attentionCounts(Request $request): array
-    {
-        $counts = [];
-
-        foreach (['needs_attention', 'overdue', 'due_soon', 'hold', 'docs_pending', 'eway_expiring'] as $type) {
-            $counts[$type] = $this->filteredQuery($request, false)->attention($type)->count();
-        }
-
-        return $counts;
     }
 
     /**
@@ -1242,25 +1390,6 @@ class ShipmentController extends Controller
             ->sum('shipment_cost');
 
         return round($inr + $legacyInr, 2);
-    }
-
-    private function refreshProjectReadiness(Shipment $shipment): void
-    {
-        if ($workflow = $shipment->project?->workflow) {
-            app(\App\Services\ProjectOperationalReadiness::class)->evaluateAll($workflow, Auth::id());
-            if ($shipment->status === Shipment::STATUS_PLANNING) {
-                $authorization = app(ShipmentDispatchAuthorization::class);
-                $authorization->evaluate($shipment, $workflow, $authorization->rowsFromShipment($shipment), Auth::id());
-            }
-        }
-    }
-
-    private function dispatchAuthorizationEvaluation(Shipment $shipment): ?\App\Models\ProjectGateEvaluation
-    {
-        $workflow = $shipment->project?->workflow;
-        if (! $shipment->exists || ! $workflow) return null;
-        $evaluation = $workflow->evaluations()->where('gate_key', ShipmentDispatchAuthorization::GATE_KEY)->with('activeOverride.approver')->latest('evaluated_at')->latest('id')->first();
-        return (int)data_get($evaluation?->details, 'shipment_id') === (int)$shipment->id ? $evaluation : null;
     }
 
     private function projectShipmentItemDefaults(Project $project): \Illuminate\Support\Collection
@@ -1320,7 +1449,6 @@ class ShipmentController extends Controller
             'invoiceOptions' => $this->invoiceOptions($shipment),
             'projectProductOptions' => $productOptions,
             'shipmentItemsFrozen' => $shipment->exists && $shipment->status !== Shipment::STATUS_PLANNING,
-            'dispatchAuthorizationEvaluation' => $this->dispatchAuthorizationEvaluation($shipment),
             'paymentModeOptions' => CashflowEntry::paymentModeOptions(),
             'paidAccounts' => $this->paidAccounts(),
             /* the rate each currency was last billed at — offered as the

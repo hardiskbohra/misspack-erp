@@ -2,9 +2,24 @@
 
 @section('page-title', 'Cashflow Management')
 
+@php
+    $topbarFilterCount = collect($appliedFilters)
+        ->reject(fn ($chip) => in_array($chip['query'], ['date_from', 'date_to'], true))
+        ->count() + ((filled($dateFrom) || filled($dateTo)) ? 1 : 0);
+@endphp
+
 {{-- The page's primary action lives in the header, so it stays reachable
      however far the list scrolls. --}}
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="cashflowFiltersForm"
+        drawer="cashflowFiltersDrawer"
+        :count="$topbarFilterCount"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search particular, invoice, bank reference, party..."
+        search-label="Search cashflow entries" />
     {{-- The ledger's primary action stays in the header, with the module's other
          destinations beside it: the detailed form, the account an entry lands
          in, and the two module pages that have no other way in. --}}
@@ -24,12 +39,8 @@
 @endpush
 
 @php
-    /* The strip below is drawn from the module's filter vocabulary
-       (App\Services\CashflowFilters): every dimension that narrowed the query
-       arrives here as a chip with the name it filtered by, whether it came
-       from a control on this page, a saved view, or a report cell the operator
-       clicked to see the rows behind a total. The date pair is one filter and
-       keeps its own chip (it names a period, not a value). */
+    /* The applied-filter summary uses the module's vocabulary, including
+       criteria that arrived through a link or a report drill-down. */
     $appliedChips = collect($appliedFilters)
         ->reject(fn ($chip) => in_array($chip['query'], ['date_from', 'date_to'], true))
         ->map(function ($chip) use ($appliedFilterLabels) {
@@ -44,70 +55,25 @@
        and the same list decides that, so the two can never disagree. */
     $filtersActive = $appliedChips->isNotEmpty() || filled($dateFrom) || filled($dateTo);
 
-    /* The quick-view chips are filters too: clicking one replaces the chip
-       dimension it owns and keeps everything else. */
-    $chipBase = collect(request()->except([
-        'transaction_type', 'accounting_status', 'date_from', 'date_to', 'documents', 'page', 'saved_view',
-    ]))->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-
-    /* The period chips are the shared ranges (App\Helpers\DateRanges): the
-       label, the range behind the link, the count from the controller and the
-       lit state here all read the same keys, so a chip can never claim a month
-       its link does not filter by. */
-    $chipActive = [
-        'credit' => $transactionType === 'credit',
-        'debit' => $transactionType === 'debit',
-        'pending' => $accountingStatus === 'pending',
-        'missing_documents' => $documents === 'missing',
-    ];
-    foreach ($dateRanges as $rangeKey => $range) {
-        $chipActive[$rangeKey] = $activeRange === $rangeKey;
-    }
-    $chipActive['all'] = ! array_filter($chipActive);
-
     /* One URL per removable filter: everything else stays, 'page' restarts (a
-       filter change is a new list) and 'saved_view' is dropped because the
-       result is no longer that view. */
+       filter change is a new list) and the result starts on its first page. */
     $chipUrl = function (string $key) {
-        $keep = collect(request()->except([$key, 'page', 'saved_view']))
+        $keep = collect(request()->except([$key, 'page']))
             ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
 
         return route('cashflows.index', $keep->all());
     };
 
-    /* The period is one filter, so its chip removes both ends in one click. */
-    $dateUrl = route('cashflows.index', collect(request()->except(['date_from', 'date_to', 'page', 'saved_view']))
+    /* The date pair is one filter, so removing it clears both bounds. */
+    $dateUrl = route('cashflows.index', collect(request()->except(['date_from', 'date_to', 'page']))
         ->reject(fn ($value) => $value === null || $value === '' || $value === 'all')
         ->all());
 
-    /* The list reads as a statement, so it is grouped by when it happened:
-       today, yesterday, the rest of this month, and everything older. The
-       rows are already in date order, so a divider only has to mark the
-       change. */
-    $dateBucket = function ($date) use ($dateRanges) {
-        if (! $date) {
-            return 'Undated';
-        }
-
-        $day = $date->toDateString();
-        $today = \Illuminate\Support\Carbon::now()->toDateString();
-
-        if ($day === $today) {
-            return 'Today';
-        }
-
-        if ($day === \Illuminate\Support\Carbon::now()->subDay()->toDateString()) {
-            return 'Yesterday';
-        }
-
-        return $day >= $dateRanges['this_month']['from'] ? 'Earlier this month' : 'Older entries';
-    };
-
-    /* How many rows each divider covers, counted once — a paginator's
-       filter() would rewrite the page itself. */
+    /* The controller supplies date groups from one office-day snapshot. The
+       rows are already sorted, and divider counts cover this page only. */
     $bucketCounts = [];
     foreach ($entries as $row) {
-        $key = $dateBucket($row->entry_date);
+        $key = $dateGroups->label($row->entry_date);
         $bucketCounts[$key] = ($bucketCounts[$key] ?? 0) + 1;
     }
 @endphp
@@ -158,88 +124,32 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
-        @php($baseFilters = request()->except(['page', 'saved_view']))
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $chipActive['all'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.index', $chipBase->all()) }}">All entries</a>
-                <a class="master-list-chip {{ $chipActive['credit'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.index', $chipBase->all() + ['transaction_type' => 'credit']) }}">
-                    Credit <span class="master-list-chip-count">{{ $chipCounts['credit'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['debit'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.index', $chipBase->all() + ['transaction_type' => 'debit']) }}">
-                    Debit <span class="master-list-chip-count">{{ $chipCounts['debit'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['pending'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.index', $chipBase->all() + ['accounting_status' => 'pending']) }}">
-                    Pending <span class="master-list-chip-count">{{ $chipCounts['pending'] }}</span>
-                </a>
-                {{-- The periods read left to right, nearest first — the same
-                     four ranges every list gets from App\Helpers\DateRanges.
-                     Each one is a closed range, so the strip below can name it
-                     and clear both ends in one click. --}}
-                {{-- The month-end question is "what has no bill yet", so it is
-                     a filter like any other: the count comes from the same
-                     query as the rows, and the archive is one link away. --}}
-                <a class="master-list-chip {{ $chipActive['missing_documents'] ? 'is-active' : '' }}"
-                    href="{{ route('cashflows.index', $chipBase->all() + ['documents' => 'missing']) }}">
-                    Missing documents <span class="master-list-chip-count">{{ $chipCounts['missing_documents'] ?? 0 }}</span>
-                </a>
-                @foreach ($dateRanges as $rangeKey => $range)
-                    <a class="master-list-chip {{ $chipActive[$rangeKey] ? 'is-active' : '' }}"
-                        href="{{ route('cashflows.index', $chipBase->all() + ['date_from' => $range['from'], 'date_to' => $range['to']]) }}">
-                        {{ $dateRangeLabels[$rangeKey] }}
-                        <span class="master-list-chip-count">{{ $chipCounts[$rangeKey] ?? 0 }}</span>
-                    </a>
-                @endforeach
-            </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
 
-            <div class="master-list-saved">
-                @foreach ($savedViews as $view)
-                    <span class="master-list-saved-chip">
-                        <a href="{{ route('cashflows.index', ['saved_view' => $view->id]) }}"
-                            title="{{ $view->is_shared ? 'Shared view' : 'Your view' }}">{{ $view->name }}</a>
-                        @if ((int) $view->user_id === (int) auth()->id())
-                            <form method="POST" action="{{ route('cashflows.saved-views.destroy', $view) }}">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" title="Remove saved view">&times;</button>
-                            </form>
-                        @endif
-                    </span>
-                @endforeach
-                <button type="button" class="master-btn master-btn-soft master-btn-sm" id="toggleSaveView">☆ Save this view</button>
-                <form method="POST" action="{{ route('cashflows.saved-views.store', $baseFilters) }}" class="master-list-save-view" id="saveViewForm" hidden>
-                    @csrf
-                    <input class="master-input" name="name" placeholder="View name" maxlength="60" aria-label="Saved view name" required>
-                    <label class="master-check"><input type="checkbox" name="is_shared" value="1"> Share</label>
-                    <button class="master-btn master-btn-primary master-btn-sm">Save</button>
-                </form>
-            </div>
-        </div>
 
-        <form method="GET" action="{{ route('cashflows.index') }}">
-            {{-- The chips own credit/debit and the missing-documents view, so the
-                 form carries them through an Apply action without duplicating them. --}}
-            <input type="hidden" name="transaction_type" value="{{ $transactionType ?: 'all' }}">
-            <input type="hidden" name="documents" value="{{ $documents ?? 'all' }}">
+        <form id="cashflowFiltersForm" method="GET" action="{{ route('cashflows.index') }}">
 
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="search" value="{{ $search }}"
-                        placeholder="Search particular, invoice, bank reference, party..." aria-label="Search cashflow entries">
-                </div>
-                <x-filter-trigger drawer="cashflowFiltersDrawer"
-                    :count="$appliedChips->count() + ((filled($dateFrom) || filled($dateTo)) ? 1 : 0)" />
-            </div>
             <x-drawer id="cashflowFiltersDrawer" title="Filter cashflow entries" eyebrow="Cashflow filters"
                 subtitle="Narrow ledger entries by account, accounting status, or date." size="medium">
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Ledger details</h3>
                     <div class="core-drawer-fields">
+                        <div class="master-field">
+                            <label class="master-label" for="cashflowFilterDirection">Money in / out</label>
+                            <select class="master-select" id="cashflowFilterDirection" name="transaction_type">
+                                <option value="all" @selected($transactionType === 'all')>All entries</option>
+                                <option value="credit" @selected($transactionType === 'credit')>Credit</option>
+                                <option value="debit" @selected($transactionType === 'debit')>Debit</option>
+                            </select>
+                        </div>
+                        <div class="master-field">
+                            <label class="master-label" for="cashflowFilterDocuments">Documents</label>
+                            <select class="master-select" id="cashflowFilterDocuments" name="documents">
+                                <option value="all" @selected($documents === 'all')>Any document status</option>
+                                <option value="missing" @selected($documents === 'missing')>Missing documents</option>
+                                <option value="attached" @selected($documents === 'attached')>Documents attached</option>
+                            </select>
+                        </div>
                         <div class="master-field">
                             <label class="master-label" for="cashflowFilterAccount">Account</label>
                             <select class="master-select" id="cashflowFilterAccount" name="account_id" aria-label="Filter by account">
@@ -279,9 +189,8 @@
                 </x-slot:footer>
             </x-drawer>
 
-            {{-- What is actually filtering, one removable chip each — including
-                 filters that arrived from a saved view or a URL and therefore
-                 have no visible control above. --}}
+            {{-- Show every active criterion, including filters that arrived from
+                 a link or a report drill-down. --}}
             @if ($filtersActive)
                 <div class="master-list-applied">
                     <span class="master-list-applied-title">Filtered by</span>
@@ -299,9 +208,8 @@
                     @if (filled($dateFrom) || filled($dateTo))
                         <span class="master-list-applied-chip">
                             <span class="master-list-applied-key">{{ $activeRange ? 'Period' : 'Dates' }}</span>
-                            {{-- a chip's own range is named, not spelled out: the
-                                 operator picked "Last month", so that is what is
-                                 filtering the list --}}
+                            {{-- A known date range uses its shared label; otherwise
+                                 show the explicit bounds. --}}
                             <span class="master-list-applied-value">
                                 @if ($activeRange)
                                     {{ $dateRangeLabels[$activeRange] }}
@@ -324,9 +232,8 @@
 
     <div class="master-card master-table-card master-card--flat">
         <div class="master-list-toolbar">
-            <p class="master-list-hint"
-                title="Newest entry date on top; entries on the same day keep the order they were entered in. The list is grouped by when it happened.">
-                Newest first &middot; grouped by day
+            <p class="master-list-hint" title="Entries are grouped by date; divider counts are for this page.">
+                {{ request()->query('sort') === 'oldest' ? 'Oldest' : 'Newest' }} first &middot; grouped by date
             </p>
 
             {{-- The right-hand end of the toolbar is the shared slot every
@@ -373,7 +280,7 @@
                 <tbody>
                     @php($lastBucket = null)
                     @forelse($entries as $entry)
-                        @php($bucket = $dateBucket($entry->entry_date))
+                        @php($bucket = $dateGroups->label($entry->entry_date))
                         @if ($bucket !== $lastBucket)
                             @php($lastBucket = $bucket)
                             <tr class="master-list-group">
@@ -383,7 +290,7 @@
                                 <td colspan="9">
                                     <div class="master-list-group-inner">
                                         <span>{{ $bucket }}</span>
-                                        <span class="master-list-group-count">{{ $bucketCounts[$bucket] ?? 0 }}</span>
+                                        <span class="master-list-group-count" title="Entries in this group on this page">{{ $bucketCounts[$bucket] ?? 0 }}</span>
                                     </div>
                                 </td>
                             </tr>
@@ -509,7 +416,7 @@
                                     </p>
                                     <p class="master-list-empty-text">
                                         {{ $filtersActive
-                                            ? 'Adjust the search or the filters above — the counts on each chip show what is available.'
+                                            ? 'Adjust the search or filters above to widen the ledger.'
                                             : 'Record the first bank statement entry to start the ledger.' }}
                                     </p>
                                     <div class="master-list-empty-actions">
@@ -613,7 +520,7 @@
                         </div>
                         <div class="master-field">
                             <label class="master-label" for="quickAmount">Amount <span class="master-required" aria-hidden="true">*</span></label>
-                            <input class="master-input" id="quickAmount" type="number" step="0.01" min="0" name="amount"
+                            <input class="master-input" id="quickAmount" type="number" step="0.001" min="0" name="amount"
                                 value="{{ old('amount') }}" required>
                             @error('amount')<p class="master-error">{{ $message }}</p>@enderror
                         </div>
@@ -796,7 +703,7 @@
                         </div>
                         <div class="master-field">
                             <label class="master-label" for="accountOpening">Opening Balance</label>
-                            <input class="master-input" id="accountOpening" type="number" step="0.01" name="opening_balance"
+                            <input class="master-input" id="accountOpening" type="number" step="0.001" name="opening_balance"
                                 value="{{ old('opening_balance', '0') }}">
                         </div>
                         <div class="master-field">

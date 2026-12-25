@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 /**
  * Everything the register can be narrowed by, in one place.
  *
- * The register's figures, its chip counts, its table, its export and the
+ * The register's figures, its table, its export and the
  * depreciation report are all this one builder or a clone of it, so "In use" has
  * to mean the same thing to every one of them; a filter is exactly where that
  * agreement breaks. The keys and the words live here, the SQL is asked of the
@@ -25,11 +25,10 @@ use Illuminate\Http\Request;
  *     to compute every asset's depreciation before it could order the page is a
  *     register that dies at a thousand assets. The drawer offers the four, and
  *     the register's own figures answer the fifth question;
- *   - **the attention filters are the compliance ones** — warranty running out,
- *     insurance cover expired, nobody having laid hands on the asset in a year,
- *     and a service that has come due. Those are the readings the office acts on,
- *     so they are filters rather than numbers buried in a report, and the count
- *     printed beside each one is that same filter run as a count.
+ *   - **the drawer exposes the compliance criteria** — warranty running out,
+ *     nobody having laid hands on the asset in a year, and a service that has
+ *     come due. Their read-only summary counts use the same scopes as the drawer
+ *     where one exists; the separate insurance reading has no matching filter.
  */
 class AssetFilters
 {
@@ -84,14 +83,15 @@ class AssetFilters
         'recent' => 'Verified within a year',
     ];
 
-    /** The words the "Filtered by" strip wears. */
-    /** The service diary, as a filter — the chip the repair log's count links to. */
+    /** The drawer: the service diary, 60 days out. */
     public const SERVICE_LABELS = [
         'any' => 'Any service state',
         'due' => 'Service due (60 days)',
     ];
 
     public const LABELS = [
+        'q' => 'Search',
+        'status' => 'Status',
         'category' => 'Class',
         'location' => 'Location',
         'department' => 'Department',
@@ -178,15 +178,9 @@ class AssetFilters
         return $query;
     }
 
-    /** The same filters read as if no state chip were selected. */
-    public function withoutStatus(array $filters): array
-    {
-        return array_merge($filters, ['status' => 'everything']);
-    }
-
     /**
-     * The chips the "Filtered by" strip wears: the drawer's criteria only. The
-     * status is on the chip bar already and the search term is in its box.
+     * The active criteria the "Filtered by" strip can remove, including search
+     * and status now that status is selected in the drawer.
      *
      * @return array<int, array{key: string, label: string, value: string, query: array<int, string>}>
      */
@@ -202,6 +196,14 @@ class AssetFilters
                 'query' => [$key],
             ];
         };
+
+        if (filled($filters['q'] ?? null)) {
+            $add('q', (string) $filters['q']);
+        }
+
+        if (($filters['status'] ?? 'everything') !== 'everything') {
+            $add('status', AssetVocabulary::STATE_LABELS[$filters['status']] ?? $filters['status']);
+        }
 
         if (($filters['category'] ?? 'all') !== 'all') {
             $name = FixedAssetCategory::query()->whereKey($filters['category'])->value('name');

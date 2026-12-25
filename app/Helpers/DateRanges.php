@@ -66,7 +66,7 @@ class DateRanges
     /**
      * A filter value that is a date — or nothing at all.
      *
-     * A query string is written by hand, by links, and by saved views, and a
+     * A query string is written by hand or carried by a link, and a
      * value that names a *range* ("all", "custom", "this_month") is not a date.
      * Handing that value to Carbon::parse() throws an InvalidFormatException and
      * takes the whole page down with a 500 — over a filter. So a value the app

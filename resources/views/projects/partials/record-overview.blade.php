@@ -39,9 +39,8 @@
                 <div class="master-section-head">
                     <div>
                         <h2 class="master-section-title" id="project-progress-heading">Progress</h2>
-                        <p class="master-sub">Calculated by the Workflow Control Center</p>
+                        <p class="master-sub">Administrator-managed project progress</p>
                     </div>
-                    <div class="master-section-meta"><a class="master-btn master-btn-soft master-btn-sm" href="{{ $recordUrl('workflow') }}"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Open workflow</a></div>
                 </div>
                 <div class="project-progress-block">
                     <div class="project-progress-row">
@@ -50,11 +49,10 @@
                         </span>
                         <strong>{{ $progress }}%</strong>
                     </div>
-                    <p class="project-fact-note">Only completed or manager-overridden workflow controls contribute to progress.</p>
+                    <p class="project-fact-note">Status and progress are set by an authorized administrator. Operational records, receipts and shipment history remain unchanged.</p>
                 </div>
                 <div class="master-facts">
                     <div class="master-info"><span>Products</span><strong>{{ number_format($project->products->count()) }}</strong></div>
-                    <div class="master-info"><span>Workflow controls</span><strong>{{ number_format($workflow?->steps?->count() ?? 0) }}</strong></div>
                     <div class="master-info"><span>Shipments</span><strong>{{ number_format($project->shipments->count()) }}</strong></div>
                     <div class="master-info"><span>Activity updates</span><strong>{{ number_format($project->trackingUpdates->count()) }}</strong></div>
                 </div>
@@ -106,10 +104,10 @@
                     <div class="master-facts">
                         <div class="master-info"><span>Visible to</span><strong>{{ $project->clientName() }}</strong></div>
                         <div class="master-info"><span>Client signs in at</span>
-                            <strong>{{ route('client-portal.login') }}</strong></div>
+                            <strong>{{ route('public-links.client-login') }}</strong></div>
                     </div>
                     <div class="project-client-portal-actions">
-                        <a class="master-btn master-btn-light master-btn-sm" href="{{ route('client-portal.login') }}"
+                        <a class="master-btn master-btn-light master-btn-sm" href="{{ route('public-links.client-login') }}"
                             target="_blank" rel="noopener">
                             <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> Open sign-in page
                         </a>

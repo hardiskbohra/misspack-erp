@@ -7,8 +7,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 /**
- * What the register reads: the figures above the list, the chip counts, the
- * attention strip, and the company's year for the depreciation report.
+ * What the register reads: the figures above the list, the attention readings,
+ * and the company's year for the depreciation report.
  *
  * **One query, and one pass — and the difference is the point.** Everything that
  * is a column is read as a row of conditional sums, exactly as the other
@@ -84,37 +84,11 @@ class AssetFigures
             ->whereDate('insurance_expiry', '>=', Carbon::today())
             ->whereDate('insurance_expiry', '<=', Carbon::today()->copy()->addDays(60)));
         $figures['verify_due'] = $this->attention($query, fn (Builder $q) => $q->verificationState('overdue'));
-        /* The scope the drawer's "Service due" option applies — literally, so the
-           number and the chip can never count different rows. */
+        /* The scope the drawer's "Service due" option applies — literally, so
+           the reading and the filter describe the same rows. */
         $figures['service_due'] = $this->attention($query, fn (Builder $q) => $q->serviceDue(60));
 
         return $figures;
-    }
-
-    /**
-     * The chip counts: one row of sums, counted **with the chip's own state
-     * lifted**, or each chip would report on the state it is standing in.
-     *
-     * @return array<string, int>
-     */
-    public function stateCounts(Builder $query): array
-    {
-        $keys = array_keys(AssetVocabulary::STATE_LABELS);
-
-        $sums = implode(', ', array_map(
-            fn (string $status) => "sum(case when status = '{$status}' then 1 else 0 end) as {$status}",
-            array_filter($keys, fn (string $key) => $key !== 'everything')
-        ));
-
-        $row = (clone $query)->reorder()->selectRaw('count(*) as everything')->selectRaw($sums)->first();
-
-        $counts = [];
-
-        foreach ($keys as $key) {
-            $counts[$key] = (int) ($row->{$key} ?? 0);
-        }
-
-        return $counts;
     }
 
     /**

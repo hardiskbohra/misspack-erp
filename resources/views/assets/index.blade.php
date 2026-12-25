@@ -3,7 +3,16 @@
 @section('title', 'Fixed assets')
 @section('page-title', 'Fixed assets')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="assetFiltersForm"
+        drawer="assetFiltersDrawer"
+        :count="count($applied)"
+        search-name="q"
+        :search-value="$q"
+        search-placeholder="Search an asset, a serial number, an invoice or a holder"
+        search-label="Search the fixed asset register" />
     {{-- Whatever the reader narrowed the register to is what the file carries: the
          export is the same query, not a second list that happens to look alike. --}}
     <a class="master-btn master-btn-ghost" href="{{ route('assets.export', request()->query()) }}">
@@ -28,25 +37,6 @@
 @endpush
 @php
     $money = fn ($amount, $currency = 'INR') => \App\Helpers\CommonHelper::amount($amount, $currency);
-
-    /* A chip owns one dimension and keeps the others; `page` restarts because a
-       filter change is a new list. The state chip is the one dimension whose
-       "off" value is a word rather than an empty field, so it is added rather
-       than removed. */
-    $chipUrl = function (string $state) {
-        $keep = collect(request()->except(['status', 'page']))
-            ->reject(fn ($value) => $value === null || $value === '');
-
-        return route('assets.index', $state === 'everything' ? $keep->all() : $keep->all() + ['status' => $state]);
-    };
-
-    /* A link that keeps the whole filter and changes one thing — how an attention
-       card opens the rows behind its own number. */
-    $viewUrl = fn (array $extra) => route('assets.index', collect(request()->query())
-        ->except('page')
-        ->merge($extra)
-        ->reject(fn ($value) => $value === null || $value === '' || $value === 'all' || $value === 'any' || $value === 'everything')
-        ->all());
 
     /* A share of the company's capitalised value, said as a percentage and never
        as a second total that could disagree with the first. It goes through the
@@ -80,7 +70,7 @@
                         · {{ $money($figures['disposal_value']) }} realised on them
                     @endif
                 </p>
-                <span class="tooltip-text">Every asset this view holds. The states are the same four the chips filter by, and the money beside them is what anything disposed of fetched across all years.</span>
+                <span class="tooltip-text">Every asset that matches the filters. The proceeds beside the state totals are what disposed assets fetched across all years.</span>
             </div>
         </div>
 
@@ -131,40 +121,24 @@
     </div>
 
     {{-- ──────────────────────────────────────────────── search and filter --}}
-    <section class="master-card master-card--flat" aria-label="Search and filter the register">
-        <div class="master-list-bar">
-            <nav class="master-list-chips" aria-label="Filter assets by state">
-                @foreach ($stateOptions as $key => $label)
-                    <a class="master-list-chip {{ $status === $key ? 'is-active' : '' }}"
-                        href="{{ $chipUrl($key) }}">
-                        {{ $label }}
-                        <span class="master-list-chip-count">{{ number_format($stateCounts[$key] ?? 0) }}</span>
-                    </a>
-                @endforeach
-            </nav>
-        </div>
+    <section class="master-card master-card--flat list-topbar-filter-card" aria-label="Search and filter the register">
+        <form id="assetFiltersForm" method="GET" action="{{ route('assets.index') }}">
 
-        <form method="GET" action="{{ route('assets.index') }}">
-            {{-- The chips are links, so they are not part of this form. Carrying
-                 the chosen state keeps a search from quietly dropping it. --}}
-            @if ($status !== 'everything')
-                <input type="hidden" name="status" value="{{ $status }}">
-            @endif
-
-            <div class="master-filter-row core-filter-toolbar">
-                <label class="master-search">
-                    <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input class="master-input" type="search" name="q" value="{{ $q }}"
-                        placeholder="Search an asset, a serial number, an invoice or a holder"
-                        aria-label="Search the fixed asset register">
-                </label>
-
-                <x-filter-trigger drawer="assetFiltersDrawer" label="Filters" :count="count($applied)" />
-            </div>
 
             <x-drawer id="assetFiltersDrawer" title="Filter the register" eyebrow="Asset filters"
-                subtitle="The place, the person and the compliance readings. The chips above carry the state."
-                size="medium">
+                subtitle="Narrow the register by status, place, person or compliance dates." size="medium">
+                <section class="core-drawer-section">
+                    <h3 class="core-drawer-section-title">Register status</h3>
+                    <label class="master-field">
+                        <span class="master-label">Status</span>
+                        <select class="master-select" name="status">
+                            @foreach ($stateOptions as $key => $label)
+                                <option value="{{ $key }}" @selected($status === $key)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                </section>
+
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">What it is</h3>
                     <div class="core-drawer-fields">
@@ -284,42 +258,25 @@
             </x-drawer>
         </form>
 
-        {{-- The four compliance readings, as chips rather than four stat cards.
-             They were 300px of page to say four numbers — and a second strip,
-             which the register's family does not have: five cards is the shape,
-             and a sixth wraps onto a row of its own. Each chip is the query its
-             number counted, so a chip that says one opens one row. A reading that
-             is not zero carries the tone of the thing it is asking for. --}}
-        <nav class="ast-readings" aria-label="Compliance readings">
+        <div class="ast-readings" aria-label="Compliance readings">
             <span class="ast-readings-label">Readings</span>
-
-            <a class="master-list-chip ast-reading {{ $figures['warranty_soon'] > 0 ? 'is-attention' : '' }}"
-                href="{{ $viewUrl(['warranty' => 'expiring', 'status' => 'everything']) }}">
+            <div class="ast-reading {{ $figures['warranty_soon'] > 0 ? 'is-attention' : '' }}">
                 Warranty running out
-                <span class="master-list-chip-count">{{ number_format($figures['warranty_soon']) }}</span>
-            </a>
-
-            {{-- The one reading with no door: the register has no insurance filter
-                 (its warranty filter is about warranty), so this chip is a number
-                 to watch rather than a link. It was a card with no link before —
-                 the difference is that a chip does not pretend to be one. --}}
-            <span class="master-list-chip ast-reading {{ $figures['insurance_soon'] > 0 ? 'is-attention' : '' }}">
+                <span class="ast-reading-count">{{ number_format($figures['warranty_soon']) }}</span>
+            </div>
+            <div class="ast-reading {{ $figures['insurance_soon'] > 0 ? 'is-attention' : '' }}">
                 Insurance expiring
-                <span class="master-list-chip-count">{{ number_format($figures['insurance_soon']) }}</span>
-            </span>
-
-            <a class="master-list-chip ast-reading {{ $figures['verify_due'] > 0 ? 'is-overdue' : '' }}"
-                href="{{ $viewUrl(['verification' => 'overdue', 'status' => 'everything']) }}">
+                <span class="ast-reading-count">{{ number_format($figures['insurance_soon']) }}</span>
+            </div>
+            <div class="ast-reading {{ $figures['verify_due'] > 0 ? 'is-overdue' : '' }}">
                 Verification overdue
-                <span class="master-list-chip-count">{{ number_format($figures['verify_due']) }}</span>
-            </a>
-
-            <a class="master-list-chip ast-reading {{ $figures['service_due'] > 0 ? 'is-attention' : '' }}"
-                href="{{ $viewUrl(['service' => 'due', 'status' => 'everything']) }}">
+                <span class="ast-reading-count">{{ number_format($figures['verify_due']) }}</span>
+            </div>
+            <div class="ast-reading {{ $figures['service_due'] > 0 ? 'is-attention' : '' }}">
                 Service due
-                <span class="master-list-chip-count">{{ number_format($figures['service_due']) }}</span>
-            </a>
-        </nav>
+                <span class="ast-reading-count">{{ number_format($figures['service_due']) }}</span>
+            </div>
+        </div>
 
         @if ($filtered)
             <div class="master-list-applied">
@@ -348,7 +305,7 @@
                 </h3>
                 <p class="master-list-empty-text">
                     @if ($filtered)
-                        Nothing left after the chips and filters above. Widen them, or export what there is.
+                        Nothing left with these filters. Widen them, or export what there is.
                     @else
                         Laptops, machinery, furniture, the vehicle — everything the company owns and
                         claims depreciation on. Register the first one and the register starts keeping
@@ -439,11 +396,10 @@
                                     <span class="ast-cell-sub">{{ $asset->conditionLabel() }}</span>
                                 </td>
 
-                                {{-- Warranty is a reading, not a column: it is the chip
-                                     above the list, the drawer's own filter, the
-                                     record's compliance panel, and a column of the
-                                     export. Its cell here was "Not recorded" on almost
-                                     every row — the most expensive way to say nothing. --}}
+                                {{-- Warranty is a reading, not a column: it is the
+                                     drawer's own filter, the record's compliance
+                                     panel, and a column of the export. Its cell here
+                                     was "Not recorded" on almost every row. --}}
 
                                 <td class="ast-col-actions" data-label="Actions">
                                     <div class="master-dropdown">

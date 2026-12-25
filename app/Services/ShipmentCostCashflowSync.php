@@ -93,8 +93,11 @@ class ShipmentCostCashflowSync
             $mirror->project_id = $hasAllocations ? null : $shipment->project_id;
         }
 
-        if ($shipment && Schema::hasColumn('cashflow_entries', 'sales_invoice_id')) {
-            $mirror->sales_invoice_id = $hasAllocations ? null : $shipment->sales_invoice_id;
+        if (Schema::hasColumn('cashflow_entries', 'sales_invoice_id')) {
+            // This is freight/operational expenditure, not a customer receipt
+            // or refund. The shipment already provides its invoice context;
+            // a direct sales link would incorrectly change the amount received.
+            $mirror->sales_invoice_id = null;
         }
 
         $mirror->save();

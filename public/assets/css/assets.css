@@ -4,7 +4,7 @@
    Three screens in one sheet:
 
      - the **register** (`assets/index.blade.php`) — the company's totals, the
-       chips, the filter drawer and the forty-column list, narrowed to the
+       search, advanced-filter drawer and the forty-column list, narrowed to the
        columns a person reads on a screen (the rest are on the record and in the
        export);
      - one **asset** (`assets/show.blade.php`) — its facts, its hand-overs, its
@@ -413,10 +413,8 @@
     text-align: right;
 }
 
-/* The four compliance readings, as chips under the state chips: the same four
-   doors the four attention cards offered, in one line instead of a second strip.
-   A reading that is not zero wears the tone of the thing it is asking somebody
-   to do; a reading at zero is a chip like any other. */
+/* The four compliance readings sit beside the filter controls as display-only
+   counts. A reading that is not zero wears the tone of the work it calls out. */
 .ast-readings {
     display: flex;
     align-items: center;
@@ -432,6 +430,27 @@
     padding-bottom: 16px;
 }
 
+.ast-reading {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border: 1px solid var(--ui-border);
+    border-radius: 999px;
+    background: var(--ui-card-surface);
+    color: var(--ui-text-muted);
+    font-size: 12px;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.ast-reading-count {
+    color: var(--ui-text);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 750;
+}
+
 .ast-readings-label {
     color: var(--ui-text-muted);
     font-size: 10.5px;
@@ -440,9 +459,7 @@
     text-transform: uppercase;
 }
 
-/* The tone is the chip's own surface, never its number badge: the badge is the
-   shared chip's and a module that redraws it is a module that stops matching the
-   chips beside it (the list check's rule, and it caught this the first time). */
+/* Each reading owns its own attention tone; the count remains a simple number. */
 .ast-reading.is-attention {
     border-color: color-mix(in srgb, var(--ui-warning) 45%, transparent);
     background: color-mix(in srgb, var(--ui-warning) 10%, transparent);

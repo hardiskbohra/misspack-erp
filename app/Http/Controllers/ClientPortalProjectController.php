@@ -25,14 +25,13 @@ class ClientPortalProjectController extends ClientPortalBaseController
         $projects = collect();
         if ($this->projectsAvailable()) {
             $projects = \App\Models\Project::query()
-                ->with('workflow:id,project_id,calculated_progress')
                 ->where('client_id', $client->id)
                 ->where('show_client_portal', true)
                 ->when($search, function ($query) use ($search) {
                     $query->where(function ($nested) use ($search) {
                         $nested->where('project_number', 'like', "%{$search}%")
                             ->orWhere('name', 'like', "%{$search}%")
-                            ->orWhere('stage', 'like', "%{$search}%");
+                            ->orWhere('status', 'like', "%{$search}%");
                     });
                 })
                 ->when($status !== 'all', function ($query) use ($status) {
@@ -53,7 +52,6 @@ class ClientPortalProjectController extends ClientPortalBaseController
         $project = $this->findProjectForClient($request, $project);
 
         $load = [
-            'workflow:id,project_id,calculated_progress',
             'products',
             'publicTrackingUpdates.product',
             'clientPortalAttachments.product',
@@ -81,6 +79,10 @@ class ClientPortalProjectController extends ClientPortalBaseController
         }
 
         $project->load($load);
+        if ($project->relationLoaded('approvalRequests')) {
+            $salesIds = app(\App\Services\ProjectWorkflowSalesScope::class)->products($project->id)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $project->setRelation('approvalRequests', $project->approvalRequests->filter(fn ($approval) => in_array((int) $approval->project_product_id, $salesIds, true))->values());
+        }
         if ($project->relationLoaded('cashflowAllocations')) {
             $allocatedReceipts = $project->cashflowAllocations
                 ->filter(fn ($allocation) => $allocation->cashflowEntry

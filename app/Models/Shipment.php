@@ -88,6 +88,12 @@ class Shipment extends Model
         return $this->hasMany(ShipmentTrackingHistory::class)->latest('event_time')->latest('id');
     }
 
+    /** Private office discussion, never part of portal or public tracking. */
+    public function comments()
+    {
+        return $this->hasMany(ShipmentComment::class)->latest('id');
+    }
+
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');
@@ -181,8 +187,8 @@ class Shipment extends Model
     }
 
     /**
-     * Filter used by the list's "needs attention" chips. Kept as a scope so
-     * every screen that surfaces problem shipments agrees on the definition.
+     * Filter used by the list's "needs attention" drawer criterion. Kept as a
+     * scope so every screen that surfaces problem shipments agrees on the definition.
      */
     public function scopeAttention(Builder $query, ?string $type, int $staleDays = 7): Builder
     {

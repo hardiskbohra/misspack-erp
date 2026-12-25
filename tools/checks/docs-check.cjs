@@ -15,7 +15,7 @@
        attribute offers exactly what the controller stores, and every upload
        form is multipart or the browser posts the name and not the file;
      - the month-end number is one number: the ledger's "Missing documents"
-       chip counts the same rows the archive reports as outstanding;
+       drawer filter applies to the same entries counted by the archive;
      - this repository has no PHP runtime in CI, so the new PHP is at least
        scanned for the imbalance a missing brace leaves behind.
    ========================================================================== */
@@ -137,28 +137,53 @@ const cashflowController = read('app/Http/Controllers/CashflowController.php');
 check('the ledger counts documents with the page, not per row',
     /withCount\('attachments'\)/.test(cashflowController));
 
-/* The filter itself moved into the shared vocabulary (App\Services\CashflowFilters)
-   when the analysis builder started using the same dimensions: the ledger, the
-   archive and a report's drill-down now mean the same rows by "missing
-   documents". The guard follows the query rather than the file it used to live
-   in — it is still the same rule: a real query, not a label on a chip. */
+/* The ledger and report share the filter vocabulary: "Missing documents"
+   must remain a real query and an ordinary drawer choice, with an applied
+   summary that can remove it. */
 const cashflowFilters = read('app/Services/CashflowFilters.php');
-check('the to-do filter is a real query, not a label',
-    /whereDoesntHave\('attachments'\)/.test(cashflowFilters)
-    && /'missing_documents' => \$count\(\['documents' => 'missing'\]\)/.test(cashflowController));
-
 const indexView = read('resources/views/cashflows/index.blade.php');
-check('the ledger shows the count on the row and the chip on the bar',
-    /attachments_count/.test(indexView)
-    && /\$chipCounts\['missing_documents'\]/.test(indexView)
-    && /route\('cashflows\.documents'\)/.test(indexView));
+check('the missing-document criterion is a real drawer filter with a removable summary',
+    /whereDoesntHave\('attachments'\)/.test(cashflowFilters)
+    && /'documents' => 'Documents'/.test(cashflowFilters)
+    && /name="documents"/.test(indexView)
+    && /value="missing"[^>]*@selected\(\$documents === 'missing'\)/.test(indexView)
+    && /master-list-applied-chip/.test(indexView)
+    && /route\('cashflows\.documents'\)/.test(indexView)
+    && !/chipCounts/.test(cashflowController + indexView));
+
+check('the ledger counts attached documents with the page, not per row',
+    /withCount\('attachments'\)/.test(cashflowController)
+    && /attachments_count/.test(indexView));
+
+const reportView = read('resources/views/cashflows/reports.blade.php');
+const reportBrowser = read('tools/checks/cashflow-date-groups-browser.cjs');
+check('a requested modern or legacy date range is one removable applied summary',
+    /\$reportDatesActive = \\App\\Helpers\\DateRanges::normalise\(request\(\)->query\('date_from'\)\) !== null/.test(reportView)
+    && /normalise\(request\(\)->query\('date_to'\)\)/.test(reportView)
+    && /query\('date'\)/.test(reportView)
+    && /query\('period'\), \['day', 'week', 'month', 'quarter', 'year'\]/.test(reportView)
+    && /<span class="master-list-applied-key">Dates<\/span>/.test(reportView)
+    && /Remove the report date range/.test(reportView)
+    && /except\(\['date_from', 'date_to', 'date', 'period', 'page'\]\)/.test(reportView));
+check('report applied-filter removal drops only its own query key and retains report settings',
+    /\$removeAppliedUrl = function \(array \$chip\) use \(\$reportQuery\)/.test(reportView)
+    && /collect\(\$reportQuery\)->except\(\[\$chip\['query'\], 'page'\]\)/.test(reportView)
+    && /href="\{\{ \$removeAppliedUrl\(\$chip\) \}\}"/.test(reportView));
+check('the cashflow browser regression removes criteria separately and keeps grouping, dates and comparison',
+    /comparison=previous[\s\S]{0,120}date_from=2026-10-01/.test(reportBrowser)
+    && /Remove the documents filter/.test(reportBrowser)
+    && /Remove the search filter/.test(reportBrowser)
+    && /Remove the report date range/.test(reportBrowser)
+    && /url\.searchParams\.get\('period_unit'\) === 'month'[\s\S]{0,160}url\.searchParams\.get\('comparison'\) === 'previous'/.test(reportBrowser));
 
 /* ---------------------------------------------------------- the archive page */
 
 const archiveView = read('resources/views/cashflows/documents.blade.php');
-check('the archive is the same list surface as every other list',
+check('the archive uses the shared list surface, drawer and applied summary',
     /class="cf cashflow-documents master-list"/.test(archiveView)
-    && /master-list-chips/.test(archiveView)
+    && /<x-drawer id="cashflowDocumentFiltersDrawer"/.test(archiveView)
+    && /master-list-applied-chip/.test(archiveView)
+    && !/class="master-list-chips"|class="master-list-chip\s/.test(archiveView)
     && /x-pagination :items="\$documents"/.test(archiveView));
 
 check('the archive wears the shared strip, not a look-alike',
@@ -248,26 +273,27 @@ check('the archive row says whose bill it is, when, and how much — entry or no
     /displayDate\(\)/.test(archiveView) && /partyLabel\(\)/.test(archiveView)
     && /amountLabel\(\)/.test(archiveView)
     && /class="cf-doc-state is-unlinked"[^>]*>\s*Not matched/.test(archiveView));
-check('the archive counts what is still unmatched, on the chip and the card',
-    /\$chipCounts\['unlinked'\]/.test(archiveView) && /\$unlinkedCount/.test(archiveView)
-    && /'state' => 'unlinked'/.test(archiveView));
+check('the archive\'s unmatched reading opens the same filtered query it counts',
+    /\$unlinkedCount = \$this->query\(array_merge\(\$filters, \['state' => 'unlinked'\]\)\)->count\(\)/.test(controller)
+    && /number_format\(\$unlinkedCount\)/.test(archiveView)
+    && /\$unlinkedUrl = route\('cashflows\.documents', array_merge\([\s\S]{0,120}\['state' => 'unlinked'\]\s*\)\)/.test(archiveView)
+    && /request\(\)->except\(\['state', 'page'\]\)/.test(archiveView));
 
-/* One control per dimension. The type is printed on the row and sorted by the
-   accountant's eye; a filter for it meant a second set of chips saying what the
-   row already said, and a "All Types" select under them saying it a third time.
-   The claim state and the month are the two questions this list is asked. */
-/* the chip row itself, so the guard reads what the row offers rather than
-   which spelling a stray route() call happens to use */
-const chipRow = archiveView.slice(
-    archiveView.indexOf('master-list-chips'),
-    archiveView.indexOf('master-filter-row'));
-
-check('the archive filters by claim state and month, not by document type',
-    chipRow.length > 0 && !/document_type/.test(chipRow)
-    && !/name="document_type"[^>]*aria-label="Filter/.test(archiveView)
-    && !/All Types<\/option>/.test(archiveView)
-    && !/master-list-applied-key">Type</.test(archiveView),
-    chipRow.replace(/\s+/g, ' ').slice(0, 120));
+/* One control per dimension. The row already names the document type, so the
+   archive asks only about entry matching, party and booking dates. */
+const archiveCriteriaDrawerStart = archiveView.indexOf('<x-drawer id="cashflowDocumentFiltersDrawer"');
+const archiveCriteriaDrawerEnd = archiveView.indexOf('</x-drawer>', archiveCriteriaDrawerStart);
+const archiveCriteriaDrawer = archiveCriteriaDrawerStart >= 0 && archiveCriteriaDrawerEnd > archiveCriteriaDrawerStart
+    ? archiveView.slice(archiveCriteriaDrawerStart, archiveCriteriaDrawerEnd)
+    : '';
+check('the archive drawer filters by entry match, party and dates—not document type',
+    ['state', 'party', 'date_from', 'date_to'].every(name => archiveCriteriaDrawer.includes(`name="${name}"`))
+    && !/document_type|All Types/.test(archiveCriteriaDrawer)
+    && !/master-list-applied-key">Type</.test(archiveView));
+check('the archive removes search, state, party or the date pair independently',
+    ['q', 'state', 'party'].every(key => new RegExp(`\\$chipUrl\\('${key}'\\)`).test(archiveView))
+    && /\$dateUrl/.test(archiveView)
+    && /@if \(filled\(\$dateFrom\) \|\| filled\(\$dateTo\)\)/.test(archiveView));
 
 check('the type filter is gone from the query, not only from the markup',
     !/'documentType' =>/.test(controller) && !/where\('document_type'/.test(controller)

@@ -10,7 +10,7 @@
         $statusClass = str_replace('_', '-', (string) $project->status);
         $healthWord = \Illuminate\Support\Str::before($project->healthLabel(), ' /');
         $isLate = $project->target_date
-            && ! in_array($project->status, ['completed', 'cancelled'], true)
+            && ! in_array($project->status, ['completed', 'cancelled', ...\App\Models\Project::closureStatuses()], true)
             && $project->target_date->lessThan(now()->startOfDay());
         $daysLate = $isLate ? (int) $project->target_date->diffInDays(now()->startOfDay()) : 0;
         $estimatedValue = $project->estimatedValue();
@@ -18,7 +18,7 @@
         $receivedPercent = $estimatedValue > 0
             ? min(100, (int) round($totals['inward'] / $estimatedValue * 100))
             : 0;
-        $progress = max(0, min(100, (int) ($workflow?->calculated_progress ?? 0)));
+        $progress = max(0, min(100, (int) ($project->progress_percent ?? 0)));
         /* The initials, the way the client and vendor pages compute theirs: a
            Stringable is a string, not a collection — `Str::of(...)->map()` is a
            collection method that only fails when the page is opened. */
@@ -47,8 +47,10 @@
                         <span aria-hidden="true">·</span>
                         <span>Owner: {{ $project->assignedUser?->name ?: 'Unassigned' }}</span>
                         <span class="master-badge status-{{ $statusClass }}">{{ $project->statusLabel() }}</span>
+                        @if ($project->manual_status !== null && ! in_array($project->status, \App\Models\Project::closureStatuses(), true))
+                            <span class="master-chip">Administrator-set status</span>
+                        @endif
                         <span class="master-badge health-{{ $project->health }}">{{ $healthWord }}</span>
-                        <span class="master-chip">{{ $project->stageLabel() }}</span>
                         @if (in_array($project->priority, ['high', 'urgent'], true))
                             <span class="master-chip project-priority-chip is-{{ $project->priority }}">{{ $project->priorityLabel() }}</span>
                         @endif
@@ -58,7 +60,7 @@
                             aria-label="{{ $progress }} percent complete">
                             <span style="width: {{ $progress }}%"></span>
                         </span>
-                        <span class="project-record-progress-value">{{ $progress }}% complete</span>
+                        <span class="project-record-progress-value">{{ $progress }}% complete{{ $project->manual_progress_percent !== null ? ' · Administrator-set' : '' }}</span>
                         <span class="project-record-progress-note">
                             @if ($project->target_date)
                                 Target {{ $project->target_date->format('d M Y') }}{{ $isLate ? ' — '.$daysLate.' '.\Illuminate\Support\Str::plural('day', $daysLate).' late' : '' }}
@@ -77,8 +79,17 @@
                 <a href="{{ route('projects.edit', $project) }}" class="master-btn master-btn-primary">
                     <i class="fa-solid fa-pen" aria-hidden="true"></i> Edit project
                 </a>
+                @if (auth()->user()?->canOverrideProjects())
+                    <button type="button" class="master-btn master-btn-soft"
+                        data-modal-open="project-admin-controls" aria-haspopup="dialog"
+                        aria-controls="project-admin-controls">
+                        <i class="fa-solid fa-sliders" aria-hidden="true"></i> Admin controls
+                    </button>
+                @endif
             </nav>
         </header>
+
+        @include('projects.partials.admin-controls')
 
         @include('cashflows.partials.unallocated-party-alert', [
             'unallocatedTitle' => 'Unallocated project cash',
@@ -91,11 +102,8 @@
                 <span class="project-attention-icon" aria-hidden="true"><i class="fa-solid fa-triangle-exclamation"></i></span>
                 <div class="project-attention-copy">
                     <strong>Target date passed {{ $daysLate }} {{ \Illuminate\Support\Str::plural('day', $daysLate) }} ago</strong>
-                    <span>{{ $workflow?->steps?->whereNotIn('status', ['completed', 'skipped'])->count() ?? 0 }} workflow controls remain · {{ $money($totals['outstanding']) }} outstanding</span>
+                    <span>{{ $money($totals['outstanding']) }} outstanding</span>
                 </div>
-                <a class="master-btn master-btn-soft master-btn-sm" href="{{ $recordUrl('workflow') }}#workflow-actions">
-                    <i class="fa-solid fa-diagram-project" aria-hidden="true"></i> Open workflow
-                </a>
             </div>
         @endif
 
@@ -155,9 +163,7 @@
             </nav>
 
             <div class="master-tabs-panels">
-                @if ($tab === 'workflow')
-                    @include('projects.partials.record-workflow')
-                @elseif ($tab === 'products')
+                @if ($tab === 'products')
                     @include('projects.partials.record-products')
                 @elseif ($tab === 'payments')
                     @include('projects.partials.record-money')
@@ -186,14 +192,10 @@
 
 @push('styles')
     <link rel="stylesheet" href="{{ $assetVer('assets/css/projects.css') }}">
-    @if($tab === 'workflow' && $workflowReceiptInvoice)
-        <link rel="stylesheet" href="{{ $assetVer('assets/css/sales-invoices.css') }}">
-    @endif
+
 @endpush
 
 @push('scripts')
     <script src="{{ $assetVer('assets/js/projects.js') }}"></script>
-    @if($tab === 'workflow' && $workflowReceiptInvoice)
-        <script src="{{ $assetVer('assets/js/sales-invoices.js') }}"></script>
-    @endif
+
 @endpush

@@ -3,7 +3,16 @@
 @section('title', 'Purchases')
 @section('page-title', 'Purchases')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="purchaseFiltersForm"
+        drawer="purchaseFiltersDrawer"
+        :count="count($appliedChips)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Search number, vendor, bill no..."
+        search-label="Search purchases" />
     <a class="master-btn master-btn-primary" href="{{ route('purchase-invoices.create', ['type' => 'bill']) }}">+ New Purchase Bill</a>
     <a class="master-btn master-btn-soft" href="{{ route('purchase-invoices.create', ['type' => 'order']) }}">New Purchase Order</a>
 @endsection
@@ -14,14 +23,6 @@
 @endpush
 
 @php
-    $chipBase = collect(request()->except(['invoice_type', 'status', 'payment', 'date_from', 'date_to', 'page']))
-        ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-    $chipActive = [
-        'all' => $type === 'all' && $status === 'all' && $payment === 'all' && blank($dateFrom) && blank($dateTo),
-        'order' => $type === 'order',
-        'bill' => $type === 'bill',
-        'draft' => $status === 'draft',
-    ];
     $filtersActive = $appliedChips !== [];
     $chipUrl = function (array $keys) {
         $keep = collect(request()->except(array_merge($keys, ['page'])))
@@ -54,47 +55,12 @@
         @endforeach
     </div>
 
-    <div class="master-card master-card--flat">
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $chipActive['all'] ? 'is-active' : '' }}"
-                    href="{{ route('purchase-invoices.index', $chipBase->all()) }}">All purchases</a>
-                <a class="master-list-chip {{ $chipActive['order'] ? 'is-active' : '' }}"
-                    href="{{ route('purchase-invoices.index', $chipBase->all() + ['invoice_type' => 'order']) }}">
-                    Orders <span class="master-list-chip-count">{{ $chipCounts['order'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['bill'] ? 'is-active' : '' }}"
-                    href="{{ route('purchase-invoices.index', $chipBase->all() + ['invoice_type' => 'bill']) }}">
-                    Bills <span class="master-list-chip-count">{{ $chipCounts['bill'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $chipActive['draft'] ? 'is-active' : '' }}"
-                    href="{{ route('purchase-invoices.index', $chipBase->all() + ['status' => 'draft']) }}">
-                    Drafts <span class="master-list-chip-count">{{ $chipCounts['draft'] ?? 0 }}</span>
-                </a>
-                @foreach ($dateRanges as $rangeKey => $range)
-                    <a class="master-list-chip {{ $activeRange === $rangeKey ? 'is-active' : '' }}"
-                        href="{{ route('purchase-invoices.index', $chipBase->all() + ['date_from' => $range['from'], 'date_to' => $range['to']]) }}">
-                        {{ $dateRangeLabels[$rangeKey] }}
-                    </a>
-                @endforeach
-            </div>
-        </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
+        <form id="purchaseFiltersForm" method="GET" action="{{ route('purchase-invoices.index') }}">
 
-        <form method="GET" action="{{ route('purchase-invoices.index') }}">
-            <div class="si-filter-toolbar" role="search">
-                <div class="master-search si-filter-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="search" value="{{ $search }}"
-                        placeholder="Search number, vendor, bill no...">
-                    <button class="si-search-submit" type="submit" aria-label="Search">
-                        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                    </button>
-                </div>
-                <x-filter-trigger drawer="purchaseFiltersDrawer" label="Filters" :count="count($appliedChips)" />
-            </div>
 
             <x-drawer id="purchaseFiltersDrawer" title="Filter purchases" eyebrow="Purchase filters"
-                subtitle="Refine by type, vendor, payment or date." size="medium">
+                subtitle="Refine by type, conversion, vendor, payment or date." size="medium">
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Document</h3>
                     <div class="si-filter-grid">
@@ -105,6 +71,14 @@
                                 @foreach($typeOptions as $key => $label)
                                     <option value="{{ $key }}" @selected($type === $key)>{{ $label }}</option>
                                 @endforeach
+                            </select>
+                        </div>
+                        <div class="si-filter-field">
+                            <label class="master-label" for="piFilterConverted">Converted orders</label>
+                            <select class="master-select" name="converted" id="piFilterConverted">
+                                <option value="hide" @selected($converted === 'hide')>Hide fully converted orders</option>
+                                <option value="include" @selected($converted === 'include')>Include fully converted orders</option>
+                                <option value="only" @selected($converted === 'only')>Only fully converted orders</option>
                             </select>
                         </div>
                         <div class="si-filter-field">
@@ -183,7 +157,8 @@
                         <span class="master-list-applied-chip">
                             <span class="master-list-applied-key">{{ $chip['label'] }}</span>
                             <span class="master-list-applied-value">{{ $chip['value'] }}</span>
-                            <a class="master-list-applied-x" href="{{ $chipUrl($chip['query'] ?? []) }}">&times;</a>
+                            <a class="master-list-applied-x" href="{{ $chipUrl($chip['query'] ?? []) }}"
+                                aria-label="Remove {{ $chip['label'] }} filter">&times;</a>
                         </span>
                     @endforeach
                     <a class="master-list-applied-clear" href="{{ route('purchase-invoices.index') }}">Clear all filters</a>
@@ -308,9 +283,12 @@
                             </td>
                             <td data-label="State">
                                 <span class="si-status status-{{ $stateKey }}">{{ $invoice->stateLabel() }}</span>
-                                @if ($invoice->isSuperseded())
+                                @if ($invoice->isFullyConverted())
+                                    <span class="master-sub">Fully converted</span>
+                                @endif
+                                @if ($invoice->isSuperseded() && $invoice->convertedInvoice)
                                     <a class="master-sub si-converted-link" href="{{ route('purchase-invoices.show', $invoice->convertedInvoice) }}">
-                                        Became {{ $invoice->convertedInvoice?->invoice_number }}
+                                        Became {{ $invoice->convertedInvoice->invoice_number }}
                                     </a>
                                 @endif
                             </td>
@@ -322,8 +300,10 @@
                                         </button>
                                         <div class="master-dropdown-menu">
                                             <a href="{{ route('purchase-invoices.show', $invoice) }}"><i class="fas fa-eye"></i> View</a>
-                                            <a href="{{ route('purchase-invoices.edit', $invoice) }}"><i class="fas fa-pen"></i> Edit</a>
-                                            @if ($invoice->isBill() && $invoice->status === 'draft')
+                                            @unless ($invoice->hasPartialConversions() || $invoice->isPartialConversion())
+                                                <a href="{{ route('purchase-invoices.edit', $invoice) }}"><i class="fas fa-pen"></i> Edit</a>
+                                            @endunless
+                                            @if ($invoice->isBill() && $invoice->status === 'draft' && ! $invoice->isPartialConversion())
                                                 <form method="POST" action="{{ route('purchase-invoices.status', $invoice) }}"
                                                     data-confirm="Mark {{ $invoice->invoice_number }} as received?"
                                                     data-confirm-title="Mark bill received"
@@ -343,28 +323,23 @@
                                                     data-invoice-currency="{{ $invoice->currency ?: 'RMB' }}"
                                                     data-invoice-rate="{{ $invoice->exchange_rate }}"
                                                     data-project-id="{{ $invoice->project_id }}"
-                                                    data-invoice-amount="{{ number_format($openAmt, 2, '.', '') }}"
+                                                    data-invoice-amount="{{ number_format($openAmt, 3, '.', '') }}"
                                                     data-invoice-balance="{{ \App\Helpers\CommonHelper::amount($openAmt, $invoice->currency) }}">
                                                     <i class="fas fa-indian-rupee-sign"></i> {{ $invoice->isOrder() ? 'Record advance' : 'Record payment' }}
                                                 </button>
                                             @endif
                                             <a href="{{ route('purchase-invoices.print', $invoice) }}" target="_blank"><i class="fas fa-print"></i> Print</a>
                                             @if ($invoice->canConvert())
-                                                <form method="POST" action="{{ route('purchase-invoices.convert', $invoice) }}"
-                                                    data-confirm="Raise a purchase bill from {{ $invoice->invoice_number }}?"
-                                                    data-confirm-title="Convert to bill"
-                                                    data-confirm-text="Convert to bill"
-                                                    data-confirm-danger="false">
-                                                    @csrf
-                                                    <button type="submit"><i class="fas fa-file-invoice"></i> Convert to bill</button>
-                                                </form>
+                                                <a href="{{ route('purchase-invoices.show', $invoice) }}#purchasePartialConversion"><i class="fas fa-file-invoice"></i> Create linked bill</a>
                                             @endif
-                                            <form method="POST" action="{{ route('purchase-invoices.destroy', $invoice) }}"
-                                                data-confirm="Delete {{ $invoice->invoice_number }}?">
-                                                @csrf
-                                                @method('DELETE')
-                                                <button type="submit" class="danger"><i class="fas fa-trash"></i> Delete</button>
-                                            </form>
+                                            @unless ($invoice->hasPartialConversions())
+                                                <form method="POST" action="{{ route('purchase-invoices.destroy', $invoice) }}"
+                                                    data-confirm="{{ $invoice->isPartialConversion() ? 'Reverse the latest conversion and return its payments to the PO?' : 'Delete '.$invoice->invoice_number.'?' }}">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                    <button type="submit" class="danger"><i class="fas fa-trash"></i> {{ $invoice->isPartialConversion() ? 'Reverse conversion' : 'Delete' }}</button>
+                                                </form>
+                                            @endunless
                                         </div>
                                     </div>
                                 </div>
@@ -398,7 +373,7 @@
         @if ($invoices->isNotEmpty())
             @php
                 $currencyRows = collect($pageTotals['byCurrency'] ?? [])->filter(fn ($row) =>
-                    ((float) $row['billed'] + (float) $row['open'] + (float) $row['paid'] + (float) $row['outstanding']) > 0.01
+                    ((float) $row['billed'] + (float) $row['open'] + (float) $row['paid'] + (float) $row['outstanding']) >= 0.001
                 );
             @endphp
             <div class="master-list-foot">

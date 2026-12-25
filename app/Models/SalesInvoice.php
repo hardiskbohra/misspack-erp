@@ -29,16 +29,19 @@ class SalesInvoice extends Model
         'advance_percentage', 'balance_before_dispatch', 'payment_tolerance', 'delivery_terms',
         'dispatch_terms', 'transport_mode', 'sales_person', 'subtotal', 'discount_type',
         'discount_value', 'discount_amount', 'taxable_amount', 'cgst_amount', 'sgst_amount',
-        'igst_amount', 'freight_amount', 'packing_amount', 'other_charges', 'round_off',
+        'igst_amount', 'freight_amount', 'packing_amount', 'other_charges', 'round_off', 'auto_round_total',
         'total_amount', 'amount_paid', 'balance_amount', 'amount_in_words', 'terms_conditions',
         'notes', 'internal_notes', 'show_client_portal', 'sent_at', 'accepted_at', 'cancelled_at',
         'created_by', 'source_proforma_id', 'conversion_base_amount', 'conversion_total_amount',
         'cash_converted_base_amount', 'cash_converted_total_amount',
+        'tax_converted_base_amount', 'tax_converted_total_amount', 'conversion_source_rate',
     ];
 
     protected $casts = [
-        'conversion_base_amount' => 'decimal:2', 'conversion_total_amount' => 'decimal:2',
-        'cash_converted_base_amount' => 'decimal:2', 'cash_converted_total_amount' => 'decimal:2',
+        'conversion_base_amount' => \App\Casts\DecimalUpToThree::class, 'conversion_total_amount' => \App\Casts\DecimalUpToThree::class,
+        'cash_converted_base_amount' => \App\Casts\DecimalUpToThree::class, 'cash_converted_total_amount' => \App\Casts\DecimalUpToThree::class,
+        'tax_converted_base_amount' => \App\Casts\DecimalUpToThree::class, 'tax_converted_total_amount' => \App\Casts\DecimalUpToThree::class,
+        'conversion_source_rate' => 'decimal:9',
         'invoice_date' => 'date',
         'due_date' => 'date',
         'valid_until' => 'date',
@@ -47,21 +50,22 @@ class SalesInvoice extends Model
         'advance_percentage' => 'decimal:2',
         'balance_before_dispatch' => 'boolean',
         'payment_tolerance' => 'decimal:2',
-        'subtotal' => 'decimal:2',
+        'subtotal' => \App\Casts\DecimalUpToThree::class,
         'exchange_rate' => 'decimal:6',
-        'discount_value' => 'decimal:2',
-        'discount_amount' => 'decimal:2',
-        'taxable_amount' => 'decimal:2',
-        'cgst_amount' => 'decimal:2',
-        'sgst_amount' => 'decimal:2',
-        'igst_amount' => 'decimal:2',
-        'freight_amount' => 'decimal:2',
-        'packing_amount' => 'decimal:2',
-        'other_charges' => 'decimal:2',
-        'round_off' => 'decimal:2',
-        'total_amount' => 'decimal:2',
-        'amount_paid' => 'decimal:2',
-        'balance_amount' => 'decimal:2',
+        'discount_value' => \App\Casts\DecimalUpToThree::class,
+        'discount_amount' => \App\Casts\DecimalUpToThree::class,
+        'taxable_amount' => \App\Casts\DecimalUpToThree::class,
+        'cgst_amount' => \App\Casts\DecimalUpToThree::class,
+        'sgst_amount' => \App\Casts\DecimalUpToThree::class,
+        'igst_amount' => \App\Casts\DecimalUpToThree::class,
+        'freight_amount' => \App\Casts\DecimalUpToThree::class,
+        'packing_amount' => \App\Casts\DecimalUpToThree::class,
+        'other_charges' => \App\Casts\DecimalUpToThree::class,
+        'round_off' => \App\Casts\DecimalUpToThree::class,
+        'auto_round_total' => 'boolean',
+        'total_amount' => \App\Casts\DecimalUpToThree::class,
+        'amount_paid' => \App\Casts\DecimalUpToThree::class,
+        'balance_amount' => \App\Casts\DecimalUpToThree::class,
         'show_client_portal' => 'boolean',
         'sent_at' => 'datetime',
         'accepted_at' => 'datetime',
@@ -79,6 +83,42 @@ class SalesInvoice extends Model
 
     public const RECEIVABLE_TOTAL_SQL = '(sales_invoices.total_amount - coalesce(sales_invoices.cash_converted_total_amount, 0))';
 
+    /** What the client still owes after corrections: receivable, minus live
+        credits, plus live debits — the SQL spelling of payableTotal(). A
+        CASE instead of GREATEST: the fixtures run on SQLite, and SQLite has
+        no greatest() (its max() means something else in MySQL). */
+    public const PAYABLE_TOTAL_SQL = '(case when '.self::RECEIVABLE_TOTAL_SQL
+        .' - '.self::CREDIT_NOTES_SQL.' + '.self::DEBIT_NOTES_SQL.' > 0'
+        .' then '.self::RECEIVABLE_TOTAL_SQL.' - '.self::CREDIT_NOTES_SQL.' + '.self::DEBIT_NOTES_SQL
+        .' else 0 end)';
+
+    /**
+     * The payable rule as SQL — but a database that predates the notes table
+     * has no corrections, so lists and filters on it must fall back to the
+     * receivable rather than explode on a missing table. Same guard the
+     * loaders already use (@see liveNotes()).
+     */
+    public static function receivableSql(): string
+    {
+        return Schema::hasColumn('sales_invoices', 'tax_converted_total_amount')
+            ? '(sales_invoices.total_amount - coalesce(sales_invoices.cash_converted_total_amount, 0) - coalesce(sales_invoices.tax_converted_total_amount, 0))'
+            : self::RECEIVABLE_TOTAL_SQL;
+    }
+
+    public static function payableSql(): string
+    {
+        $receivable = static::receivableSql();
+        if (! static::notesTableExists()) return $receivable;
+        $credit = self::CREDIT_NOTES_SQL;
+        $debit = self::DEBIT_NOTES_SQL;
+        if (Schema::hasColumn('sales_invoice_notes', 'applied_amount')) {
+            $credit = str_replace('sum(sales_invoice_notes.total)', 'sum(coalesce(sales_invoice_notes.applied_amount, sales_invoice_notes.total))', $credit);
+            $debit = str_replace('sum(sales_invoice_notes.total)', 'sum(coalesce(sales_invoice_notes.applied_amount, sales_invoice_notes.total))', $debit);
+        }
+        $amount = $receivable.' - '.$credit.' + '.$debit;
+        return '(case when '.$amount.' > 0 then '.$amount.' else 0 end)';
+    }
+
     public function isCash(): bool
     {
         return $this->invoice_type === 'cash';
@@ -91,9 +131,17 @@ class SalesInvoice extends Model
 
     public function deleteConfirmation(): string
     {
-        return $this->isConvertedCash()
-            ? 'Delete '.$this->invoice_number.' and reverse its cash conversion? The converted value, including the PI’s original GST, and all opening credit/receipts will return to the original PI. Bank balances will not change.'
-            : 'Delete '.$this->invoice_number.'?';
+        if ($this->isConvertedCash()) {
+            return 'Permanently delete '.$this->invoice_number.' and reverse its cash conversion? The original PI regains this conversion’s value and receipts. Bank balances will not change. Notes lose their balance effect and are retained in audit history.';
+        }
+        if ($this->invoice_type === 'tax' && Schema::hasColumn('sales_invoices', 'converted_invoice_id')
+            && ($this->source_proforma_id || $this->sourceInvoice)) {
+            return 'Permanently delete '.$this->invoice_number.' and undo its tax conversion? The original PI regains this conversion’s value and receipts. Bank balances will not change. Notes lose their balance effect and are retained in audit history.';
+        }
+        if ($this->invoice_type === 'proforma' && ($this->hasMonetaryConversions() || $this->converted_invoice_id)) {
+            return 'Permanently delete '.$this->invoice_number.'? Generated invoices remain and will be detached. Payments still on this PI receive ERP offsets, not bank refunds.';
+        }
+        return 'Permanently delete '.$this->invoice_number.'? Linked payment portions receive ERP offsets, not bank refunds. Notes lose their balance effect; sent and note history is retained for audit.';
     }
 
     public function conversionSource()
@@ -108,23 +156,26 @@ class SalesInvoice extends Model
 
     public function hasMonetaryConversions(): bool
     {
-        return (float) $this->cash_converted_base_amount > 0 || (int) $this->source_proforma_id > 0;
+        return (float) $this->cash_converted_base_amount > 0 || (float) $this->tax_converted_base_amount > 0
+            || (int) $this->source_proforma_id > 0;
     }
 
     /** Original document less the gross value already replaced by cash invoices. */
     public function receivableTotal(): float
     {
-        return round(max((float) $this->total_amount - (float) $this->cash_converted_total_amount, 0), 2);
+        return round(max((float) $this->total_amount - (float) $this->cash_converted_total_amount
+            - (float) $this->tax_converted_total_amount, 0), 3);
     }
 
     public function cashConvertibleTotal(): float
     {
-        return round(max((float) $this->total_amount - (float) $this->cgst_amount - (float) $this->sgst_amount - (float) $this->igst_amount, 0), 2);
+        return round(max((float) $this->total_amount - (float) $this->cgst_amount - (float) $this->sgst_amount - (float) $this->igst_amount, 0), 3);
     }
 
     public function cashConvertibleRemaining(): float
     {
-        return round(max($this->cashConvertibleTotal() - (float) $this->cash_converted_base_amount, 0), 2);
+        return round(max($this->cashConvertibleTotal() - (float) $this->cash_converted_base_amount
+            - (float) $this->tax_converted_base_amount, 0), 3);
     }
 
     /** All monetary claims/credits continuing a baseline PI, each exactly once. */
@@ -132,6 +183,10 @@ class SalesInvoice extends Model
     {
         if ($this->invoice_type === 'proforma' && $this->hasMonetaryConversions()) {
             $documents = self::where('source_proforma_id', $this->id)->orderBy('id')->get();
+            // Older full tax conversions have only the PI's forward pointer.
+            if ($this->converted_invoice_id && ! $documents->contains('id', $this->converted_invoice_id)) {
+                if ($converted = $this->convertedInvoice) $documents->push($converted);
+            }
             if (! $this->isSuperseded()) {
                 $documents->push($this);
             }
@@ -148,12 +203,19 @@ class SalesInvoice extends Model
 
     public function payments()
     {
-        return $this->hasMany(CashflowEntry::class)->orderBy('entry_date');
+        return $this->hasMany(CashflowEntry::class)->customerMoney()->orderBy('entry_date');
+    }
+
+    /** The GST-network registration of this invoice, once it exists. */
+    public function eInvoice()
+    {
+        return $this->hasOne(SalesInvoiceEInvoice::class, 'sales_invoice_id');
     }
 
     public function cashflowAllocations()
     {
-        return $this->hasMany(CashflowAllocation::class, 'sales_invoice_id')->orderBy('id');
+        return $this->hasMany(CashflowAllocation::class, 'sales_invoice_id')
+            ->whereHas('cashflowEntry', fn ($entry) => $entry->customerMoney())->orderBy('id');
     }
 
     public function attachments()
@@ -167,6 +229,46 @@ class SalesInvoice extends Model
         return $this->hasMany(SalesInvoiceReminder::class)
             ->orderByDesc('reminded_at')
             ->orderByDesc('id');
+    }
+
+    /** Every e-mail that went (or tried to go) to the client, newest first. */
+    public function sends()
+    {
+        return $this->hasMany(SalesInvoiceSend::class)->orderByDesc('sent_at')->orderByDesc('id');
+    }
+
+    /** The words the compose dialog opens with — a polite first send, not a chase. */
+    public function emailMessage(): string
+    {
+        $currency = fn (float $amount) => CommonHelper::amount($amount, $this->currency);
+
+        $lines = ['Dear '.($this->client_contact_name ?: $this->client_company_name ?: 'Sir/Madam').',', ''];
+        $lines[] = 'Please find invoice '.$this->invoice_number
+            .($this->invoice_date ? ' dated '.$this->invoice_date->format('d M Y') : '')
+            .' for '.$currency($this->receivableTotal())
+            .($this->due_date ? ', payable by '.$this->due_date->format('d M Y') : '').'.';
+        $lines[] = '';
+        $lines[] = 'Do come back to us if any line in it needs a query resolved.';
+        $lines[] = '';
+        $lines[] = trim(implode(' · ', array_filter([
+            $this->seller_company_name,
+            $this->seller_mobile,
+        ]))) ?: 'Thank you.';
+
+        return implode("\n", $lines);
+    }
+
+    /** The compose dialog's defaults: To is the snapshot on the invoice, else the accounts desk on the client card. */
+    public function emailDefaults(): array
+    {
+        $to = $this->client_email ?: optional($this->client)->account_person_email;
+
+        return [
+            'to' => (string) ($to ?: ''),
+            'subject' => 'Invoice '.$this->invoice_number
+                .($this->seller_company_name ? ' from '.$this->seller_company_name : ''),
+            'message' => $this->emailMessage(),
+        ];
     }
 
     public function publicAttachments()
@@ -200,7 +302,11 @@ class SalesInvoice extends Model
      */
     public function isSuperseded(): bool
     {
-        return $this->invoice_type === 'proforma' && (int) $this->converted_invoice_id > 0;
+        if ($this->invoice_type !== 'proforma' || (int) $this->converted_invoice_id <= 0) return false;
+        // Old databases have no tax reservation column, and retain the old
+        // all-or-nothing pointer semantics until the migration is applied.
+        if (! Schema::hasColumn('sales_invoices', 'tax_converted_total_amount')) return true;
+        return $this->receivableTotal() < 0.0005;
     }
 
     /**
@@ -212,9 +318,12 @@ class SalesInvoice extends Model
      */
     public function scopeNotSuperseded(Builder $query): Builder
     {
-        return $query->where(fn ($query) => $query
-            ->where('invoice_type', '!=', 'proforma')
-            ->orWhereNull('converted_invoice_id'));
+        return $query->where(function ($query) {
+            $query->where('invoice_type', '!=', 'proforma')->orWhereNull('converted_invoice_id');
+            if (Schema::hasColumn('sales_invoices', 'tax_converted_total_amount')) {
+                $query->orWhereRaw(static::receivableSql().' > 0.0005');
+            }
+        });
     }
 
     /** Sales: tax and cash invoices, cancellations aside. A proforma is never sales. */
@@ -227,7 +336,7 @@ class SalesInvoice extends Model
     public function scopePotential(Builder $query): Builder
     {
         return $query->where('invoice_type', 'proforma')
-            ->whereNull('converted_invoice_id')
+            ->notSuperseded()
             ->where('status', '!=', 'cancelled');
     }
 
@@ -256,9 +365,76 @@ class SalesInvoice extends Model
      * invoice uses the method. Two spellings of one rule is how the ledger and
      * the statement started disagreeing in the first place.
      */
-    public const RECEIVED_SQL = '(coalesce(sales_invoices.amount_paid, 0)'
-        .' + (select coalesce(sum(credit_amount - debit_amount), 0) from cashflow_entries where cashflow_entries.sales_invoice_id = sales_invoices.id)'
-        .' + (select coalesce(sum(coalesce(cashflow_allocations.document_amount, cashflow_allocations.amount)), 0) from cashflow_allocations join cashflow_entries on cashflow_entries.id = cashflow_allocations.cashflow_entry_id where cashflow_allocations.sales_invoice_id = sales_invoices.id))';
+    public static function receivedSql(): string
+    {
+        $customerMoney = CashflowEntry::customerMoneyConditionSql();
+
+        return '(coalesce(sales_invoices.amount_paid, 0)'
+            .' + (select coalesce(sum(credit_amount - debit_amount), 0) from cashflow_entries where cashflow_entries.sales_invoice_id = sales_invoices.id and '.$customerMoney.')'
+            .' + (select coalesce(sum(coalesce(cashflow_allocations.document_amount, cashflow_allocations.amount)), 0) from cashflow_allocations join cashflow_entries on cashflow_entries.id = cashflow_allocations.cashflow_entry_id where cashflow_allocations.sales_invoice_id = sales_invoices.id and '.$customerMoney.'))';
+    }
+
+    /**
+     * Corrections against a tax invoice — credits lower what the client owes,
+     * debits raise it; cancelled notes stop applying. Lists and tiles use
+     * these strings; a single invoice uses payableTotal(). One spelling of
+     * one rule, same as receivedSql().
+     */
+    public const CREDIT_NOTES_SQL = "(select coalesce(sum(sales_invoice_notes.total), 0) from sales_invoice_notes where sales_invoice_notes.sales_invoice_id = sales_invoices.id and sales_invoice_notes.kind = 'credit' and sales_invoice_notes.status = 'issued')";
+    public const DEBIT_NOTES_SQL = "(select coalesce(sum(sales_invoice_notes.total), 0) from sales_invoice_notes where sales_invoice_notes.sales_invoice_id = sales_invoices.id and sales_invoice_notes.kind = 'debit' and sales_invoice_notes.status = 'issued')";
+
+    /* NOT `notes` — the invoice's own printable notes column bears that
+       name and an attribute beats a relation on read. The corrections are the
+       invoice's adjustments. */
+    public function adjustments()
+    {
+        return $this->hasMany(SalesInvoiceNote::class, 'sales_invoice_id')->latest('id');
+    }
+
+    /**
+     * Does this database even know corrections? Probed once at the places that
+     * build or load (controllers, pickers, summaries — never per row), so a
+     * ledger page's query pattern is exactly one number per figure.
+     */
+    public static function notesTableExists(): bool
+    {
+        return \Illuminate\Support\Facades\Schema::hasTable('sales_invoice_notes');
+    }
+
+    /**
+     * The live corrections, cheapest first. A loaded relation is free; an old
+     * database that predates the table gets the empty set; anything else pays
+     * one read, on the single-record paths where relations are not loaded.
+     */
+    public function liveNotes()
+    {
+        if ($this->relationLoaded('adjustments')) {
+            return $this->adjustments->where('status', SalesInvoiceNote::STATUS_ISSUED);
+        }
+
+        if (! static::notesTableExists()) {
+            return collect();
+        }
+
+        return $this->adjustments()->where('status', SalesInvoiceNote::STATUS_ISSUED)->get();
+    }
+
+    public function creditedTotal(): float
+    {
+        return round((float) $this->liveNotes()->where('kind', SalesInvoiceNote::KIND_CREDIT)->sum(fn ($note) => $note->appliedAmount()), 3);
+    }
+
+    public function debitedTotal(): float
+    {
+        return round((float) $this->liveNotes()->where('kind', SalesInvoiceNote::KIND_DEBIT)->sum(fn ($note) => $note->appliedAmount()), 3);
+    }
+
+    /** What the document is worth after its corrections — what the client owes. */
+    public function payableTotal(): float
+    {
+        return round(max($this->receivableTotal() - $this->creditedTotal() + $this->debitedTotal(), 0), 3);
+    }
+
 
     /**
      * The receipts filed against this invoice in the ledger.
@@ -272,7 +448,7 @@ class SalesInvoice extends Model
         if ($this->relationLoaded('payments')) {
             return round((float) $this->payments->sum(
                 fn ($payment) => (float) $payment->credit_amount - (float) $payment->debit_amount
-            ) + $this->allocatedReceived(), 2);
+            ) + $this->allocatedReceived(), 3);
         }
 
         if (array_key_exists('received_credit', $this->attributes) || array_key_exists('received_debit', $this->attributes)) {
@@ -280,7 +456,7 @@ class SalesInvoice extends Model
                 (float) ($this->attributes['received_credit'] ?? 0)
                     - (float) ($this->attributes['received_debit'] ?? 0)
                     + $this->allocatedReceived(),
-                2
+                3
             );
         }
 
@@ -291,7 +467,7 @@ class SalesInvoice extends Model
         return round((float) ($this->payments()
             ->reorder()
             ->selectRaw('coalesce(sum(credit_amount - debit_amount), 0) as received')
-            ->first()?->received ?? 0) + $this->allocatedReceived(), 2);
+            ->first()?->received ?? 0) + $this->allocatedReceived(), 3);
     }
 
     /**
@@ -306,7 +482,7 @@ class SalesInvoice extends Model
     {
         $attribute = $finalizedOnly ? 'client_portal_allocation_received' : 'allocation_received';
         if (array_key_exists($attribute, $this->attributes)) {
-            return round((float) ($this->attributes[$attribute] ?? 0), 2);
+            return round((float) ($this->attributes[$attribute] ?? 0), 3);
         }
         if (! $this->exists || ! Schema::hasTable('cashflow_allocations')) {
             return 0.0;
@@ -315,17 +491,18 @@ class SalesInvoice extends Model
         $total = CashflowAllocation::query()
             ->join('cashflow_entries', 'cashflow_entries.id', '=', 'cashflow_allocations.cashflow_entry_id')
             ->where('cashflow_allocations.sales_invoice_id', $this->id)
+            ->whereRaw(CashflowEntry::customerMoneyConditionSql())
             ->when($finalizedOnly, fn ($query) => $query->whereIn('cashflow_entries.accounting_status', ['booked', 'reconciled']))
             ->selectRaw("coalesce(sum(coalesce(cashflow_allocations.document_amount, cashflow_allocations.amount)), 0) as total")
             ->first()?->total;
 
-        return round((float) ($total ?? 0), 2);
+        return round((float) ($total ?? 0), 3);
     }
 
     /** Everything received: the invoice's opening figure plus the ledger's receipts. */
     public function receivedAmount(): float
     {
-        return round((float) $this->amount_paid + $this->ledgerReceived(), 2);
+        return round((float) $this->amount_paid + $this->ledgerReceived(), 3);
     }
 
     /** Client-safe received amount: the opening figure plus finalized receipts only. */
@@ -336,7 +513,7 @@ class SalesInvoice extends Model
                 ->whereIn('accounting_status', ['booked', 'reconciled'])
                 ->sum(fn ($payment) => (float) $payment->credit_amount - (float) $payment->debit_amount);
 
-            return round((float) $this->amount_paid + (float) $ledger + $this->allocatedReceived(true), 2);
+            return round((float) $this->amount_paid + (float) $ledger + $this->allocatedReceived(true), 3);
         }
 
         if (array_key_exists('client_portal_received_credit', $this->attributes)
@@ -346,7 +523,7 @@ class SalesInvoice extends Model
                     + (float) ($this->attributes['client_portal_received_credit'] ?? 0)
                     - (float) ($this->attributes['client_portal_received_debit'] ?? 0)
                     + $this->allocatedReceived(true),
-                2
+                3
             );
         }
 
@@ -360,7 +537,7 @@ class SalesInvoice extends Model
             ->selectRaw('coalesce(sum(credit_amount - debit_amount), 0) as received')
             ->first()?->received;
 
-        return round((float) $this->amount_paid + (float) ($ledger ?? 0) + $this->allocatedReceived(true), 2);
+        return round((float) $this->amount_paid + (float) ($ledger ?? 0) + $this->allocatedReceived(true), 3);
     }
 
     public function clientPortalBalanceDue(): float
@@ -369,7 +546,7 @@ class SalesInvoice extends Model
             return 0.0;
         }
 
-        return round(max($this->receivableTotal() - $this->clientPortalReceivedAmount(), 0), 2);
+        return round(max($this->payableTotal() - $this->clientPortalReceivedAmount(), 0), 3);
     }
 
     public function clientPortalStateKey(?\DateTimeInterface $today = null): string
@@ -383,16 +560,16 @@ class SalesInvoice extends Model
         if ($this->status === 'draft') {
             return 'draft';
         }
-        if ($this->due_date && $this->clientPortalBalanceDue() > 0.01
+        if ($this->due_date && $this->clientPortalBalanceDue() >= 0.001
             && $this->due_date->lt($today ?: Carbon::today())) {
             return 'overdue';
         }
 
         $received = $this->clientPortalReceivedAmount();
-        if ($this->receivableTotal() > 0 && $received >= $this->receivableTotal() - 0.01) {
+        if ($this->payableTotal() < 0.001 || $received >= $this->payableTotal() - 0.0005) {
             return 'paid';
         }
-        if ($received > 0.01) {
+        if ($received >= 0.001) {
             return 'partial';
         }
 
@@ -426,25 +603,30 @@ class SalesInvoice extends Model
             return 0.0;
         }
 
-        return round(max($this->receivableTotal() - $this->receivedAmount(), 0), 2);
+        return round(max($this->payableTotal() - $this->receivedAmount(), 0), 3);
     }
 
     public function advanceAmount(): float
     {
-        return round(max($this->receivedAmount() - $this->receivableTotal(), 0), 2);
+        return round(max($this->receivedAmount() - $this->payableTotal(), 0), 3);
     }
 
     /** unpaid | partial | paid — read from the money, never from a stored word. */
     public function paymentState(): string
     {
-        $total = $this->receivableTotal();
+        /* After a credit note the client owes less; "paid" must be measured
+           against the note-adjusted figure or a fully credited invoice could
+           chase money nobody owes. */
+        $total = $this->payableTotal();
         $received = $this->receivedAmount();
 
-        if ($total > 0 && $received >= $total - 0.01) {
+        /* A document credited down to zero has nothing left to collect, and
+           anything already received shows as an advance — not as still owed. */
+        if ($total < 0.001 || $received >= $total - 0.0005) {
             return 'paid';
         }
 
-        return $received > 0.01 ? 'partial' : 'unpaid';
+        return $received >= 0.001 ? 'partial' : 'unpaid';
     }
 
     /**
@@ -460,7 +642,7 @@ class SalesInvoice extends Model
             return false;
         }
 
-        return $this->balanceDue() > 0.01
+        return $this->balanceDue() >= 0.001
             && $this->due_date->lt($today ?: Carbon::today());
     }
 
@@ -594,6 +776,7 @@ class SalesInvoice extends Model
             $query->addSelect(['allocation_received' => CashflowAllocation::query()
                 ->join('cashflow_entries', 'cashflow_entries.id', '=', 'cashflow_allocations.cashflow_entry_id')
                 ->whereColumn('cashflow_allocations.sales_invoice_id', 'sales_invoices.id')
+                ->whereRaw(CashflowEntry::customerMoneyConditionSql())
                 ->selectRaw("coalesce(sum(coalesce(cashflow_allocations.document_amount, cashflow_allocations.amount)), 0)")]);
         }
 
@@ -604,6 +787,7 @@ class SalesInvoice extends Model
     public function scopeWithClientPortalReceived(Builder $query): Builder
     {
         $finalizedPayments = fn (Builder $payments) => $payments->whereIn('accounting_status', ['booked', 'reconciled']);
+        if (static::notesTableExists()) $query->with('adjustments');
 
         $query->withSum(['payments as client_portal_received_credit' => $finalizedPayments], 'credit_amount')
             ->withSum(['payments as client_portal_received_debit' => $finalizedPayments], 'debit_amount');
@@ -615,6 +799,7 @@ class SalesInvoice extends Model
             $query->addSelect(['client_portal_allocation_received' => CashflowAllocation::query()
                 ->join('cashflow_entries', 'cashflow_entries.id', '=', 'cashflow_allocations.cashflow_entry_id')
                 ->whereColumn('cashflow_allocations.sales_invoice_id', 'sales_invoices.id')
+                ->whereRaw(CashflowEntry::customerMoneyConditionSql())
                 ->whereIn('cashflow_entries.accounting_status', ['booked', 'reconciled'])
                 ->selectRaw("coalesce(sum(coalesce(cashflow_allocations.document_amount, cashflow_allocations.amount)), 0)")]);
         }
@@ -698,7 +883,7 @@ class SalesInvoice extends Model
             .($this->invoice_date ? ' dated '.$this->invoice_date->format('d M Y') : '')
             .' for '.$currency($this->receivableTotal()).'.';
 
-        if ($balance > 0.01) {
+        if ($balance >= 0.001) {
             $lines[] = $currency($balance).' is still outstanding'
                 .($this->due_date
                     ? ($this->isOverdue($today)
@@ -712,7 +897,7 @@ class SalesInvoice extends Model
 
         if ($this->show_client_portal && $this->public_token) {
             $lines[] = '';
-            $lines[] = 'View the invoice here: '.route('sales-invoices.public', $this->public_token);
+            $lines[] = 'View the invoice here: '.\App\Services\PublicShareLinks::url($this);
         }
 
         $lines[] = '';

@@ -4,8 +4,6 @@
 
 /* Audit uses shared cards, stats, table, pagination and modal surfaces. Layout only. */
 .audit-page { display:flex; flex-direction:column; gap:16px; }
-.audit-search-row { display:flex; align-items:flex-end; flex-wrap:wrap; gap:12px; }
-.audit-search-row .master-field { flex:1 1 280px; margin:0; }
 .audit-result-count { margin:16px 20px; }
 #auditEvidenceModal .master-info { min-width:0; }
 #auditEvidenceModal .master-info strong { overflow-wrap:anywhere; }
@@ -13,5 +11,4 @@
 #auditEvidenceModal .audit-evidence-section h3 { margin:0 0 8px; font-size:14px; font-weight:600; color:var(--mc-text); }
 #auditEvidenceModal .audit-evidence-section p { margin:0; color:var(--mc-text-2); font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
 #auditEvidenceModal pre { margin:0; padding:16px; background:var(--mc-card-soft); border:1px solid var(--mc-border); border-radius:12px; color:var(--mc-text); font-size:13px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
-@media(max-width:700px){.audit-search-row .master-field{flex-basis:100%}}
 html[data-theme="dark"] #auditEvidenceModal { color-scheme:dark; }

@@ -3,7 +3,16 @@
 @section('title', 'Team')
 @section('page-title', 'Team')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions
+        form-id="userFiltersForm"
+        drawer="userFiltersDrawer"
+        :count="count($filterChips)"
+        search-name="search"
+        :search-value="$search"
+        search-placeholder="Name, email, mobile, code…"
+        search-label="Search the team" />
     {{-- The page's primary action lives in the header, so it stays reachable
          however far the list scrolls — the same slot every other list uses. --}}
     <button type="button" class="master-btn master-btn-primary" data-open-add-modal>
@@ -84,41 +93,25 @@
         </div>
     </div>
 
-    <div class="master-card master-card--flat">
-        <div class="master-list-bar">
-            <div class="master-list-chips">
-                @foreach ($roleLabels as $key => $label)
-                    <a class="master-list-chip {{ ($role ?: 'all') === $key ? 'is-active' : '' }}"
-                        href="{{ route('users.index', collect(request()->except(['role', 'page']))->reject(fn ($v) => $v === null || $v === '' || $v === 'all')->all() + (array_key_exists($key, $roles) ? ['role' => $key] : [])) }}">
-                        {{ $key === 'admin' ? 'Office / admins' : ($key === 'employee' ? 'Employees' : $label) }}
-                        <span class="master-list-chip-count">{{ $roleCounts[$key] ?? 0 }}</span>
-                    </a>
-                @endforeach
-            </div>
-        </div>
+    <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
+        <form id="userFiltersForm" method="GET" action="{{ route('users.index') }}">
 
-        <form method="GET" action="{{ route('users.index') }}">
-            {{-- The role is a chip, and the chips are links: without this the
-                 chip would be silently dropped every time the filters below
-                 are applied. --}}
-            @if ($availableFilters['role'] ?? true)
-                <input type="hidden" name="role" value="{{ $role }}">
-            @endif
-
-            <div class="master-filter-row core-filter-toolbar">
-                <div class="master-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input class="master-input" type="text" name="search" value="{{ $search }}"
-                        placeholder="Name, email, mobile, code…" aria-label="Search the team">
-                </div>
-                <x-filter-trigger drawer="userFiltersDrawer" label="Filters" :count="count($filterChips)" />
-            </div>
 
             <x-drawer id="userFiltersDrawer" title="Filter the team" eyebrow="Team filters"
-                subtitle="Narrow the list by department, employment status, code, or joining period." size="medium">
+                subtitle="Narrow the list by role, department, employment status, code, or joining period." size="medium">
                 <section class="core-drawer-section">
                     <h3 class="core-drawer-section-title">Employment details</h3>
                     <div class="core-drawer-fields">
+                        @if ($availableFilters['role'] ?? true)
+                            <div class="master-field">
+                                <label class="master-label" for="userFilterRole">Role</label>
+                                <select class="master-select" id="userFilterRole" name="role" aria-label="Filter by role">
+                                    @foreach ($roleLabels as $key => $label)
+                                        <option value="{{ $key }}" @selected(($role ?: 'all') === $key)>{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        @endif
                         @if ($availableFilters['department'] ?? true)
                             <div class="master-field">
                                 <label class="master-label" for="userFilterDepartment">Department</label>
@@ -344,7 +337,7 @@
                                     </p>
                                     <p class="master-list-empty-text">
                                         {{ $filtersActive
-                                            ? 'Adjust the search or the filters above — the counts on the role chips show what each side of the team holds.'
+                                            ? 'Adjust the search or the filters above to widen the list.'
                                             : 'Add the first person. An employee account gets their own workspace — profile, salary, payslips and documents.' }}
                                     </p>
                                     <div class="master-list-empty-actions">
@@ -524,7 +517,7 @@
                             <label class="master-label" for="addPw1">Password <span class="master-required">*</span></label>
                             <div class="master-password-wrap">
                                 <input type="password" name="password" id="addPw1" class="master-input {{ $errors->has('password') ? 'is-invalid' : '' }}"
-                                    placeholder="Min. 6 characters" required autocomplete="new-password">
+                                    placeholder="12+, upper &amp; lower case, a number" required autocomplete="new-password">
                                 <button type="button" class="master-password-toggle" data-toggle-password="addPw1" aria-label="Toggle password visibility"><i class="fas fa-eye" aria-hidden="true"></i></button>
                             </div>
                             @error('password')<span class="master-error">{{ $message }}</span>@enderror
@@ -682,7 +675,7 @@
                         <div class="master-field">
                             <label class="master-label" for="editPw1">New password</label>
                             <div class="master-password-wrap">
-                                <input type="password" name="password" id="editPw1" class="master-input {{ $errors->has('password') ? 'is-invalid' : '' }}" placeholder="Min. 6 characters" autocomplete="new-password">
+                                <input type="password" name="password" id="editPw1" class="master-input {{ $errors->has('password') ? 'is-invalid' : '' }}" placeholder="12+, upper &amp; lower case, a number" autocomplete="new-password">
                                 <button type="button" class="master-password-toggle" data-toggle-password="editPw1" aria-label="Toggle password visibility"><i class="fas fa-eye" aria-hidden="true"></i></button>
                             </div>
                             @error('password')<span class="master-error">{{ $message }}</span>@enderror

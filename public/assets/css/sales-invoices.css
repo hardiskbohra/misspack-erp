@@ -819,6 +819,22 @@
     font-size: 13px;
 }
 
+/* Corrections wear the briefing words: credit reads information (money went
+   to the client), debit reads attention (money now moved the other way), and
+   a cancelled note is danger — same scoped palette the notification centre
+   defined, never new hues. */
+.si-reminder .master-status-chip.info {
+    background: #eef3ff;
+    color: #2563eb;
+    border-color: #dbe7ff;
+}
+
+.si-reminder .master-status-chip.warning {
+    background: #fef3c7;
+    color: #b45309;
+    border-color: #fde68a;
+}
+
 .si-reminder-what {
     display: flex;
     flex-direction: column;
@@ -828,6 +844,59 @@
 
 .si-reminder-what strong {
     font-size: 13px;
+
+/* ------------------------------------------------- return dialog lines
+   The return modal lists the invoice's sells beside the quantity box taking
+   how many come back — name and figures left, the one editable number right.
+   Flex like the chase rows beside it, input sized to the number it holds. */
+.si-return-lines {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--mc-border, #dfe5ef);
+    border-radius: 10px;
+    padding: 0 12px;
+}
+
+.si-return-line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--mc-border, #dfe5ef);
+}
+
+.si-return-line:last-child {
+    border-bottom: 0;
+}
+
+.si-return-line > div:first-child {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.si-return-line > div:first-child strong {
+    font-size: 13px;
+}
+
+.si-return-qty {
+    flex: 0 0 118px;
+    text-align: right;
+}
+
+@media (max-width: 540px) {
+    .si-return-line {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .si-return-qty {
+        flex: 1 1 auto;
+    }
+}
+
     font-weight: 600;
 }
 
@@ -985,3 +1054,151 @@
 .si-client-create-toggle { margin: 0 0 12px; }
 .si-client-create-modal [aria-invalid="true"] { border-color: var(--master-red, #ef4770); }
 .si-client-create-modal [data-client-field-error] { color: var(--master-red, #ef4770); }
+
+/* ---------------- e-invoice (IRN/QR) card ----------------
+   The registration states on the show page: payload out, acknowledgement in,
+   QR once registered. Module-local chrome; the card itself is master-*. */
+
+.si-einvoice-qr svg {
+    width: 148px;
+    height: auto;
+    display: block;
+    border: 6px solid #fff;
+    border-radius: var(--ui-radius, 10px);
+}
+
+.si-einvoice-payload {
+    margin: 10px 0;
+    padding: 12px 14px;
+    max-height: 320px;
+    overflow: auto;
+    border: 1px solid var(--mc-border);
+    border-radius: var(--ui-radius, 10px);
+    background: var(--mc-card-soft);
+    font-family: var(--ui-font-mono, ui-monospace, monospace);
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.si-details > summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+#eInvoiceCard .si-details > summary::-webkit-details-marker {
+    display: none;
+}
+
+.si-details[open] > summary {
+    margin-bottom: 10px;
+}
+
+/* The three sales-document workspaces share data, not their landing context. */
+.si-module-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 22px 24px;
+    border-left: 4px solid var(--master-primary, #4f83f1);
+}
+
+.si-module-banner__identity {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    min-width: 0;
+}
+
+.si-module-banner__icon {
+    display: grid;
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
+    place-items: center;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--master-primary, #4f83f1) 12%, var(--mc-card));
+    color: var(--master-primary, #4f83f1);
+    font-size: 19px;
+}
+
+.si-module-banner[data-module-type="proforma"] { border-left-color: #8061d8; }
+.si-module-banner[data-module-type="proforma"] .si-module-banner__icon { color: #8061d8; background: color-mix(in srgb, #8061d8 12%, var(--mc-card)); }
+.si-module-banner[data-module-type="cash"] { border-left-color: #109b86; }
+.si-module-banner[data-module-type="cash"] .si-module-banner__icon { color: #109b86; background: color-mix(in srgb, #109b86 12%, var(--mc-card)); }
+.si-module-banner[data-module-type="tax"] { border-left-color: #3f6fd8; }
+.si-module-banner[data-module-type="tax"] .si-module-banner__icon { color: #3f6fd8; background: color-mix(in srgb, #3f6fd8 12%, var(--mc-card)); }
+
+.si-module-banner__eyebrow {
+    margin: 0 0 4px;
+    color: var(--mc-text-3);
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.si-module-banner__title {
+    margin: 0;
+    color: var(--mc-text);
+    font-size: clamp(21px, 2.1vw, 28px);
+    line-height: 1.2;
+}
+
+.si-module-banner__copy {
+    max-width: 760px;
+    margin: 7px 0 0;
+    color: var(--mc-text-2);
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.si-module-switcher {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 7px;
+}
+
+.si-module-switcher a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 8px 11px;
+    border: 1px solid var(--mc-border);
+    border-radius: 10px;
+    background: var(--mc-card);
+    color: var(--mc-text-2);
+    font-size: 12px;
+    font-weight: 650;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.si-module-switcher a:hover,
+.si-module-switcher a:focus-visible {
+    border-color: var(--master-primary, #4f83f1);
+    color: var(--mc-text);
+}
+
+.si-module-switcher a.is-active {
+    border-color: color-mix(in srgb, var(--master-primary, #4f83f1) 42%, var(--mc-border));
+    background: color-mix(in srgb, var(--master-primary, #4f83f1) 9%, var(--mc-card));
+    color: var(--master-primary, #4f83f1);
+}
+
+@media (max-width: 900px) {
+    .si-module-banner { align-items: flex-start; flex-direction: column; }
+    .si-module-switcher { justify-content: flex-start; }
+}
+
+@media (max-width: 520px) {
+    .si-module-banner { padding: 17px; }
+    .si-module-banner__identity { gap: 12px; }
+    .si-module-banner__icon { flex-basis: 40px; width: 40px; height: 40px; }
+    .si-module-switcher { display: grid; width: 100%; grid-template-columns: 1fr; }
+    .si-module-switcher a { justify-content: flex-start; }
+}

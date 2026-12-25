@@ -28,7 +28,12 @@ class CashInvoiceDeletion
     public function delete(SalesInvoice $invoice): SalesInvoice
     {
         return DB::transaction(function () use ($invoice) {
+            $expectedProjectId = (int) $invoice->project_id;
+            app(ProjectProducts::class)->prepareSalesChange([$expectedProjectId]);
             $current = SalesInvoice::findOrFail($invoice->id);
+            if ((int) $current->project_id !== $expectedProjectId) {
+                throw ValidationException::withMessages(['invoice' => 'The invoice project changed. Reload before reversing.']);
+            }
             if (! $current->isConvertedCash()) {
                 throw ValidationException::withMessages(['invoice' => 'Only a converted Cash Invoice can use this reversal.']);
             }
@@ -39,21 +44,24 @@ class CashInvoiceDeletion
             if (! $cash || ! $cash->isConvertedCash() || $pi->invoice_type !== 'proforma' || $pi->status === 'cancelled') {
                 throw ValidationException::withMessages(['invoice' => 'The conversion changed or its original PI is unavailable. Reload before deleting.']);
             }
-            if ($children->contains(fn ($child) => ! $child->isCash())) {
-                throw ValidationException::withMessages(['invoice' => 'This PI remainder already has a tax invoice. Its tax conversion must be reversed before deleting a linked Cash Invoice. Nothing was changed.']);
+            app(SalesInvoiceAdjustment::class)->assertDeletable($cash);
+            $cashChildren = $children->filter(fn ($child) => $child->isCash());
+            $taxChild = $pi->converted_invoice_id
+                ? SalesInvoice::whereKey($pi->converted_invoice_id)->lockForUpdate()->first() : null;
+            if ($taxChild && ! $taxChild->isCash() && ! Schema::hasColumn('sales_invoices', 'tax_converted_total_amount')) {
+                throw ValidationException::withMessages(['invoice' => 'Run the pending tax invoice conversion reservation migration before reopening this PI. Nothing was changed.']);
             }
             if (! Schema::hasTable('audit_logs')) {
                 throw ValidationException::withMessages(['invoice' => 'The audit register must be installed before reversing a Cash Invoice. Run the pending database migrations.']);
             }
-            $base = round((float) $children->sum('conversion_base_amount'), 2);
-            $gross = round((float) $children->sum('conversion_total_amount'), 2);
-            if (abs($base - (float) $pi->cash_converted_base_amount) > 0.001
-                || abs($gross - (float) $pi->cash_converted_total_amount) > 0.001
-                || $base > $pi->cashConvertibleTotal() + 0.001 || $gross > (float) $pi->total_amount + 0.001
-                || $children->contains(fn ($child) => (float) $child->conversion_base_amount <= 0 || (float) $child->conversion_total_amount < 0)
-                || ($pi->converted_invoice_id && ! $children->contains('id', $pi->converted_invoice_id))
-                || strtoupper($cash->currency ?: 'INR') !== strtoupper($pi->currency ?: 'INR')
-                || $cash->client_id != $pi->client_id || $cash->project_id != $pi->project_id) {
+            $base = round((float) $cashChildren->sum('conversion_base_amount'), 3);
+            $gross = round((float) $cashChildren->sum('conversion_total_amount'), 3);
+            if (abs($base - (float) $pi->cash_converted_base_amount) > 0.0005
+                || abs($gross - (float) $pi->cash_converted_total_amount) > 0.0005
+                || $base + (float) $pi->tax_converted_base_amount > $pi->cashConvertibleTotal() + 0.0005
+                || $gross + (float) $pi->tax_converted_total_amount > (float) $pi->total_amount + 0.0005
+                || $cashChildren->contains(fn ($child) => (float) $child->conversion_base_amount <= 0 || (float) $child->conversion_total_amount < 0)
+                || ($pi->converted_invoice_id && ! $taxChild)) {
                 throw ValidationException::withMessages(['invoice' => 'Conversion totals or ownership do not reconcile with the original PI. Ask Accounts to check the conversion before deleting. Nothing was changed.']);
             }
 
@@ -64,10 +72,7 @@ class CashInvoiceDeletion
             if ($workflows->contains(fn ($workflow) => $workflow->project_id != $pi->project_id)) {
                 throw ValidationException::withMessages(['invoice' => 'This Cash Invoice is a baseline for another project. Correct that project link before deleting.']);
             }
-            $snapshot = [
-                'invoice' => Arr::except($cash->getAttributes(), ['public_token']),
-                'items' => $cash->items()->get()->map(fn ($item) => $item->getAttributes())->all(),
-                'attachments' => $cash->attachments()->get()->map(fn ($file) => $file->getAttributes())->all(),
+            $snapshot = array_merge(app(SalesInvoiceChangeAudit::class)->snapshot($cash), [
                 'pi_id' => $pi->id, 'pi_number' => $pi->invoice_number,
                 'restored_base_amount' => (float) $cash->conversion_base_amount,
                 'restored_gross_amount' => (float) $cash->conversion_total_amount,
@@ -77,31 +82,22 @@ class CashInvoiceDeletion
                 'allocations' => $allocations->map(fn ($allocation) => $allocation->only(['id', 'cashflow_entry_id', 'amount', 'document_amount', 'currency', 'document_currency']))->all(),
                 'pi_before' => $pi->only(['converted_invoice_id', 'cash_converted_base_amount', 'cash_converted_total_amount', 'amount_paid', 'balance_amount']),
                 'restored_workflow_ids' => $workflows->modelKeys(),
-            ];
+            ]);
 
-            // Move all credits, including later receipts, refunds and FX slices.
-            // Amounts, exchange rates, bank rows and account balances never change.
-            foreach ($allocations as $allocation) {
-                $this->requireSaved($allocation->update(['sales_invoice_id' => $pi->id]));
-            }
-            foreach ($entries as $entry) {
-                $data = ['sales_invoice_id' => $pi->id];
-                if ($entry->invoice_bill_number === $cash->invoice_number) {
-                    $data['invoice_bill_number'] = $pi->invoice_number;
-                }
-                $this->requireSaved($entry->update($data));
-            }
-            $remaining = $children->reject(fn ($child) => $child->id === $cash->id);
-            $pi->amount_paid = round((float) $pi->amount_paid + (float) $cash->amount_paid, 2);
-            $pi->cash_converted_base_amount = round((float) $remaining->sum('conversion_base_amount'), 2);
-            $pi->cash_converted_total_amount = round((float) $remaining->sum('conversion_total_amount'), 2);
-            // Even deleting an earlier sibling of a fully converted PI reopens it.
-            $pi->converted_invoice_id = null;
+            // Move the exact receipt applications, not the bank rows; any
+            // explicit currency reassignment is reversed into source units.
+            $snapshot['receipt_transfer'] = app(SalesInvoiceReceiptTransfer::class)->toSource($cash, $pi);
+            $remaining = $cashChildren->reject(fn ($child) => $child->id === $cash->id);
+            $pi->cash_converted_base_amount = round((float) $remaining->sum('conversion_base_amount'), 3);
+            $pi->cash_converted_total_amount = round((float) $remaining->sum('conversion_total_amount'), 3);
+            // A surviving tax remainder still owns its separate reservation.
+            if (! $taxChild || $taxChild->isCash()) $pi->converted_invoice_id = null;
             $pi->balance_amount = $pi->balanceDue();
             $this->requireSaved($pi->save());
             foreach ($workflows as $workflow) {
                 $this->requireSaved($workflow->update(['commercial_sales_invoice_id' => $pi->id]));
             }
+            $snapshot['dependent_links'] = app(SalesInvoiceDependentLinks::class)->detach($cash, $pi);
 
             $snapshot['pi_after'] = $pi->only(['converted_invoice_id', 'cash_converted_base_amount', 'cash_converted_total_amount', 'amount_paid', 'balance_amount']);
             $user = Auth::user();
@@ -119,13 +115,6 @@ class CashInvoiceDeletion
             if (! $cash->delete()) {
                 throw ValidationException::withMessages(['invoice' => 'The Cash Invoice could not be deleted. No reversal was saved.']);
             }
-            if ($workflow = $pi->project?->workflow) {
-                $workflows->push($workflow);
-            }
-            foreach ($workflows->unique('id') as $workflow) {
-                app(ProjectWorkflowGates::class)->evaluateAll($workflow, Auth::id());
-            }
-
             return $pi;
         });
     }

@@ -3,7 +3,13 @@
 @section('title', 'Clients')
 @section('page-title', 'Clients')
 
+@section('page-actions-class', 'topbar-page-actions--filters')
 @section('page-actions')
+    <x-list-filter-actions form-id="clientFiltersForm" drawer="clientFiltersDrawer"
+        :count="(filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($type !== 'all' ? 1 : 0)"
+        search-name="search" :search-value="$search"
+        search-placeholder="Search company, brand, ID, tax ID or contact" search-label="Search clients"
+        :search-max-length="150" />
     <button type="button" class="master-btn master-btn-primary" id="openQuickClientModal">
         <i class="fa-solid fa-bolt" aria-hidden="true"></i> Quick add
     </button>
@@ -20,20 +26,8 @@
 @php
     $filtersActive = filled($search) || $status !== 'all' || $type !== 'all';
     $activeFilterCount = (filled($search) ? 1 : 0) + ($status !== 'all' ? 1 : 0) + ($type !== 'all' ? 1 : 0);
-    $baseFilters = collect(request()->except(['page', 'saved_view']))
-        ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-    $chipBase = collect(request()->except(['status', 'page', 'saved_view']))
-        ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
-    $statusUrl = function ($value) use ($chipBase) {
-        $query = $chipBase->all();
-        if ($value !== 'all') {
-            $query['status'] = $value;
-        }
-
-        return route('clients.index', $query);
-    };
     $chipUrl = function (string $key) {
-        $keep = collect(request()->except([$key, 'page', 'saved_view']))
+        $keep = collect(request()->except([$key, 'page']))
             ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
 
         return route('clients.index', $keep->all());
@@ -67,100 +61,45 @@
         </div>
     </div>
 
-    <section class="master-card master-card--flat" aria-label="Search and filter clients">
-        <div class="master-list-bar">
-            <nav class="master-list-chips" aria-label="Quick client filters">
-                <a class="master-list-chip {{ $status === 'all' ? 'is-active' : '' }}" href="{{ $statusUrl('all') }}">
-                    All clients <span class="master-list-chip-count">{{ $stats['total'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'draft' ? 'is-active' : '' }}" href="{{ $statusUrl('draft') }}">
-                    Draft <span class="master-list-chip-count">{{ $stats['draft'] ?? 0 }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'under_review' ? 'is-active' : '' }}" href="{{ $statusUrl('under_review') }}">
-                    Under review <span class="master-list-chip-count">{{ $stats['under_review'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'approved' ? 'is-active' : '' }}" href="{{ $statusUrl('approved') }}">
-                    Approved <span class="master-list-chip-count">{{ $stats['approved'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'revision' ? 'is-active' : '' }}" href="{{ $statusUrl('revision') }}">
-                    Revision <span class="master-list-chip-count">{{ $stats['revision'] }}</span>
-                </a>
-                <a class="master-list-chip {{ $status === 'rejected' ? 'is-active' : '' }}" href="{{ $statusUrl('rejected') }}">
-                    Rejected <span class="master-list-chip-count">{{ $stats['rejected'] }}</span>
-                </a>
-            </nav>
+    <form id="clientFiltersForm" method="GET" action="{{ route('clients.index') }}">
+        <x-drawer id="clientFiltersDrawer" title="Filter clients" eyebrow="Client filters"
+            subtitle="Narrow the client list by KYC status or client type." size="medium">
+            <section class="core-drawer-section">
+                <h3 class="core-drawer-section-title">Client details</h3>
+                <div class="core-drawer-fields">
+                <div class="master-field">
+                    <label class="master-label" for="clientFilterStatus">KYC status</label>
+                    <select class="master-select" id="clientFilterStatus" name="status" aria-label="Filter by KYC status">
+                        <option value="all">All statuses</option>
+                        @foreach($statusOptions as $key => $label)
+                        <option value="{{ $key }}" @selected($status === $key)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="master-field">
+                    <label class="master-label" for="clientFilterType">Client type</label>
+                    <select class="master-select" id="clientFilterType" name="type" aria-label="Filter by client type">
+                        <option value="all">All client types</option>
+                        @foreach($typeOptions as $key => $label)
+                        <option value="{{ $key }}" @selected($type === $key)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                </div>
+            </section>
+            <x-slot:footer>
+                @if($filtersActive)
+                <a href="{{ route('clients.index') }}" class="master-btn master-btn-soft">Reset</a>
+                @endif
+                <button class="master-btn master-btn-primary" type="submit">
+                <i class="fa-solid fa-filter" aria-hidden="true"></i> Apply filters
+                </button>
+            </x-slot:footer>
+        </x-drawer>
+    </form>
 
-            <div class="master-list-saved" aria-label="Saved client views">
-                @foreach ($savedViews as $view)
-                    <span class="master-list-saved-chip">
-                        <a href="{{ route('clients.index', ['saved_view' => $view->id]) }}"
-                            title="{{ $view->is_shared ? 'Shared view' : 'Your view' }}">{{ $view->name }}</a>
-                        @if ((int) $view->user_id === (int) auth()->id())
-                            <form method="POST" action="{{ route('clients.saved-views.destroy', $view) }}">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" title="Remove saved view" aria-label="Remove {{ $view->name }}">&times;</button>
-                            </form>
-                        @endif
-                    </span>
-                @endforeach
-                <button type="button" class="master-btn master-btn-soft master-btn-sm" id="toggleSaveView">☆ Save this view</button>
-                <form method="POST" action="{{ route('clients.saved-views.store', $baseFilters->all()) }}"
-                    class="master-list-save-view" id="saveViewForm" hidden>
-                    @csrf
-                    <input class="master-input" name="name" placeholder="View name" maxlength="60" aria-label="Saved view name" required>
-                    <label class="master-check"><input type="checkbox" name="is_shared" value="1"> Share</label>
-                    <button class="master-btn master-btn-primary master-btn-sm" type="submit">Save</button>
-                </form>
-            </div>
-        </div>
-
-        <form method="GET" action="{{ route('clients.index') }}">
-            <div class="master-filter-row core-filter-toolbar">
-                <label class="master-search">
-                    <span aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
-                    <input class="master-input" type="search" name="search" value="{{ $search }}" maxlength="150"
-                        placeholder="Search company, brand, client ID, tax ID or contact" aria-label="Search clients">
-                </label>
-                <x-filter-trigger drawer="clientFiltersDrawer" :count="$activeFilterCount" />
-            </div>
-
-            <x-drawer id="clientFiltersDrawer" title="Filter clients" eyebrow="Client filters"
-                subtitle="Narrow the client list by KYC status or client type." size="medium">
-                <section class="core-drawer-section">
-                    <h3 class="core-drawer-section-title">Client details</h3>
-                    <div class="core-drawer-fields">
-                        <div class="master-field">
-                            <label class="master-label" for="clientFilterStatus">KYC status</label>
-                            <select class="master-select" id="clientFilterStatus" name="status" aria-label="Filter by KYC status">
-                                <option value="all">All statuses</option>
-                                @foreach($statusOptions as $key => $label)
-                                    <option value="{{ $key }}" @selected($status === $key)>{{ $label }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <div class="master-field">
-                            <label class="master-label" for="clientFilterType">Client type</label>
-                            <select class="master-select" id="clientFilterType" name="type" aria-label="Filter by client type">
-                                <option value="all">All client types</option>
-                                @foreach($typeOptions as $key => $label)
-                                    <option value="{{ $key }}" @selected($type === $key)>{{ $label }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-                    </div>
-                </section>
-                <x-slot:footer>
-                    @if($filtersActive)
-                        <a href="{{ route('clients.index') }}" class="master-btn master-btn-soft">Reset</a>
-                    @endif
-                    <button class="master-btn master-btn-primary" type="submit">
-                        <i class="fa-solid fa-filter" aria-hidden="true"></i> Apply filters
-                    </button>
-                </x-slot:footer>
-            </x-drawer>
-
-            @if($filtersActive)
+    @if($filtersActive)
+        <div class="master-card master-card--flat">
                 <div class="master-list-applied" aria-label="Active filters">
                     <span class="master-list-applied-title">Filtered by</span>
                     @if(filled($search))
@@ -189,9 +128,8 @@
                     @endif
                     <a class="master-list-applied-clear" href="{{ route('clients.index') }}">Clear all filters</a>
                 </div>
-            @endif
-        </form>
-    </section>
+        </div>
+    @endif
 
     <section class="master-card master-table-card master-card--flat" aria-label="Client records">
         <div class="master-list-toolbar">
@@ -275,7 +213,7 @@
                                         <div class="master-dropdown-menu">
                                             <a href="{{ route('clients.show', $client) }}"><i class="fas fa-eye" aria-hidden="true"></i> View client</a>
                                             <a href="{{ route('clients.edit', $client) }}"><i class="fas fa-pen" aria-hidden="true"></i> Edit client</a>
-                                            <button type="button" class="client-copy-kyc" data-kyc-url="{{ route('clients.publicKyc', $client->public_token) }}">
+                                            <button type="button" class="client-copy-kyc" data-kyc-url="{{ \App\Services\PublicShareLinks::url($client) }}">
                                                 <i class="fas fa-link" aria-hidden="true"></i> Copy KYC link
                                             </button>
                                             <button type="button" class="danger master-delete-btn"

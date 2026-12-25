@@ -1,10 +1,15 @@
 @extends('layouts.app')
 
-@section('page-title', $invoice->exists ? 'Edit Invoice' : 'Create Invoice')
+@section('page-title', ($invoice->exists ? 'Edit ' : 'Create ').($invoiceModule['singular'] ?? 'Invoice'))
 
 @section('content')
     @php
         $isEdit = $invoice->exists;
+        $moduleIndexRoute = $invoiceModule ? $invoiceModule['route'].'.index' : 'sales-invoices.index';
+        $moduleShowRoute = $invoiceModule ? $invoiceModule['route'].'.show' : 'sales-invoices.show';
+        $moduleStoreRoute = ! empty($invoiceModuleScoped) ? $invoiceModule['route'].'.store' : 'sales-invoices.store';
+        $moduleUpdateRoute = ! empty($invoiceModuleScoped) ? $invoiceModule['route'].'.update' : 'sales-invoices.update';
+        $moduleTypeIsFixed = ! empty($invoiceModuleScoped);
 
         $invoiceItems = old('items', $invoice->relationLoaded('items') ? $invoice->items->toArray() : []);
         if (! $invoiceItems) {
@@ -39,7 +44,7 @@
            against this invoice in the ledger. The saved balance is
            `max(total − (opening received + these), 0)` — the model's rule — so
            the preview is handed the same figure the server will use. */
-        $ledgerReceived = $isEdit ? round($invoice->receivedAmount() - (float) $invoice->amount_paid, 2) : 0;
+        $ledgerReceived = $isEdit ? round($invoice->receivedAmount() - (float) $invoice->amount_paid, 3) : 0;
     @endphp
     <div class="si-form" data-si-cash="{{ old('invoice_type', $invoice->invoice_type) === 'cash' ? 'true' : 'false' }}" data-invoice-edit="{{ $isEdit ? 'true' : 'false' }}" data-default-terms="{{ $defaultTerms }}" data-cash-terms="{{ \App\Models\SalesInvoice::defaultTerms(true) }}">
         {{-- The header every office screen wears: a card, the title, the way
@@ -49,7 +54,7 @@
                 <h1>{{ $isEdit ? 'Edit' : 'Create' }}
                     <span data-invoice-type-label>{{ $invoice->typeLabel() }}</span></h1>
                 <div class="master-breadcrumb"><a href="{{ url('/') }}">Home</a><span>•</span><a
-                        href="{{ route('sales-invoices.index') }}">Invoices</a><span>•</span><span
+                        href="{{ route($moduleIndexRoute) }}">{{ $invoiceModule['title'] ?? 'Invoices' }}</a><span>•</span><span
                         class="active">{{ $isEdit ? 'Edit' : 'New' }}</span></div>
                 @if ($isEdit)
                     <div class="record-head-chips">
@@ -67,13 +72,17 @@
             </div>
             <div class="master-actions">
                 @if ($isEdit)
-                    <a href="{{ route('sales-invoices.show', $invoice) }}" class="master-btn master-btn-light"><i
+                    <a href="{{ route($moduleShowRoute, $invoice) }}" class="master-btn master-btn-light"><i
                             class="fas fa-eye" aria-hidden="true"></i> View invoice</a>
                 @endif
-                <a href="{{ $isEdit ? route('sales-invoices.show', $invoice) : route('sales-invoices.index') }}"
+                <a href="{{ $isEdit ? route($moduleShowRoute, $invoice) : route($moduleIndexRoute) }}"
                     class="master-btn master-btn-light">Back</a>
             </div>
         </div>
+
+        @if ($isEdit && ($invoice->status !== 'draft' || $invoice->sent_at))
+            <div class="master-alert" role="note"><strong>Editing a sent invoice</strong> changes the ERP record; copies already sent are not recalled. Linked receipts follow the invoice. A registered GST IRN must be cancelled on the GST portal and its confirmation recorded before financial or identity changes.</div>
+        @endif
 
         @if ($errors->any())
             <div class="master-alert error"><strong>Please fix:</strong>
@@ -85,10 +94,9 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ $isEdit ? route('sales-invoices.update', $invoice) : route('sales-invoices.store') }}"
+        <form method="POST" action="{{ $isEdit ? route($moduleUpdateRoute, $invoice) : route($moduleStoreRoute) }}"
             enctype="multipart/form-data" class="master-form" @if (! $isEdit) data-invoice-portal-confirm data-invoice-auto-gst="{{ old('_invoice_auto_gst', 'true') }}" @endif>
             @csrf
-            @if(!$isEdit && request('return_to'))<input type="hidden" name="return_to" value="{{ request('return_to') }}">@endif
             @unless ($isEdit)
                 <input type="hidden" name="_invoice_auto_gst" value="{{ old('_invoice_auto_gst', 'true') }}">
             @endunless
@@ -106,15 +114,20 @@
 
                 <p class="master-section-label">Identity</p>
                 <div class="master-form-grid is-three">
-                    <div class="master-field"><label class="master-label" for="invoiceType">Invoice Type <span
-                                class="master-required">*</span></label><select class="master-select" name="invoice_type"
-                            id="invoiceType" required>
-                            @foreach ($typeOptions as $key => $label)
-                                <option value="{{ $key }}"
-                                    {{ old('invoice_type', $invoice->invoice_type) === $key ? 'selected' : '' }}>
-                                    {{ $label }}</option>
-                            @endforeach
-                        </select>
+                    <div class="master-field">
+                        @if ($moduleTypeIsFixed)
+                            <label class="master-label" for="invoiceTypeDisplay">Invoice Type</label>
+                            <input class="master-input" id="invoiceTypeDisplay" value="{{ $invoiceModule['singular'] }}" readonly aria-readonly="true">
+                            <input type="hidden" name="invoice_type" id="invoiceType" value="{{ $invoiceModule['type'] }}">
+                            <p class="master-help">{{ $isEdit ? 'The document type is fixed in this module. Use its conversion actions to create another invoice type.' : 'New documents created here stay in the '.$invoiceModule['singular'].' module.' }}</p>
+                        @else
+                            <label class="master-label" for="invoiceType">Invoice Type <span class="master-required">*</span></label>
+                            <select class="master-select" name="invoice_type" id="invoiceType" required>
+                                @foreach ($typeOptions as $key => $label)
+                                    <option value="{{ $key }}" {{ old('invoice_type', $invoice->invoice_type) === $key ? 'selected' : '' }}>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        @endif
                         @error('invoice_type')
                             <div class="master-error">{{ $message }}</div>
                         @enderror
@@ -169,6 +182,14 @@
                             placeholder="1">
                         <p class="master-help">Only for a foreign-currency invoice.</p>
                     </div>
+                    @if ($isEdit)
+                        <div class="master-field"><label class="master-label" for="paymentReassignmentRate">Payment reassignment rate</label>
+                            <input class="master-input" type="number" step="0.000000001" min="0.000000001" id="paymentReassignmentRate"
+                                name="payment_reassignment_rate" value="{{ old('payment_reassignment_rate') }}" inputmode="decimal">
+                            <p class="master-help">When changing currency with receipts or linked conversions, enter new-currency units for one {{ $invoice->currency ?: 'INR' }}. Bank amounts stay unchanged; opening payments are converted automatically.</p>
+                            @error('payment_reassignment_rate')<div class="master-error">{{ $message }}</div>@enderror
+                        </div>
+                    @endif
                     <div class="master-field" data-si-tax><label class="master-label" for="gstType">GST Type</label><select
                             class="master-select" id="gstType" name="gst_type">
                             @foreach ($gstTypeOptions as $key => $label)
@@ -385,6 +406,7 @@
                         <tbody id="invoiceItemsBody"
                             data-ledger-received="{{ $ledgerReceived }}"
                             data-product-options='@json($productOptionsJson)'
+                            data-hsn-codes='@json($hsnCodes ?? [])'
                             data-initial-items='@json($initialInvoiceItems)'></tbody>
                     </table>
                 </div>
@@ -403,7 +425,7 @@
                             <div class="master-field"><label class="master-label" for="paymentTerms">Payment
                                     Terms</label><input class="master-input" id="paymentTerms" name="payment_terms"
                                     value="{{ old('payment_terms', $invoice->payment_terms) }}"></div>
-                            <div class="master-field"><label class="master-label" for="advancePercentage">Required advance %</label><input class="master-input" id="advancePercentage" type="number" name="advance_percentage" min="0" max="100" step="0.01" value="{{ old('advance_percentage', $invoice->advance_percentage) }}" placeholder="For workflow gate"></div>
+                            <div class="master-field"><label class="master-label" for="advancePercentage">Required advance %</label><input class="master-input" id="advancePercentage" type="number" name="advance_percentage" min="0" max="100" step="0.01" value="{{ old('advance_percentage', $invoice->advance_percentage) }}" placeholder="Client advance terms"></div>
                             <div class="master-field"><label class="master-label" for="paymentTolerance">Payment tolerance</label><input class="master-input" id="paymentTolerance" type="number" name="payment_tolerance" min="0" step="0.01" value="{{ old('payment_tolerance', $invoice->payment_tolerance ?? 0) }}"></div>
                             <label class="master-check"><input type="hidden" name="advance_required" value="0"><input type="checkbox" name="advance_required" value="1" @checked(old('advance_required', $invoice->advance_required))><span>Advance required before production</span></label>
                             <label class="master-check"><input type="hidden" name="balance_before_dispatch" value="0"><input type="checkbox" name="balance_before_dispatch" value="1" @checked(old('balance_before_dispatch', $invoice->balance_before_dispatch))><span>Complete balance required before dispatch</span></label>
@@ -468,9 +490,18 @@
                                     Charges</label><input class="master-input" type="number" step="0.01" min="0"
                                     name="other_charges" id="otherCharges"
                                     value="{{ old('other_charges', $invoice->other_charges) }}"></div>
-                            <div class="master-field"><label class="master-label" for="roundOff">Round Off</label><input
-                                    class="master-input" type="number" step="0.01" name="round_off" id="roundOff"
-                                    value="{{ old('round_off', $invoice->round_off) }}"></div>
+                            <div class="master-field">
+                                <label class="master-label" for="roundOff">Round off</label>
+                                <input class="master-input" type="number" step="0.001" name="round_off" id="roundOff"
+                                    value="{{ old('round_off', $invoice->round_off) }}" aria-describedby="roundOffHelp">
+                                <label class="master-check">
+                                    <input type="hidden" name="auto_round_total" value="0">
+                                    <input type="checkbox" id="autoRoundTotal" name="auto_round_total" value="1"
+                                        @checked(old('auto_round_total', $invoice->auto_round_total)) aria-describedby="roundOffHelp">
+                                    <span>Automatically round the INR total</span>
+                                </label>
+                                <p class="master-help" id="roundOffHelp">For INR proforma and tax invoices, round to the nearest rupee. Uncheck to enter a manual adjustment.</p>
+                            </div>
                             {{-- The invoice's *opening* figure. Receipts recorded against
                                  it — from the list's "Record payment", or a cashflow
                                  entry linked to this invoice — are added to it, and
@@ -478,7 +509,7 @@
                                  (`SalesInvoice::receivedAmount()`). --}}
                             <div class="master-field full">
                                 <label class="master-label" for="amountPaid">Opening received</label>
-                                <input class="master-input" type="number" step="0.01" min="0" name="amount_paid"
+                                <input class="master-input" type="number" step="0.001" min="0" name="amount_paid"
                                     id="amountPaid" value="{{ old('amount_paid', $invoice->amount_paid) }}"
                                     aria-describedby="amountPaidHint">
                                 <p class="master-help" id="amountPaidHint">Money already received before it was recorded
@@ -550,7 +581,7 @@
                         <div class="master-section-meta">
                             <span class="master-chip"><i class="fas fa-paperclip" aria-hidden="true"></i>{{ $invoice->attachments->count() }}
                                 already on this invoice</span>
-                            <a href="{{ route('sales-invoices.show', $invoice) }}" class="master-btn master-btn-light">Manage
+                            <a href="{{ route($moduleShowRoute, $invoice) }}" class="master-btn master-btn-light">Manage
                                 them on the record page</a>
                         </div>
                     @endif
@@ -574,7 +605,7 @@
                 value="{{ old('seller_company_name', $invoice->seller_company_name ?: $sellerDefaults['seller_company_name']) }}">
 
             <div class="master-actions is-sticky"><a
-                    href="{{ $isEdit ? route('sales-invoices.show', $invoice) : route('sales-invoices.index') }}"
+                    href="{{ $isEdit ? route($moduleShowRoute, $invoice) : route($moduleIndexRoute) }}"
                     class="master-btn master-btn-light-dark">Cancel</a><button class="master-btn master-btn-primary"
                     type="submit"><i class="fas fa-floppy-disk" aria-hidden="true"></i>
                     {{ $isEdit ? 'Update Invoice' : 'Create Invoice' }}</button></div>
@@ -588,6 +619,7 @@
 @endpush
 
 @push('scripts')
+    <script src="{{ $assetVer('assets/js/hsn-autofill.js') }}"></script>
     <script src="{{ $assetVer('assets/js/sales-invoices.js') }}"></script>
     <script src="{{ $assetVer('assets/js/invoice-client-create.js') }}"></script>
 @endpush

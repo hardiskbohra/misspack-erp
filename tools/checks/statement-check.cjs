@@ -100,8 +100,11 @@ check('a ten-digit number is an Indian mobile and gets its country code',
     /strlen\(\$digits\) === 10/.test(model) && /'91'\.\$digits/.test(model));
 check('an email link only exists for a valid address',
     /FILTER_VALIDATE_EMAIL/.test(model));
-check('the link is the public route, spelled once',
-    /route\('statements\.public', \$this->token\)/.test(model));
+const publicLinks = read('app/Services/PublicShareLinks.php');
+check('the share delegates to the single allowlisted statement public route',
+    /PublicShareLinks::url\(\$this\)/.test(model)
+    && /'a'\s*=>\s*\[PartyStatementShare::class,\s*'token',\s*'statements\.public'\]/.test(publicLinks)
+    && (publicLinks.match(/'statements\.public'/g) || []).length === 1);
 
 /* -------------------------------------------------------------- the engine */
 
@@ -125,10 +128,10 @@ check('the running balance starts from the opening balance',
     /\$running = \$opening;/.test(service) && /\$running \+= \$sign \* \(\$row\['debit'\] - \$row\['credit'\]\)/.test(service));
 check('the sign is decided once, by party type',
     /\$sign = \$type === 'vendor' \? -1 : 1;/.test(service));
-check('a client statement pairs invoices with receipts',
+check('a client statement pairs invoices with receipts and distinguishes reversals',
     /private function clientStatementRows/.test(service)
     && /SalesInvoice::query\(\)[\s\S]{0,260}?->notSuperseded\(\)/.test(service)
-    && /'particular' => \$credit > 0 \? 'Receipt' : 'Refund/.test(service));
+    && /'particular' => in_array\(\(int\) \$entry->id, \$reversalIds, true\)[\s\S]{0,240}\(\$credit > 0 \? 'Receipt' : 'Refund \/ payment out'\)/.test(service));
 check('a vendor statement is the vendor currency ledger',
     /VendorPaymentEntry::query\(\)[\s\S]{0,200}where\('vendor_id'/.test(service)
     && /vendor currency ledger: bills raised and payments made/.test(service));
@@ -137,7 +140,8 @@ check('a vendor with only cashflow rows still gets a statement, and it says so',
     /* the cashflow rows are appended to the vendor ledger always, not only when
        the ledger is empty: a vendor can have both, and a rupee row filed
        against a foreign-currency ledger is still the vendor's money */
-    && /foreach \(app\(CashflowVendorPaymentSync::class\)->unlinkedCashflow\(\$vendor\) as \$entry\)/.test(service));
+    && /\$cashflows = app\(CashflowVendorPaymentSync::class\)->unlinkedCashflow\(\$vendor\)/.test(service)
+    && /foreach \(\$cashflows as \$entry\)/.test(service));
 check('a mirrored payment is never printed twice on the statement',
     /->whereNotExists\(function \(\$sub\)/.test(read('app/Services/CashflowVendorPaymentSync.php'))
     && /'source'/.test(read('app/Services/CashflowVendorPaymentSync.php'))
@@ -203,7 +207,8 @@ check('no second copy of the statement markup exists',
 check('the office vocabulary stays on the office side',
     /\$ctx = \$context \?\? 'app';/.test(partial)
     && /internal status of a row/.test(prose(partial))
-    && (partial.match(/\@if \(\$ctx === 'app'\)/g) || []).length >= 2,
+    && /\$showStatus = \$ctx === 'app';/.test(partial)
+    && (partial.match(/\@if\(\$showStatus\)/g) || []).length >= 2,
     'row statuses are printed only in the app, and the condition comes from the caller');
 check('the expiry is explained, not blanked',
     /This statement link has expired/.test(expired) && /was withdrawn/.test(expired) && /no longer available/.test(expired));
@@ -379,11 +384,19 @@ check('the portal controller answers to the portal base',
 check('a statement can never be built for another client in the portal',
     /build\('client', \$client->id/.test(read('app/Http/Controllers/ClientPortalStatementController.php')));
 
-check('All time survives generic chip filtering as an explicit period',
-    surface.includes("($value !== 'all' || $key === 'period')") && surface.includes('name="period" value="{{ $periodKey }}"'));
-check('all currencies are visible quick filters with separate monetary summaries',
-    surface.includes('aria-label="Statement currencies"') && surface.includes('All currencies')
-    && read('app/Http/Controllers/PartyStatementController.php').includes("'totalsByCurrency' => $totalsByCurrency")
+check('period, party type, currency and dates are selected in the drawer',
+    ['party_type', 'period', 'currency', 'date_from', 'date_to'].every(key =>
+        new RegExp(`name="${key}"`).test(surface))
+    && /<x-drawer id="statementListFiltersDrawer"/.test(surface)
+    && !/class="master-list-chips"|class="master-list-chip\s/.test(surface));
+check('All time stays explicit and removable without dropping other criteria',
+    surface.includes("($value !== 'all' || $key === 'period')")
+    && surface.includes('name="period"')
+    && /\$chipUrl\(\['period' => 'this_month', 'date_from' => null, 'date_to' => null\]\)/.test(surface)
+    && /class="master-list-applied-chip"/.test(surface));
+check('currency filtering remains in the drawer with separate monetary summaries',
+    /aria-label="Statement currency"/.test(surface) && surface.includes('All currencies')
+    && /'totalsByCurrency' => \$totalsByCurrency/.test(read('app/Http/Controllers/PartyStatementController.php'))
     && service.includes("$totals['debit'] = $totals['credit'] = $totals['closing'] = null"));
 
 /* ---------------------------------------------------------------- report */

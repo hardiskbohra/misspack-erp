@@ -7,18 +7,18 @@
     <div class="master-field"><label class="master-label">Unit <span class="master-required">*</span></label><input class="master-input" name="cartons[{{ $cartonIndex }}][items][{{ $itemIndex }}][unit]" value="{{ $item['unit'] ?? 'pcs' }}" required></div>
     <div class="pl-item-actions"><button type="button" class="master-icon-btn" data-open-pl-modal="plItemModal{{ $cartonIndex }}x{{ $itemIndex }}" aria-label="More item details" title="Batch, serial and packing details"><i class="fa-solid fa-sliders"></i></button><button type="button" class="master-icon-btn is-danger" data-remove-item aria-label="Remove item"><i class="fa-solid fa-trash"></i></button></div>
     <div class="master-field pl-project-product" data-project-product-field @if(!old('project_id', $list->project_id ?? null)) hidden @endif>
-        <label class="master-label" for="plProjectProduct{{ $cartonIndex }}x{{ $itemIndex }}">Project product</label>
+        <label class="master-label" for="plProjectProduct{{ $cartonIndex }}x{{ $itemIndex }}">Project product (optional)</label>
         <select class="master-select" data-no-select2 data-project-product id="plProjectProduct{{ $cartonIndex }}x{{ $itemIndex }}"
             name="cartons[{{ $cartonIndex }}][items][{{ $itemIndex }}][project_product_id]">
-            <option value="">Automatic match — select here if unresolved</option>
-            @if(!empty($item['project_product_id']) && !($projectProducts ?? collect())->where('project_id', old('project_id', $list->project_id ?? null))->contains('id', $item['project_product_id']))
-                <option value="{{ $item['project_product_id'] }}" selected>Unavailable link #{{ $item['project_product_id'] }} — choose an active project product</option>
-            @endif
+            <option value="">No project product link (optional)</option>
             @foreach(($projectProducts ?? collect())->where('project_id', old('project_id', $list->project_id ?? null)) as $projectProduct)
                 <option value="{{ $projectProduct->id }}" @selected((string)($item['project_product_id'] ?? '') === (string)$projectProduct->id)>{{ $projectProduct->product_name }} · {{ $projectProduct->sku ?: 'No SKU' }} · {{ $projectProduct->unit }} · #{{ $projectProduct->id }}</option>
             @endforeach
         </select>
-        <p class="master-help" data-project-product-help>Match this packing line to the product being executed in this project. Catalog selection alone may not identify it.</p>
+        @if(!empty($item['project_product_id']) && !($projectProducts ?? collect())->where('project_id', old('project_id', $list->project_id ?? null))->contains('id', $item['project_product_id']))
+            <p class="master-help" data-project-product-stale>The previous project-product link is no longer active in this project. It will be cleared; mapping is optional.</p>
+        @endif
+        <p class="master-help" data-project-product-help>Optional: link this line when you want it included in project-level packed quantities and shipment readiness. Unmatched lines remain saveable and confirmable.</p>
         @error("cartons.$cartonIndex.items.$itemIndex.project_product_id")<p class="master-error" role="alert">{{ $message }}</p>@enderror
     </div>
     @if(isset($item['source_quantity']))<div class="pl-source-balance" data-source-balance><span>Source <strong>{{ number_format((float)$item['source_quantity'],1) }}</strong></span><span>Previously packed <strong>{{ number_format((float)($item['previously_packed_quantity']??0),1) }}</strong></span><span>Remaining after this PL <strong data-remaining>—</strong></span></div>@endif

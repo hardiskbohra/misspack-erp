@@ -4,8 +4,9 @@
     $quickMenuCatalog = collect($sidebarItems ?? [])->filter(fn ($item) => isset($item['route']))->keyBy('route');
     $quickMenuMatrix = app(\App\Services\PermissionMatrix::class);
     $quickMenuItems = $quickMenuUser?->isAdmin()
-        ? collect(['shipments.index', 'cashflows.index', 'sales-invoices.index', 'purchase-invoices.index',
-            'projects.index', 'packaging-lists.index', 'clients.index', 'vendors.index'])
+        ? collect(['shipments.index', 'cashflows.index', 'proforma-invoices.index', 'cash-invoices.index',
+            'tax-invoices.index', 'purchase-invoices.index', 'projects.index', 'packaging-lists.index',
+            'clients.index', 'vendors.index'])
             ->map(fn ($route) => $quickMenuCatalog->get($route))
             ->filter(function ($item) use ($quickMenuUser, $quickMenuMatrix) {
                 if (! $item) return false;

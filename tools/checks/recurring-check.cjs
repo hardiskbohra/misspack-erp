@@ -346,24 +346,35 @@ check('the entry page can point back at the rule that posted it',
 
 /* -------------------------------------------------------- 6. the page (the design) */
 
-check('the index is the shared master-list, chips and all',
-    ['master-list', 'master-list-bar', 'master-list-chip', 'master-list-applied', 'master-search',
-        'master-filter-row', 'master-table-card', 'master-table-wrap', 'master-table', 'master-list-empty']
-        .every(className => has(indexView, className)));
+check('the index is the shared master-list with drawer filters and applied summaries',
+    ['master-list', 'master-list-applied-chip', 'master-list-applied',
+        'master-table-wrap', 'master-table', 'master-list-empty']
+        .every(className => has(indexView, className))
+    && has(indexView, '<x-list-filter-actions')
+    && !/class="master-list-chips"/.test(indexView)
+    && !/class="master-list-chip\s/.test(indexView));
 
 check('the secondary criteria open in the shared right drawer',
-    has(indexView, '<x-filter-trigger drawer="recurringFiltersDrawer"')
+    has(indexView, '<x-list-filter-actions')
+    && has(indexView, 'drawer="recurringFiltersDrawer"')
     && has(indexView, '<x-drawer id="recurringFiltersDrawer"')
     && has(indexView, '<x-slot:footer>'));
 
-check('a criterion is asked once: the chips carry the state, the drawer the rest',
-    has(indexView, 'name="frequency"') && has(indexView, 'name="window"') && has(indexView, 'name="sort"')
-    && ! /name="state"/.test(indexView.slice(indexView.indexOf('<x-drawer'), indexView.indexOf('</x-drawer>'))),
-    'the drawer repeats a chip the reader can already see');
+check('state, frequency, plan window and order live in the filter drawer',
+    ['state', 'frequency', 'window', 'sort'].every(name => indexView.includes(`name="${name}"`))
+    && /<form id="recurringFiltersForm" method="GET"[\s\S]*<x-drawer id="recurringFiltersDrawer"[\s\S]*<\/x-drawer>\s*<\/form>/.test(indexView)
+    && /<x-list-filter-actions[\s\S]*form-id="recurringFiltersForm"[\s\S]*drawer="recurringFiltersDrawer"[\s\S]*search-name="q"/.test(indexView),
+    'the selected criteria and search must submit as one form');
 
-check('a search keeps the chips the form does not own',
-    /@if \(\$state !== 'everything'\)\s*<input type="hidden" name="state"/.test(indexView),
-    'without it, typing a search silently drops the state');
+check('search and state are independently removable from the applied summary',
+    !/stateCounts|withoutState/.test(controller + figures + filters)
+    && /'q' => 'Search'/.test(filters)
+    && /'state' => 'State'/.test(filters)
+    && /'query' => \['q'\]/.test(filters)
+    && /'query' => \['state'\]/.test(filters)
+    && /master-list-applied-chip/.test(indexView)
+    && /\$chipUrl\(array_fill_keys\(\$chip\['query'\], null\)\)/.test(indexView),
+    'a search or state filter that is active needs a visible removal link');
 
 check('every write on the page is a form with a token, and the row menu is the shared one',
     times(indexView, '@csrf') >= 8
@@ -474,10 +485,10 @@ check('the figures are one row of sums, cloned and de-ordered',
     && times(figures, 'selectRaw(') >= 8
     && ! /->get\(\)/.test(figures));
 
-check('the chip counts are counted with the chip\'s own filter lifted',
-    /withoutState\(\$filters\)/.test(controller)
-    && /array_merge\(\$filters, \['state' => 'everything'\]\)/.test(filters),
-    'a chip that counts its own state reads 0 while you stand on it');
+check('the filter counts never issue state-specific chip queries',
+    !/stateCounts|withoutState/.test(controller + figures + filters)
+    && !/stateCounts/.test(indexView),
+    'drawer selection and removable summaries need no per-state count queries');
 
 check('the plan-side figures are the same rules, not the whole table',
     /whereIn\('cashflow_recurrence_rule_id', \$ids\)/.test(figures)
@@ -518,15 +529,14 @@ check('a hand-typed filter value falls back to the default, never to a 500',
     && /RecurrenceVocabulary::hasFrequency\(\$frequency\)/.test(filters),
     'a hand-typed ?frequency=fortnightly must be the default view');
 
-check('the state chips the screen offers are the states the query understands',
+check('the state options the drawer offers are the states the query understands',
     (() => {
         const keys = [...(vocabulary.match(/const STATE_LABELS = \[([\s\S]*?)\];/) || [, ''])[1]
             .matchAll(/'([a-z]+)'\s*=>/g)].map(m => m[1]);
         return keys.length >= 6
-            && keys.every(key => key === 'everything' || new RegExp(`'${key}'\\s*=>`).test(ruleModel))
-            && keys.every(key => has(figures, `'${key}' =>`));
+            && keys.every(key => key === 'everything' || new RegExp(`'${key}'\\s*=>`).test(ruleModel));
     })(),
-    'a chip key the count map does not know prints a silent zero');
+    'a drawer option that the query does not recognize would return an empty list');
 
 check('the periods reach back from the office\'s today, not the server\'s',
     has(filters, 'DateRanges::today()') && has(figures, 'CarbonInterface $today'));
@@ -535,7 +545,7 @@ check('the periods reach back from the office\'s today, not the server\'s',
 
 const recurringRoutes = routes.slice(
     routes.indexOf("Route::prefix('cashflows/recurring')->name('cashflows.recurring.')->group(function ()"),
-    routes.indexOf("Route::post('/cashflows/saved-views'"),
+    routes.indexOf("Route::resource('cashflows'"),
 );
 check('the module\'s routes are declared before the cashflow resource route',
     routes.indexOf("Route::prefix('cashflows/recurring')") > -1

@@ -9,6 +9,8 @@ const verificationService=read('app/Services/PackagingListVerifier.php');
 const model=read('app/Models/PackagingListCarton.php');
 const listModel=read('app/Models/PackagingList.php');
 const controller=read('app/Http/Controllers/PackagingListController.php');
+const editHistory=read('app/Services/PackagingListEditHistory.php');
+const packagingFeatureTest=read('tests/Feature/PackagingProjectComparisonTest.php');
 const routes=read('routes/web.php');
 const form=read('resources/views/packaging_lists/form.blade.php');
 const print=read('resources/views/packaging_lists/print.blade.php');
@@ -34,15 +36,25 @@ check('nested input has bounds and at least one carton/item', /cartons.*min:1.*m
 check('nested persistence and aggregate recalculation are transactional', controller.includes('DB::transaction')&&controller.includes('$list->recalculate()'));
 check('server derives total quantity instead of trusting the browser', controller.includes("$item['total_quantity'] = round")&&read('resources/views/packaging_lists/partials/item-editor.blade.php').includes('data-total-qty readonly'));
 check('CRUD, print, duplicate and status routes exist without a manual verification endpoint', routes.includes("Route::resource('packaging-lists'")&&routes.includes("'packaging-lists.print'")&&routes.includes("'packaging-lists.duplicate'")&&routes.includes("'packaging-lists.status'")&&!routes.includes("'packaging-lists.verify'"));
-check('packing runs structured automatic content and project-identity checks', ['carton_specs','item_quantities','project_identity','serials','traceability','source_allocation','label_identity'].every(x=>verificationService.includes(`'${x}'`))&&!verificationService.includes('MANUAL_CHECKS'));
-check('current packing content is inspected automatically rather than fingerprint-approved manually', verificationService.includes('function inspect')&&controller.includes('$verifier->inspect($list)')&&controller.includes('assertReadyForStatus')&&!controller.includes('assertVerifiedForStatus'));
-check('confirmed and dispatched states run automatic structural checks', controller.includes("in_array($status, ['confirmed', 'dispatched']")&&controller.includes("$inspection['failed'] > 0")&&controller.includes('Automatic packing checks found issues'));
+check('missing edit-history migration does not block packaging-list CRUD',
+    !controller.includes('Run the packaging-list edit-history migration before editing a list.')
+    && editHistory.includes('if (! $this->available()) {\n            return null;')
+    && form.includes('You can still save changes.')
+    && packagingFeatureTest.includes('test_packaging_list_crud_does_not_require_the_optional_edit_history_migration'));
+check('shared shipment and project readiness retain structured automatic packing checks',
+    ['carton_specs','item_quantities','project_identity','serials','traceability','source_allocation','label_identity'].every(x=>verificationService.includes(`'${x}'`))
+    && !verificationService.includes('MANUAL_CHECKS')
+    && read('app/Services/ShipmentDispatchAuthorization.php').includes('$this->verifier->inspect($list')
+    && read('app/Services/ProjectOperationalReadiness.php').includes('$this->packingVerifier->inspect($list'));
+check('packaging-list saves and status transitions do not invoke verifier gates',
+    !controller.includes('PackagingListVerifier')&&!controller.includes('$verifier->inspect')
+    && !controller.includes('assertReadyForStatus')&&!controller.includes('Automatic packing checks found issues'));
 check('packaging numbers use a financial-year MP/PL sequence', controller.includes("$prefix = 'MP/PL/'.$financialYear.'/'")&&controller.includes("str_pad((string) ($lastSequence + 1), 3")&&controller.includes("regex:/^MP\\/PL\\/\\d{2}-\\d{2}\\/\\d{3,}$/"));
 check('form includes address snapshots, links and nested editors', ['from_name','bill_to_name','ship_to_name','data-carton-list','plItemTemplate'].every(x=>form.includes(x)));
 check('live calculator derives total quantity and CBM', js.includes('quantity * count')&&js.includes('/ 1000000'));
 check('editor protects minimum carton and item counts', js.includes('at least one item')&&js.includes('at least one carton group'));
 check('print document contains business fields', ['Packaging List','From','Bill to','Ship to','Declaration','Authorised Signatory'].every(x=>print.includes(x)));
-const index=read('resources/views/packaging_lists/index.blade.php'), css=read('public/assets/css/packaging-lists.css'), show=read('resources/views/packaging_lists/show.blade.php');
+const index=read('resources/views/packaging_lists/index.blade.php'), css=read('public/assets/css/packaging-lists.css'), show=read('resources/views/packaging_lists/show.blade.php'), confirmationNotice=read('resources/views/packaging_lists/partials/confirmation-notice.blade.php');
 
 /* The sheet is a document like the invoice: same paper shell, same toolbar, the
    same Inter stack and the same portrait A4 page, so the two read as one house
@@ -74,7 +86,7 @@ check('the letterhead, facts strip, party cards and summary reuse the invoice tr
 check('the sheet prints black on white, with no colour carrying meaning', !/color:\s*#fff/i.test(sheetPrint)&&!/(#(?:2563eb|17233d|eff6ff|dbeafe|1d4ed8|475569))|hsla?\(/i.test(sheetPrint)&&sheetPrint.includes('background: var(--pl-surface-soft)')&&sheetPrint.includes('border-bottom: 2px solid var(--pl-ink)'));
 check('every word on the sheet prints pure black, not screen grey', ['--pl-ink: #000;','--pl-body: #000;','--pl-muted: #000;'].every(x=>sheetPrint.includes(x))&&!/color:\s*var\(--pdf-(?:ink|body|muted)/.test(sheetPrint)&&sheetPrint.includes('color: #000 !important'));
 check('rules are dark enough to survive an office laser', sheetPrint.includes('--pl-border: #6b7280;')&&sheetPrint.includes('--pl-border-soft: #b6bcc7;')&&!/var\(--pdf-border/.test(sheetPrint)&&sheetPrint.includes('border-bottom: 2px solid var(--pl-ink)'));
-check('list follows shared page-action, flat-card, filter-drawer and applied-filter patterns', index.includes("@section('page-actions')")&&index.includes('master-card master-card--flat')&&index.includes('<x-filter-trigger')&&index.includes('master-list-applied'));
+check('list follows shared page-action, flat-card, filter-drawer and applied-filter patterns', index.includes("@section('page-actions')")&&/x-list-filter-actions[\s\S]*form-id="packagingListFiltersForm"[\s\S]*drawer="packagingListFilters"[\s\S]*search-name="search"/.test(index)&&index.includes('master-card master-card--flat list-topbar-filter-card')&&index.includes('<form id="packagingListFiltersForm" method="GET"')&&index.includes('<x-drawer id="packagingListFilters"')&&index.includes('master-list-applied'));
 check('the index loads shared row navigation before the editor-only guard', index.includes("assets/js/packaging-lists.js") && index.includes('data-href=') && js.includes("window.MasterList.rowNavigation({root: '.packaging-list-page'})") && js.indexOf('window.MasterList.rowNavigation') < js.indexOf('if (!root) return;'));
 check('the index grid owns card spacing without stacked inherited margins', css.includes('.packaging-list-page.master-list>.master-stats,.packaging-list-page.master-list>.master-card{margin:0}') && css.includes('.packaging-list-page{display:grid;gap:var(--master-space-4,16px)}'));
 check('row clicks navigate while links, action menus and text selection remain independent', (() => {
@@ -149,12 +161,24 @@ check('record cards and stats use one shared vertical rhythm', css.includes('.pa
 check('a carton label is not repeated when it is the section heading', show.includes("strcasecmp(trim($carton->carton_label), trim($section['label']))")&&!print.includes('carton_label'));
 check('duplicate and delete actions live in the application top bar', show.includes("@section('page-actions')")&&show.indexOf("packaging-lists.duplicate")<show.indexOf("@section('content')")&&show.indexOf("packaging-lists.destroy")<show.indexOf("@section('content')")&&!show.includes('emp-card-foot'));
 check('manual verification action is absent from detail and listing views', !show.includes('packaging-list-verification.js')&&!show.includes('plVerificationModal')&&!index.includes('Run verification'));
-check('detail UI explains and shows automatic workflow checks', ['Automatic workflow checks','checks run automatically','pl-automated-checks'].every(x=>show.includes(x))&&css.includes('.pl-verification-summary'));
+check('detail page and draft notice omit mapping-comparison and automatic-check panels',
+    !show.includes('Project product comparison')&&!show.includes('Automatic packing checks')
+    && !show.includes('project-comparison')&&!confirmationNotice.includes('mapping')&&!confirmationNotice.includes('checks')
+    && !css.includes('.pl-verification-summary'));
+check('project-product association is clearly optional for saving and confirmation',
+    read('resources/views/packaging_lists/partials/item-editor.blade.php').includes('Project product (optional)')
+    && read('resources/views/packaging_lists/partials/item-editor.blade.php').includes('Unmatched lines remain saveable and confirmable.')
+    && js.includes('This line can still be saved and confirmed'));
+check('stale or cross-project optional links are cleared rather than blocking a valid save',
+    controller.includes("'cartons.*.items.*.project_product_id' => ['nullable', 'integer']")
+    && controller.includes("->where('project_id', $data['project_id'] ?? null)")
+    && controller.includes("$itemRow['project_product_id'] = null")
+    && packagingFeatureTest.includes('test_cancelled_or_foreign_project_selections_are_cleared_without_blocking_the_save'));
 check('screen surfaces use theme tokens rather than fixed light fills', css.includes('var(--mc-card)')&&!/#(?:fff|f8fafc|eff6ff|dbeafe)/i.test(css)&&!css.includes('.pl-print-body'));
 const expansion=read('database/migrations/2026_10_17_120000_expand_packaging_lists_for_source_packing_and_labels.php');
 const source=read('app/Services/PackagingListSource.php'), label=read('resources/views/packaging_lists/label.blade.php')+read('resources/views/packaging_lists/partials/carton-label.blade.php');
 check('sales, purchase bill and shipment sources preserve source-line identity', ['sales_invoice','purchase_invoice','shipment','source_item_id','source_quantity'].every(x=>source.includes(x))&&expansion.includes("purchase_invoice_id"));
-check('source service computes previously packed and remaining quantities', source.includes('previously_packed_quantity')&&source.includes("whereNotIn('status',['cancelled'])")&&source.includes('$remaining=max(0,$source-$previous)'));
+check('physical sources compute remaining quantities while financial conversions never prefill packing', source.includes('previously_packed_quantity')&&source.includes("whereNotIn('status',['cancelled'])")&&source.includes("$remaining=$financialReference ? '' : max(0,$source-$previous)")&&source.includes('$invoice->isPartialConversion()')&&source.includes('$source=$financialReference ? null'));
 const shipmentController=read('app/Http/Controllers/ShipmentController.php'), shipmentShow=read('resources/views/shipments/show.blade.php'), shipmentIndex=read('resources/views/shipments/index.blade.php');
 check('shipment creation leaves packaging lists to the dedicated module', !source.includes('createAutomaticFromShipment')&&!shipmentController.includes('preparePackagingList')&&!shipmentController.includes("'packing-list' => 'shipments.print.packing-list'"));
 check('shipment screens link to module packaging lists instead of a duplicate print feature', [shipmentShow,shipmentIndex].every(view=>view.includes("route('packaging-lists.create'")&&view.includes('latestPackagingList'))&&!shipmentShow.includes("[$shipment, 'packing-list']")&&!shipmentIndex.includes("[$shipment, 'packing-list']"));
@@ -197,7 +221,12 @@ check('label quantities are whole per-carton values', label.includes("quantity_p
 check('labels omit chargeable weight and CBM details', !label.includes('CHARGEABLE')&&!label.includes('data-chargeable')&&!label.includes('cbmPerCarton'));
 check('labels support fitted A4, A5 and both 100 mm thermal formats', controller.includes("Rule::in(['a4','a5','thermal','thermal150'])")&&label.includes("'A5 landscape'")&&label.includes("'100mm 140mm'")&&labelCss.includes('.format-a5 .carton-label{width:210mm;height:148mm')&&labelCss.includes('.format-thermal .carton-label{width:100mm;height:140mm')&&labelCss.includes('.format-thermal150 .carton-label{height:150mm}')&&label.includes("'100mm 150mm'"));
 check('carton headings name the sender and use conditional organisation print branding', label.includes('->issuedByUs($organisation)')&&label.includes("$senderName = $carton->packagingList->from_name")&&label.includes('@if ($senderIsMissPack)')&&label.includes("->logoUrl('print')")&&label.includes('<h1>{{ $senderName }}</h1>')&&!label.includes('shipping_mark ?:'));
-check('party details add exactly two points to every existing format-specific size', ['.72','1.05','.88','.84','.8'].every(size=>labelCss.includes(`font-size:calc(${size}em + 2pt)`)));
+check('party details retain the previous two-point increase on all formats, plus one more point on thermal',
+    ['.72','1.05','.88','.84'].every(size=>labelCss.includes(`font-size:calc(${size}em + 2pt)`))
+    && labelCss.includes('.format-thermal .carton-label{width:100mm;height:140mm;padding:3.5mm;gap:0;font-size:6.6pt}')
+    && labelCss.includes('.format-thermal .carton-label .label-parties span.label-key{font-size:calc(.72em + 2.28pt)}')
+    && labelCss.includes('.format-thermal .label-parties strong{font-size:calc(1.05em + 1.95pt)}')
+    && labelCss.includes('.format-thermal .label-parties p{font-size:calc(.8em + 2.2pt)}'));
 check('source document screens offer packing actions', read('resources/views/sales_invoices/show.blade.php').includes('Pack items')&&read('resources/views/purchase_invoices/show.blade.php').includes('Pack items')&&read('resources/views/shipments/show.blade.php').includes('Create Packaging List'));
 /* A list can hold a dozen carton groups. The strip scrolls inside its card, and
    the form must not be allowed to size itself to the tabs: a grid item defaults

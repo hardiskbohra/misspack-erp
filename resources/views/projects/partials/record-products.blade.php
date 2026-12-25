@@ -41,7 +41,9 @@
                                 <td data-label="Product">
                                     <strong>{{ $projectProduct->product_name }}</strong>
                                     <span class="project-fact-note">{{ optional($projectProduct->product)->product_number ?: 'No product code' }}</span>
-                                    <span class="master-badge status-{{ str_replace('_', '-', (string) $projectProduct->status) }}">{{ $projectProduct->statusLabel() }}</span>
+                                    @unless ($projectProduct->hasRetiredInternalWorkflowStatus())
+                                        <span class="master-badge status-{{ str_replace('_', '-', (string) $projectProduct->status) }}">{{ $projectProduct->statusLabel() }}</span>
+                                    @endunless
                                 </td>
                                 <td data-label="Qty">
                                     <strong>{{ number_format($projectProduct->quantity) }} {{ $projectProduct->unit }}</strong>
@@ -67,7 +69,15 @@
                                     <div class="master-row-actions">
                                         <button type="button" class="master-icon-btn editProductBtn"
                                             aria-label="Edit {{ $projectProduct->product_name }}"
-                                            data-product='@json($projectProduct)'><i class="fas fa-pen" aria-hidden="true"></i></button>
+                                            data-product='@json([
+                                                'id' => $projectProduct->id,
+                                                'status' => $projectProduct->hasRetiredInternalWorkflowStatus() ? '' : $projectProduct->status,
+                                                'expected_ready_date' => $projectProduct->expected_ready_date?->toDateString(),
+                                                'actual_ready_date' => $projectProduct->actual_ready_date?->toDateString(),
+                                                'production_completed_quantity' => $projectProduct->production_completed_quantity,
+                                                'production_evidence' => $projectProduct->production_evidence,
+                                                'notes' => $projectProduct->notes,
+                                            ])'><i class="fas fa-pen" aria-hidden="true"></i></button>
                                     </div>
                                 </td>
                             </tr>
@@ -126,10 +136,12 @@
                     <div class="master-field">
                         <label class="master-label">Status</label>
                         <select class="master-select" name="status">
+                            <option value="">Leave current status unchanged</option>
                             @foreach ($productStatusOptions as $key => $label)
                                 <option value="{{ $key }}">{{ $label }}</option>
                             @endforeach
                         </select>
+                        <small class="master-help">Choose a status to update it, or leave unchanged to preserve the current value.</small>
                     </div>
                     <div class="master-field">
                         <label class="master-label">Production completed quantity</label>

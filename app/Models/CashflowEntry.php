@@ -12,6 +12,10 @@ class CashflowEntry extends Model
 {
     use HasFactory;
 
+    // Transient source identity on a cloned published-project receipt, not DB columns.
+    public ?int $projectReceiptAllocationId = null;
+    public ?int $projectReceiptSalesInvoiceId = null;
+
     protected $fillable = [
         'entry_date', 'particular', 'invoice_bill_number', 'bank_reference_number', 'transaction_type','project_id','sales_invoice_id',
         'credit_amount', 'debit_amount', 'balance', 'currency', 'account_id', 'category_id',
@@ -21,16 +25,24 @@ class CashflowEntry extends Model
 
     protected $casts = [
         'entry_date' => 'date',
-        'credit_amount' => 'decimal:2',
-        'debit_amount' => 'decimal:2',
-        'balance' => 'decimal:2',
+        'credit_amount' => \App\Casts\DecimalUpToThree::class,
+        'debit_amount' => \App\Casts\DecimalUpToThree::class,
+        'balance' => \App\Casts\DecimalUpToThree::class,
     ];
 
     protected static function booted(): void
     {
         static::deleting(function (CashflowEntry $entry) {
+            $entry->assertInvoiceReversalUnchanged();
             if (Schema::hasTable('cashflow_allocations')) {
                 $entry->allocations()->delete();
+            }
+        });
+        static::updating(function (CashflowEntry $entry) {
+            if ($entry->isDirty(['credit_amount', 'debit_amount', 'transaction_type', 'currency', 'account_id', 'client_id',
+                'project_id', 'sales_invoice_id', 'related_party_type', 'related_party_name', 'notes', 'invoice_bill_number',
+                'entry_date', 'category_id', 'payment_mode', 'bank_reference_number', 'accounting_status'])) {
+                $entry->assertInvoiceReversalUnchanged();
             }
         });
     }
@@ -47,7 +59,7 @@ class CashflowEntry extends Model
 
     /**
      * The bills and slips filed against this entry. An entry with none is
-     * what the ledger's "Missing documents" chip counts.
+     * what the ledger's "Missing documents" indicator counts.
      */
     public function attachments()
     {
@@ -60,18 +72,78 @@ class CashflowEntry extends Model
         return $this->hasMany(CashflowAllocation::class, 'cashflow_entry_id')->orderBy('id');
     }
 
+    /**
+     * SQL shared by customer-money readers, including invoice aggregates.
+     * The client/project tags on an operational mirror provide context, not
+     * ownership of a customer receipt or refund. Keep the real bank/vendor
+     * entry untouched and omit it only from customer financial views.
+     */
+    public static function customerMoneyConditionSql(): string
+    {
+        $conditions = [];
+        foreach (['shipment_costs', 'vendor_payment_entries'] as $table) {
+            if (Schema::hasTable($table) && Schema::hasColumn($table, 'cashflow_entry_id')) {
+                $conditions[] = 'not exists (select 1 from '.$table.' where '.$table.'.cashflow_entry_id = cashflow_entries.id)';
+            }
+        }
+
+        return $conditions ? '('.implode(' and ', $conditions).')' : '1 = 1';
+    }
+
+    public function scopeCustomerMoney(Builder $query): Builder
+    {
+        return $query->whereRaw(static::customerMoneyConditionSql());
+    }
+
+    /** A vendor payment or shipment-cost mirror is expenditure, not a customer receipt/refund. */
+    public function isOperationalExpenseMirror(): bool
+    {
+        if (! $this->exists) return false;
+        foreach (['shipment_costs', 'vendor_payment_entries'] as $table) {
+            if (Schema::hasTable($table) && Schema::hasColumn($table, 'cashflow_entry_id')
+                && \Illuminate\Support\Facades\DB::table($table)->where('cashflow_entry_id', $this->id)->exists()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Amount already reversed on account of deleted invoices, in bank currency. */
+    public function invoiceReversedAmount(): float
+    {
+        if (! $this->exists || ! Schema::hasTable('invoice_payment_reversals')) return 0.0;
+        return round((float) \Illuminate\Support\Facades\DB::table('invoice_payment_reversals')
+            ->where('original_entry_id', $this->id)->sum('amount'), 3);
+    }
+
+    public function isInvoiceReversal(): bool
+    {
+        return $this->exists && Schema::hasTable('invoice_payment_reversals')
+            && \Illuminate\Support\Facades\DB::table('invoice_payment_reversals')->where('reversal_entry_id', $this->id)->exists();
+    }
+
+    public function assertInvoiceReversalUnchanged(): void
+    {
+        if ($this->isInvoiceReversal() || $this->invoiceReversedAmount() > 0) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'entry' => 'This entry is part of an invoice deletion reversal. Its money and history cannot be edited or deleted.',
+            ]);
+        }
+    }
+
     public function allocatedAmount(): float
     {
+        if ($this->isInvoiceReversal()) return $this->amountMoved();
         $total = $this->relationLoaded('allocations')
             ? $this->allocations->sum('amount')
             : $this->allocations()->sum('amount');
 
-        return round((float) $total, 2);
+        return round((float) $total + $this->invoiceReversedAmount(), 3);
     }
 
     public function unallocatedAmount(): float
     {
-        return round(max($this->amountMoved() - $this->allocatedAmount(), 0), 2);
+        return round(max($this->amountMoved() - $this->allocatedAmount(), 0), 3);
     }
 
     /**
@@ -206,7 +278,7 @@ class CashflowEntry extends Model
     {
         return round((float) ($this->isMoneyOut()
             ? $this->debit_amount
-            : $this->credit_amount), 2);
+            : $this->credit_amount), 3);
     }
 
     public function isCashAccount(): bool

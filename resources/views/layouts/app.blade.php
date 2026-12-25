@@ -47,8 +47,8 @@
 
     @stack('styles')
 
-    {{-- The shared list chrome — chips, applied strip, pinned grid, mobile
-         cards, totals row, empty state, the modal sheet, and the rhythm
+    {{-- The shared list chrome — applied-filter summary, pinned
+         grid, mobile cards, totals row, empty state, the modal sheet, and rhythm
          between two stacked cards. Loaded by the shell, after the module's own
          sheet so the chrome keeps its own properties: a page cannot forget it,
          and the statement page did — it wore .master-list without ever loading
@@ -84,6 +84,7 @@
         request()->routeIs('settings.*') => 'settings',
         request()->routeIs('notes.*') => 'notes',
         request()->routeIs('shipments.*') => 'shipments',
+        request()->routeIs('stock.*') => 'stock',
         request()->routeIs('clients.*') => 'clients',
         request()->routeIs('cashflows.*') => 'cashflows',
         request()->routeIs('users.*') => 'users',
@@ -118,18 +119,19 @@
             ['label' => 'Module dashboards', 'route' => 'dashboards.index', 'active' => 'dashboards.*', 'icon' => 'fa-solid fa-chart-column'],
 
             ['section' => 'Project execution'],
-            ['label' => 'Coordinator queue', 'route' => 'projects.work-queue.index', 'active' => 'projects.work-queue.*', 'icon' => 'fa-solid fa-list-check'],
-            ['label' => 'Projects', 'route' => 'projects.index', 'active' => 'projects.*', 'except' => ['projects.work-queue.*', 'projects.exceptions.*'], 'icon' => 'fa-solid fa-briefcase'],
+            ['label' => 'Projects', 'route' => 'projects.index', 'active' => 'projects.*', 'icon' => 'fa-solid fa-briefcase'],
             ['label' => 'Tasks', 'route' => 'tasks.index', 'active' => 'tasks.*', 'icon' => 'fa-solid fa-layer-group'],
-            ['label' => 'Exceptions', 'route' => 'projects.exceptions.index', 'active' => 'projects.exceptions.*', 'icon' => 'fa-solid fa-triangle-exclamation'],
             ['label' => 'Packaging lists', 'route' => 'packaging-lists.index', 'active' => 'packaging-lists.*', 'icon' => 'fa-solid fa-boxes-stacked'],
             ['label' => 'Shipments', 'route' => 'shipments.index', 'active' => 'shipments.*', 'icon' => 'fas fa-truck'],
+            ['label' => 'Stock reconciliation', 'route' => 'stock.index', 'active' => 'stock.*', 'icon' => 'fa-solid fa-warehouse'],
             ['label' => 'Feedback', 'route' => 'feedback.index', 'active' => 'feedback.*', 'except' => ['feedback.public.*'], 'icon' => 'fa-regular fa-comment-dots'],
 
             ['section' => 'Sales & catalogue'],
             ['label' => 'Clients', 'route' => 'clients.index', 'active' => 'clients.*', 'icon' => 'fa-solid fa-users'],
             ['label' => 'Products', 'route' => 'products.index', 'active' => 'products.*', 'icon' => 'fas fa-box-open'],
-            ['label' => 'Invoices', 'route' => 'sales-invoices.index', 'active' => 'sales-invoices.*', 'icon' => 'fa-solid fa-file-invoice-dollar'],
+            ['label' => 'Proforma Invoices', 'route' => 'proforma-invoices.index', 'active' => 'proforma-invoices.*', 'icon' => 'fa-solid fa-file-invoice'],
+            ['label' => 'Cash Invoices', 'route' => 'cash-invoices.index', 'active' => 'cash-invoices.*', 'icon' => 'fa-solid fa-money-bill-wave'],
+            ['label' => 'Tax Invoices', 'route' => 'tax-invoices.index', 'active' => 'tax-invoices.*', 'icon' => 'fa-solid fa-file-invoice-dollar'],
 
             ['section' => 'Procurement'],
             ['label' => 'Vendors', 'route' => 'vendors.index', 'active' => 'vendors.*', 'icon' => 'fa-solid fa-user-gear'],
@@ -259,6 +261,34 @@
         </header>
 
         <main class="page-content">
+            @if(is_array($shipmentReadinessWarning = session('shipment_readiness_warning')) && auth()->user()?->hasPermission('operations.view'))
+                <div class="shipment-balance-warning" role="status" aria-live="polite">
+                    <span class="shipment-balance-warning-icon" aria-hidden="true">!</span>
+                    <div>
+                        <strong>Shipment readiness warning</strong>
+                        <p>{{ $shipmentReadinessWarning['message'] ?? '' }}</p>
+                        @if(!empty($shipmentReadinessWarning['issues']))
+                            <ul>
+                                @foreach($shipmentReadinessWarning['issues'] as $issue)
+                                    <li>{{ $issue }}</li>
+                                @endforeach
+                            </ul>
+                        @endif
+                    </div>
+                </div>
+            @endif
+            @if(session('shipment_balance_warning'))
+                <div class="shipment-balance-warning" role="status" aria-live="polite">
+                    <span class="shipment-balance-warning-icon" aria-hidden="true">!</span>
+                    <div>
+                        <strong>Proforma balance warning</strong>
+                        <p>{{ session('shipment_balance_warning') }}</p>
+                        @if(session('shipment_balance_warning_detail') && (auth()->user()?->hasPermission('sales.view') || auth()->user()?->hasPermission('projects.view')))
+                            <p>{{ session('shipment_balance_warning_detail') }}</p>
+                        @endif
+                    </div>
+                </div>
+            @endif
             @yield('content')
         </main>
     </div>
@@ -298,7 +328,7 @@
                 MasterAlert.alert(@json(session('error')), { title: 'Error', type: 'error', danger: true });
             @endif
 
-            @if($errors->any())
+            @if($errors->any() && ! \Illuminate\Support\Facades\View::hasSection('inline-validation-errors'))
                 var validationErrors = @json($errors->all());
                 MasterAlert.alert('<ul>' + validationErrors.map(function (error) {
                     return '<li>' + escapeHtml(error) + '</li>';

@@ -46,14 +46,16 @@
 
     <div class="master-card master-card--flat">
         <div class="master-list-bar">
-            <div class="master-list-chips">
-                <a class="master-list-chip {{ $showAllSalary ? 'is-active' : '' }}"
-                    href="{{ route('my.salary', ['year' => 'all']) }}">All history</a>
-                @foreach ($years as $option)
-                    <a class="master-list-chip {{ ! $showAllSalary && (int) $option === (int) $year ? 'is-active' : '' }}"
-                        href="{{ route('my.salary', ['year' => $option]) }}">{{ $option }}</a>
-                @endforeach
-            </div>
+            <form method="GET" action="{{ route('my.salary') }}" class="salary-period-picker">
+                <label class="master-label" for="mySalaryYear">Year</label>
+                <select class="master-select" id="mySalaryYear" name="year">
+                    <option value="all" @selected($showAllSalary)>All history</option>
+                    @foreach ($years as $option)
+                        <option value="{{ $option }}" @selected(! $showAllSalary && (int) $option === (int) $year)>{{ $option }}</option>
+                    @endforeach
+                </select>
+                <button class="master-btn master-btn-soft master-btn-sm" type="submit">Show</button>
+            </form>
             <p class="master-sub" style="margin:0;">
                 Every entry the office filed against your name, month by month — a payment out, or money back.
             </p>

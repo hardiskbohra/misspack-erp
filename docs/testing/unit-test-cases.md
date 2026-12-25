@@ -6,7 +6,7 @@ Generated from [catalogue.json](catalogue.json); edit the JSON and run `npm run 
 
 ## Authentication and office permissions (`AUTH`)
 
-Sources: `app/Services/PermissionMatrix.php`, `app/Http/Controllers/AuthController.php`, `app/Http/Middleware/EnsureUserIsAdmin.php`.
+Sources: `app/Services/PermissionMatrix.php`, `app/Http/Controllers/AuthController.php`, `app/Http/Middleware/EnsureUserIsAdmin.php`, `app/Support/Totp.php`, `app/Services/TwoFactorAuthentication.php`, `app/Http/Controllers/TwoFactorController.php`, `app/Http/Controllers/TwoFactorChallengeController.php`.
 
 ### UT-AUTH-001 — Read permission cannot mutate
 
@@ -44,6 +44,20 @@ Sources: `app/Services/PermissionMatrix.php`, `app/Http/Controllers/AuthControll
 **Expected:** Every office permission is denied.
 
 **Evidence:** `tests/Unit/PermissionMatrixTest.php#test_employee_never_gains_office_access_even_with_full_profile_or_explicit_grants`
+
+### UT-AUTH-004 — TOTP codes match RFC 6238 and the one-step window
+
+**Priority:** P0 · **Requirement:** REQ-AUTH · **Implementation:** linked executable evidence
+
+- **Preconditions:** No database; pure algorithm checks against the RFC test secret.
+- **Data:** RFC 6238 Base32 secret GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ; timestamps 59, 1111111109, 1234567890.
+1. Generate the six-digit code at each RFC timestamp and compare with the expected values
+2. Verify a code inside the one-step window passes and one four steps away fails
+3. Reject non six-digit input and invalid Base32 secrets
+
+**Expected:** Codes equal the RFC vectors to six digits; window rules hold; malformed input never verifies.
+
+**Evidence:** `tests/Unit/TotpTest.php#test_codes_match_the_rfc_6238_vectors`; `tests/Unit/TotpTest.php#test_verify_accepts_the_code_around_the_current_step`; `tests/Unit/TotpTest.php#test_verify_rejects_anything_that_is_not_six_digits`
 
 ## People, payroll and employee documents (`PEOPLE`)
 
@@ -98,7 +112,7 @@ Sources: `app/Services/EmployeeAccess.php`, `app/Services/EmployeeProfile.php`, 
 
 ## Client master, KYC and account profile (`CLIENT`)
 
-Sources: `app/Http/Controllers/ClientController.php`, `app/Services/ClientAccountSummary.php`, `app/Models/Client.php`.
+Sources: `app/Http/Controllers/ClientController.php`, `app/Services/ClientAccountSummary.php`, `app/Models/Client.php`, `app/Services/PublicShareLinks.php`.
 
 ### UT-CLIENT-001 — Currencies remain separate
 
@@ -297,11 +311,11 @@ Sources: `app/Http/Controllers/LeadController.php`, `app/Http/Controllers/LeadCo
 
 **Expected:** Counts reflect defined scope rather than current page size.
 
-## Project master and product lanes (`PROJECT`)
+## Project master, product lanes and administrator state (`PROJECT`)
 
-Sources: `app/Http/Controllers/ProjectController.php`, `app/Services/ProjectProducts.php`, `app/Models/Project.php`.
+Sources: `app/Http/Controllers/ProjectController.php`, `app/Services/ProjectProducts.php`, `app/Models/Project.php`, `app/Services/ProjectAdminState.php`, `app/Http/Controllers/ProjectAdminController.php`.
 
-### UT-PROJECT-001 — Execution status fields are not ordinary form fields
+### UT-PROJECT-001 — Project execution state is not ordinary mass-assignment input
 
 **Priority:** P1 · **Requirement:** REQ-PROJECT · **Implementation:** planned
 
@@ -309,7 +323,7 @@ Sources: `app/Http/Controllers/ProjectController.php`, `app/Services/ProjectProd
 - **Data:** status=completed, stage=completed, progress_percent=100
 1. Mass assign ordinary project input
 
-**Expected:** Workflow-owned fields are not changed through normal fill.
+**Expected:** Status, stage and progress cannot be changed through normal fill; published project state remains project-owned and any override uses the authorized admin path.
 
 ### UT-PROJECT-002 — Product delivery balances are independent
 
@@ -331,29 +345,34 @@ Sources: `app/Http/Controllers/ProjectController.php`, `app/Services/ProjectProd
 
 **Expected:** Archived record excluded while historical financial ownership remains recoverable.
 
-## Execution, approvals, gates and financial closure (`WORKFLOW`)
+## Historical workflow calculations, readiness and financial closure (`WORKFLOW`)
 
-Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkflowGates.php`, `app/Services/ProjectFinancialClosure.php`.
+Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkflowGates.php`, `app/Services/ProjectFinancialClosure.php`, `app/Services/ProjectWorkflowBypass.php`, `app/Services/ProjectApprovals.php`, `app/Services/ProjectWorkflowSalesScope.php`, `app/Services/ProjectCoordinatorQueue.php`.
 
-### UT-WORKFLOW-001 — Only one standard execution vocabulary exists
-
-**Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** planned
-
-- **Preconditions:** F-PRODUCTS and F-MONEY; workflow standard_execution; approver A and non-override reader R
-- **Data:** Standard stage keys including QC, packing, dispatch and closure
-1. Inspect stage options and template identity
-
-**Expected:** One ordered workflow; no alternative template selected implicitly.
-
-### UT-WORKFLOW-002 — Progress uses required active weights
+### UT-WORKFLOW-001 — Explicitly started legacy workflow uses one standard step vocabulary
 
 **Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** planned
 
-- **Preconditions:** F-PRODUCTS and F-MONEY; workflow standard_execution; approver A and non-override reader R
+- **Preconditions:** Historical workflow compatibility fixture; no implicit workflow creation
+- **Data:** One standard legacy template with procurement, production, quality, packing, dispatch and delivery steps
+1. Explicitly start the legacy workflow fixture
+2. Inspect its stable step keys and order
+
+**Expected:** Legacy rows use one stable vocabulary; normal project creation does not start the workflow.
+
+**Note:** Historical compatibility design only. The explicit ProjectWorkflowExecution::start() service remains available; internal workflow screens/routes and automatic project-create start are retired.
+
+### UT-WORKFLOW-002 — Legacy workflow calculation remains separate from project-owned progress
+
+**Priority:** P0 · **Requirement:** REQ-WORKFLOW · **Implementation:** planned
+
+- **Preconditions:** Explicitly started historical workflow with active product lanes
 - **Data:** Required steps weights 4 and 6; first complete; optional/cancelled steps present
 1. Calculate eligible completion percentage
 
-**Expected:** 40 percent from eligible required weights; optional/cancelled work does not inflate denominator.
+**Expected:** Calculated progress remains workflow-owned and never publishes into project status or progress.
+
+**Note:** Workflow calculations remain useful for historical records and advisory readiness; project state is administrator-managed.
 
 ### UT-WORKFLOW-003 — Full dispatch balance cannot be mistaken for advance
 
@@ -365,39 +384,50 @@ Sources: `app/Services/ProjectWorkflowExecution.php`, `app/Services/ProjectWorkf
 
 **Expected:** Production advance may pass; pre-dispatch balance remains blocked.
 
-## Quality inspection and sampling (`QC`)
+**Note:** Historical workflow-gate calculation only; it is not an internal office action or current project-creation behavior.
 
-Sources: `app/Http/Controllers/ProjectQualityInspectionController.php`, `app/Services/ProjectOperationalReadiness.php`.
+## Historical quality-inspection evidence and shipment readiness (`QC`)
 
-### UT-QC-001 — Sample cannot exceed relevant lot
+Sources: `app/Models/ProjectQualityInspection.php`, `app/Models/ProjectProduct.php`, `app/Services/ProjectOperationalReadiness.php`, `app/Services/ShipmentDispatchAuthorization.php`.
 
-**Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
-
-- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; optional fake QC attachment
-- **Data:** Lot 100; sample 10 and 101
-1. Validate QC quantities
-
-**Expected:** 10 accepted; 101 rejected; no sample attributed to other product.
-
-### UT-QC-002 — Failed inspection cannot mark quality passed
+### UT-QC-001 — Historical sample evidence remains scoped to the relevant product
 
 **Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
 
-- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; optional fake QC attachment
-- **Data:** Failed result with unresolved defects
-1. Evaluate quality gate
+- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; existing historical QC rows
+- **Data:** Inspection for product A plus an unrelated product B inspection
+1. Read each inspection and associated product identity
+2. Evaluate readiness independently for A and B
 
-**Expected:** Quality gate remains blocked with actionable failure reason.
+**Expected:** Inspection quantities and results remain associated only with their recorded product; no current QC-entry action is implied.
 
-### UT-QC-003 — Optional evidence is not mandatory
+**Note:** Legacy-data/readiness design only; the internal QC-entry surface is retired.
+
+### UT-QC-002 — Failed inspection cannot be reported as quality passed
 
 **Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
 
-- **Preconditions:** F-PRODUCTS; A quantity 100 and B quantity 200; optional fake QC attachment
-- **Data:** Valid QC result without attachment
-1. Validate inspection payload
+- **Preconditions:** F-PRODUCTS; A and B with historical inspection evidence
+- **Data:** Failed result with unresolved defects and a separate passing inspection
+1. Evaluate the current quality evidence for each product
+2. Inspect the resulting readiness summary
 
-**Expected:** Inspection allowed without file; result/inspector remain required.
+**Expected:** Failed or absent evidence remains non-passing and actionable; it does not create an approval, override or completed QC record.
+
+**Note:** Quality evidence remains part of historical readiness; shipment status treats QC gaps as warnings.
+
+### UT-QC-003 — Missing historical QC attachment does not synthesize a result
+
+**Priority:** P0 · **Requirement:** REQ-QC · **Implementation:** planned
+
+- **Preconditions:** F-PRODUCTS; existing QC record without a retained evidence file
+- **Data:** Inspection result, inspector and timestamp with no attachment path
+1. Read the stored inspection
+2. Evaluate readiness without an attachment
+
+**Expected:** The stored result remains readable; attachment absence neither creates a pass nor fabricates a failure or new decision.
+
+**Note:** This is a historical-evidence contract, not an internal QC submission form.
 
 ## Packaging lists, verification and print labels (`PACK`)
 
@@ -435,17 +465,19 @@ Sources: `app/Http/Controllers/PackagingListController.php`, `app/Services/Packa
 
 ## Shipments, dispatch and delivery (`SHIP`)
 
-Sources: `app/Http/Controllers/ShipmentController.php`, `app/Services/ShipmentDispatchAuthorization.php`, `app/Services/ShipmentDocuments.php`.
+Sources: `app/Http/Controllers/ShipmentController.php`, `app/Services/ShipmentDispatchAuthorization.php`, `app/Services/ShipmentDocuments.php`, `app/Services/PublicShareLinks.php`, `app/Http/Controllers/ShipmentCommentController.php`, `app/Services/ShipmentCommentFiles.php`.
 
-### UT-SHIP-001 — Dispatch gate requires full financial balance
+### UT-SHIP-001 — Outstanding pre-dispatch balance remains a financial fact but is advisory for shipment tracking
 
 **Priority:** P0 · **Requirement:** REQ-SHIP · **Implementation:** planned
 
 - **Preconditions:** F-PRODUCTS and F-MONEY; partial shipments S1/S2; fake public upload disk
 - **Data:** Invoice due 1 versus due 0
-1. Evaluate dispatch authorization
+1. Evaluate the pre-dispatch balance and independently evaluate dispatch authorization
 
-**Expected:** Outstanding balance blocks dispatch absent authorised recorded override.
+**Expected:** Outstanding balance remains an unpassed financial evaluation and produces a warning. Packing and project quantity discrepancies, missing QC, artwork/PPS approvals and documents are advisory for tracking; product identity and positive-quantity controls remain independent.
+
+**Note:** Designed unit case; full-schema payment regressions passed in the later readiness-warning verification (IT-SHIP-015), not as isolated unit coverage.
 
 ### UT-SHIP-002 — Partial delivery cannot exceed shipped balance
 
@@ -483,7 +515,7 @@ Sources: `app/Http/Controllers/ShipmentController.php`, `app/Services/ShipmentDi
 
 ## Proformas, cash invoices and tax invoices (`SALES`)
 
-Sources: `app/Services/CashInvoiceConversion.php`, `app/Services/CashInvoiceDeletion.php`, `app/Http/Controllers/SalesInvoiceController.php`.
+Sources: `app/Services/CashInvoiceConversion.php`, `app/Services/CashInvoiceDeletion.php`, `app/Http/Controllers/SalesInvoiceController.php`, `app/Services/SalesInvoiceAdjustment.php`, `app/Models/SalesInvoiceNote.php`, `app/Http/Controllers/SalesInvoiceNoteController.php`, `tests/Feature/InvoiceAdjustmentTest.php`.
 
 ### UT-SALES-001 — Cash invoice excludes GST from its amount
 
@@ -518,7 +550,7 @@ Sources: `app/Services/CashInvoiceConversion.php`, `app/Services/CashInvoiceDele
 
 ## Purchase documents and vendor settlement (`PURCHASE`)
 
-Sources: `app/Services/PurchaseBillLedger.php`, `app/Services/PurchaseInvoiceMoney.php`, `app/Http/Controllers/PurchaseInvoiceController.php`.
+Sources: `app/Services/PurchaseBillLedger.php`, `app/Services/PurchaseInvoiceMoney.php`, `app/Http/Controllers/PurchaseInvoiceController.php`, `app/Services/PurchasePartialConversion.php`, `app/Models/PurchasePaymentSplit.php`.
 
 ### UT-PURCHASE-001 — Active payments determine bill balance
 
@@ -549,6 +581,18 @@ Sources: `app/Services/PurchaseBillLedger.php`, `app/Services/PurchaseInvoiceMon
 1. Refresh money state
 
 **Expected:** Balance reopens; bill returns to unpaid/received state, not stale paid.
+
+### UT-PURCHASE-004 — Classify fully converted orders at the thousandth
+
+**Priority:** P0 · **Requirement:** REQ-PURCHASE · **Implementation:** linked executable evidence
+
+- **Preconditions:** Unsaved purchase documents with legacy links or partial-conversion totals
+- **Data:** Zero unconverted; 0.001 remaining; 0.001 converted and zero remaining; legacy link; bill
+1. Evaluate the conversion state across each boundary
+
+**Expected:** Only orders with a legacy bill link or positive converted amount and no remaining claim are fully converted.
+
+**Evidence:** `tests/Unit/PurchaseConvertedStateTest.php#test_only_orders_with_a_legacy_link_or_exhausted_converted_amount_are_fully_converted`
 
 ## Cashflow, allocations and account transfers (`CASH`)
 
@@ -620,7 +664,7 @@ Sources: `app/Services/RecurrenceSchedule.php`, `app/Services/RecurrencePosting.
 
 ## Party statements and reconciliation (`STATEMENT`)
 
-Sources: `app/Services/PartyStatement.php`, `app/Http/Controllers/PartyStatementController.php`.
+Sources: `app/Services/PartyStatement.php`, `app/Services/VendorStatementProjects.php`, `app/Support/StatementPrintFields.php`, `app/Http/Controllers/PartyStatementController.php`, `app/Services/PublicShareLinks.php`.
 
 ### UT-STATEMENT-001 — Running balance respects debit/credit direction
 
@@ -775,9 +819,9 @@ Sources: `app/Http/Controllers/OfficeServiceController.php`, `app/Models/OfficeS
 
 **Expected:** No implicit currency merge; conversion requires explicit supported basis.
 
-## Tasks and coordinator queues (`TASK`)
+## Tasks and assignments (`TASK`)
 
-Sources: `app/Http/Controllers/TaskController.php`, `app/Services/ProjectCoordinatorQueue.php`.
+Sources: `app/Http/Controllers/TaskController.php`, `app/Models/Task.php`.
 
 ### UT-TASK-001 — Completed task is not overdue
 
@@ -785,19 +829,22 @@ Sources: `app/Http/Controllers/TaskController.php`, `app/Services/ProjectCoordin
 
 - **Preconditions:** Assigned/unassigned tasks; overdue/today/future deadlines; two coordinators
 - **Data:** Completed task with past due date
-1. Calculate overdue bucket
+1. Calculate the active task overdue bucket
 
-**Expected:** Excluded from overdue active workload.
+**Expected:** Completed tasks are excluded from overdue active workload.
 
-### UT-TASK-002 — Coordinator queue picks next actionable step
+### UT-TASK-002 — Retired project coordinator queue is not a current task action surface
 
 **Priority:** P1 · **Requirement:** REQ-TASK · **Implementation:** planned
 
-- **Preconditions:** Assigned/unassigned tasks; overdue/today/future deadlines; two coordinators
-- **Data:** Earlier completed step; next blocked and ready candidates
-1. Compute current step ordering
+- **Preconditions:** Task module user plus a project with historical workflow steps
+- **Data:** Assigned task and historical unresolved workflow step
+1. Enumerate current task routes and project workflow routes
+2. Confirm the task list does not expose the retired project coordinator queue
 
-**Expected:** Next unresolved action shown with blocker, not already completed task.
+**Expected:** Task management remains in its own module; no internal project coordinator-queue action is exposed.
+
+**Note:** The former coordinator queue design is retained only as a retirement contract.
 
 ### UT-TASK-003 — Workload counts use full filtered scope
 
@@ -945,9 +992,9 @@ Sources: `app/Services/GlobalSearch.php`, `app/Http/Controllers/GlobalSearchCont
 
 **Expected:** No unbounded entire-database enumeration.
 
-## Settings, workflow policy and master options (`SETTINGS`)
+## Settings directory and module-owned master options (`SETTINGS`)
 
-Sources: `app/Http/Controllers/SettingsController.php`, `app/Http/Controllers/WorkflowSettingController.php`, `app/Services/SettingsDirectory.php`.
+Sources: `app/Http/Controllers/SettingsController.php`, `app/Services/SettingsDirectory.php`.
 
 ### UT-SETTINGS-001 — Settings directory maps unique stable destinations
 
@@ -969,15 +1016,16 @@ Sources: `app/Http/Controllers/SettingsController.php`, `app/Http/Controllers/Wo
 
 **Expected:** History readable; inactive option unavailable for new selection.
 
-### UT-SETTINGS-003 — Workflow boolean inputs normalise safely
+### UT-SETTINGS-003 — Shared setting booleans normalize safely
 
 **Priority:** P1 · **Requirement:** REQ-SETTINGS · **Implementation:** planned
 
 - **Preconditions:** Settings manager and reader; master options referenced by existing records
 - **Data:** Missing checkbox,0,1 and invalid array
-1. Validate workflow configuration
+1. Validate a missing checkbox, 0 and 1
+2. Reject an array where a scalar setting is expected
 
-**Expected:** Boolean semantics explicit; invalid structure rejected.
+**Expected:** Boolean semantics are explicit and invalid input structures are rejected.
 
 ## Client portal authentication and data isolation (`CPORTAL`)
 
@@ -1110,13 +1158,17 @@ Sources: `app/Services/AuditTrail.php`, `app/Http/Middleware/AuditMutations.php`
 
 ### UT-AUDIT-001 — Public tokens are redacted from logged URL
 
-**Priority:** P0 · **Requirement:** REQ-AUDIT · **Implementation:** planned
+**Priority:** P0 · **Requirement:** REQ-AUDIT · **Implementation:** partial evidence
 
 - **Preconditions:** Office,portal and anonymous actors; sensitive settings mutation and secret URL token
 - **Data:** Request path includes secure token
 1. Build audit URL
 
 **Expected:** Token replaced with redacted marker rather than stored plaintext.
+
+**Note:** Component evidence exercises AuditTrail with a bound short-link route; this is not an isolated unit proof of all audit redaction.
+
+**Evidence:** `tests/Integration/PublicShortLinksTest.php#test_audit_redacts_the_alias_as_a_bearer_token`
 
 ### UT-AUDIT-002 — Sensitive request bodies are not logged wholesale
 
@@ -1225,3 +1277,42 @@ Sources: `resources/views/components/drawer.blade.php`, `public/assets/js/master
 **Expected:** minimumResultsForSearch is always0; selection class/width remain intact; no separate policy hides search; entry points receive updated script.
 
 **Note:** Executed Node unit regressions: tools/testing/select2-policy.test.cjs (8 tests), now part of npm run test:contracts. Catalogue exact-method links count PHP methods only; this is not an unexecuted case.
+
+## GST: GSTIN checksum, HSN/SAC master and e-invoice (IRN/QR) (`TAX`)
+
+Sources: `app/Support/Gstin.php`, `app/Rules/ValidGstin.php`, `app/Models/HsnSacCode.php`, `app/Models/SalesInvoiceEInvoice.php`, `app/Services/EInvoice/EInvoicePayload.php`, `app/Services/EInvoice/EInvoiceRegistration.php`, `app/Services/EInvoice/HttpGateway.php`, `app/Services/EInvoice/ManualGateway.php`, `app/Http/Controllers/TaxSettingController.php`, `app/Http/Controllers/SalesInvoiceEInvoiceController.php`.
+
+### UT-TAX-001 — GSTIN check digit follows the published mod-36 algorithm and refuses typos
+
+**Priority:** P0 · **Requirement:** REQ-TAX-GSTIN · **Implementation:** linked executable evidence
+
+- **Preconditions:** No database; pure algorithm and rule checks.
+- **Data:** Pinned vectors 24AATCM8816E1Z5 / 33AAACC1206D1ZN / 24ABCDE1234F1Z6; single-character mutations at all 15 positions.
+1. Assert known-good GSTINs pass structure, state code and checksum
+2. Pin the check digits 5/N/6 against the published examples
+3. Verify every one-character mutation fails
+4. Verify structural rejections (length, wrong Z slot, entity zero, unallotted state)
+5. Confirm normalise/state/pan helpers and one shared validation message
+
+**Expected:** Structure, checksum and state gates hold independently; every typo is refused; nullable input stays nullable.
+
+**Evidence:** `tests/Unit/GstinTest.php#test_known_good_gstins_pass_structure_state_and_checksum`; `tests/Unit/GstinTest.php#test_the_check_digit_is_the_published_mod36_algorithm`; `tests/Unit/GstinTest.php#test_a_single_character_typo_anywhere_fails`; `tests/Unit/GstinTest.php#test_structural_and_state_rejections`; `tests/Unit/GstinTest.php#test_normalise_and_the_parts_it_unlocks`; `tests/Unit/GstinTest.php#test_the_validation_rule_carries_one_message_everywhere`
+
+## Stock ledger and reconciliation (`STOCK`)
+
+Sources: `app/Http/Controllers/StockController.php`, `app/Http/Controllers/StockCountController.php`, `app/Services/StockLedger.php`, `app/Services/StockReconciliation.php`, `app/Services/StockQuantity.php`, `app/Services/StockRegistry.php`, `app/Models/StockItemEvent.php`.
+
+### UT-STOCK-001 — Exact stock quantities reject rounding, overflow and malformed values
+
+**Priority:** P0 · **Requirement:** REQ-STOCK · **Implementation:** linked executable evidence
+
+- **Preconditions:** Pure fixed-point quantity parser
+- **Data:** Three decimal places, boundary, negatives, exponent notation and excess precision
+1. Parse supported quantities and signed ledger output
+2. Reject malformed, negative or over-precision inputs
+
+**Expected:** Quantities are represented as integer thousandths and are not silently rounded.
+
+**Note:** Execution results and limits are recorded in docs/testing/stock-reconciliation.md.
+
+**Evidence:** `tests/Unit/StockQuantityTest.php#test_fixed_point_quantities_do_not_use_binary_floats`; `tests/Unit/StockQuantityTest.php#test_malformed_exponent_negative_and_over_precision_inputs_are_not_rounded`
