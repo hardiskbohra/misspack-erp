@@ -22,6 +22,9 @@ class PermissionMatrixTest extends TestCase
         return [
             ['dashboard', false, null], ['clients.index', false, 'sales.view'],
             ['clients.store', true, 'sales.manage'], ['sales-invoices.print', false, 'sales.view'],
+            ['proforma-invoices.index', false, 'sales.view'], ['proforma-invoices.store', true, 'sales.manage'],
+            ['cash-invoices.edit', false, 'sales.view'], ['cash-invoices.update', true, 'sales.manage'],
+            ['tax-invoices.show', false, 'sales.view'], ['tax-invoices.store', true, 'sales.manage'],
             ['vendors.index', false, 'purchase.view'], ['purchase-invoices.store', true, 'purchase.manage'],
             ['projects.show', false, 'projects.view'], ['projects.update', true, 'projects.manage'],
             ['shipments.index', false, 'operations.view'], ['packaging-lists.store', true, 'operations.manage'],

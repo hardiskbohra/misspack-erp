@@ -843,6 +843,16 @@
       ]
     },
     {
+      "file": "tests/Integration/SalesInvoiceModulesTest.php",
+      "methods": [
+        "test_each_module_lists_only_its_own_document_type_while_the_legacy_all_list_remains_available",
+        "test_module_create_form_starts_with_a_fixed_invoice_type",
+        "test_module_store_route_enforces_its_document_type",
+        "test_module_edit_keeps_the_document_type_fixed_on_screen_and_on_update",
+        "test_module_detail_routes_match_the_document_type_and_keep_conversion_links_separate"
+      ]
+    },
+    {
       "file": "tests/Integration/SentSalesInvoiceMutationTest.php",
       "methods": [
         "test_a_sent_tax_invoice_can_change_its_lines_and_totals",

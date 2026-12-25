@@ -867,10 +867,12 @@
         var withIds = function (link, ids) {
             if (!link) return;
 
-            var url = link.getAttribute('href').split('?')[0];
-            var query = ids.map(function (id) { return 'ids[]=' + encodeURIComponent(id); });
-
-            link.setAttribute('href', query.length ? url + '?' + query.join('&') : url);
+            /* Keep the active module and filters on a selected export. A bare
+               id list would otherwise jump back to the all-invoices report. */
+            var url = new URL(link.href, window.location.href);
+            url.searchParams.delete('ids[]');
+            ids.forEach(function (id) { url.searchParams.append('ids[]', id); });
+            link.setAttribute('href', url.toString());
         };
 
         var sync = function () {

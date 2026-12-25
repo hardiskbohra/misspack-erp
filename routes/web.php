@@ -421,6 +421,30 @@ Route::middleware('auth')->group(function () {
         Route::post('/products/quick', [ProductController::class, 'quickStore'])->name('products.quickStore');
     
         // Invoice Management
+        /* The three front doors are separate lists over the same sales-invoice
+           records. Only the navigation and list scope differ; conversion routes
+           below continue to run through their existing controller actions. */
+        Route::get('/proforma-invoices', [SalesInvoiceController::class, 'index'])->defaults('salesInvoiceModule', 'proforma')->name('proforma-invoices.index');
+        Route::get('/proforma-invoices/create', [SalesInvoiceController::class, 'create'])->defaults('salesInvoiceModule', 'proforma')->name('proforma-invoices.create');
+        Route::post('/proforma-invoices', [SalesInvoiceController::class, 'store'])->defaults('salesInvoiceModule', 'proforma')->name('proforma-invoices.store');
+        Route::match(['put', 'patch'], '/proforma-invoices/{salesInvoice}', [SalesInvoiceController::class, 'update'])->whereNumber('salesInvoice')->defaults('salesInvoiceModule', 'proforma')->name('proforma-invoices.update');
+        Route::get('/proforma-invoices/{salesInvoice}/edit', [SalesInvoiceController::class, 'edit'])->whereNumber('salesInvoice')->defaults('salesInvoiceModule', 'proforma')->name('proforma-invoices.edit');
+        Route::get('/proforma-invoices/{salesInvoice}', [SalesInvoiceController::class, 'show'])->whereNumber('salesInvoice')->defaults('salesInvoiceModule', 'proforma')->name('proforma-invoices.show');
+
+        Route::get('/cash-invoices', [SalesInvoiceController::class, 'index'])->defaults('salesInvoiceModule', 'cash')->name('cash-invoices.index');
+        Route::get('/cash-invoices/create', [SalesInvoiceController::class, 'create'])->defaults('salesInvoiceModule', 'cash')->name('cash-invoices.create');
+        Route::post('/cash-invoices', [SalesInvoiceController::class, 'store'])->defaults('salesInvoiceModule', 'cash')->name('cash-invoices.store');
+        Route::match(['put', 'patch'], '/cash-invoices/{salesInvoice}', [SalesInvoiceController::class, 'update'])->whereNumber('salesInvoice')->defaults('salesInvoiceModule', 'cash')->name('cash-invoices.update');
+        Route::get('/cash-invoices/{salesInvoice}/edit', [SalesInvoiceController::class, 'edit'])->whereNumber('salesInvoice')->defaults('salesInvoiceModule', 'cash')->name('cash-invoices.edit');
+        Route::get('/cash-invoices/{salesInvoice}', [SalesInvoiceController::class, 'show'])->whereNumber('salesInvoice')->defaults('salesInvoiceModule', 'cash')->name('cash-invoices.show');
+
+        Route::get('/tax-invoices', [SalesInvoiceController::class, 'index'])->defaults('salesInvoiceModule', 'tax')->name('tax-invoices.index');
+        Route::get('/tax-invoices/create', [SalesInvoiceController::class, 'create'])->defaults('salesInvoiceModule', 'tax')->name('tax-invoices.create');
+        Route::post('/tax-invoices', [SalesInvoiceController::class, 'store'])->defaults('salesInvoiceModule', 'tax')->name('tax-invoices.store');
+        Route::match(['put', 'patch'], '/tax-invoices/{salesInvoice}', [SalesInvoiceController::class, 'update'])->whereNumber('salesInvoice')->defaults('salesInvoiceModule', 'tax')->name('tax-invoices.update');
+        Route::get('/tax-invoices/{salesInvoice}/edit', [SalesInvoiceController::class, 'edit'])->whereNumber('salesInvoice')->defaults('salesInvoiceModule', 'tax')->name('tax-invoices.edit');
+        Route::get('/tax-invoices/{salesInvoice}', [SalesInvoiceController::class, 'show'])->whereNumber('salesInvoice')->defaults('salesInvoiceModule', 'tax')->name('tax-invoices.show');
+
         /* The list's own vocabulary routes come first: `/sales-invoices/export`
            read by the resource route below is an invoice whose id is "export". */
         Route::get('/sales-invoices/export', [SalesInvoiceController::class, 'export'])->name('sales-invoices.export');

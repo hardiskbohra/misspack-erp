@@ -59,9 +59,51 @@ class SalesInvoiceController extends Controller
         'delete_drafts' => 'Delete drafts only',
     ];
 
+    /** The three screens share one document model and conversion workflow. */
+    private const INVOICE_MODULES = [
+        'proforma' => [
+            'type' => 'proforma',
+            'title' => 'Proforma Invoices',
+            'singular' => 'Proforma Invoice',
+            'nav' => 'Proformas',
+            'route' => 'proforma-invoices',
+            'icon' => 'fa-solid fa-file-invoice',
+            'description' => 'Issue and track payment requests. Convert all or part of a proforma to a Cash Invoice or Tax Invoice from its record; receipts and remaining balances stay linked.',
+            'valueKey' => 'potential',
+            'valueLabel' => 'Unconverted proforma value',
+        ],
+        'cash' => [
+            'type' => 'cash',
+            'title' => 'Cash Invoices',
+            'singular' => 'Cash Invoice',
+            'nav' => 'Cash Invoices',
+            'route' => 'cash-invoices',
+            'icon' => 'fa-solid fa-money-bill-wave',
+            'description' => 'Review cash invoices in one place, including invoices created from a proforma. Converted amounts and receipt transfers remain managed by the existing proforma workflow.',
+            'valueKey' => 'sales',
+            'valueLabel' => 'Cash invoice value',
+        ],
+        'tax' => [
+            'type' => 'tax',
+            'title' => 'Tax Invoices',
+            'singular' => 'Tax Invoice',
+            'nav' => 'Tax Invoices',
+            'route' => 'tax-invoices',
+            'icon' => 'fa-solid fa-file-invoice-dollar',
+            'description' => 'Manage GST and tax invoices, including tax invoices created from a proforma. The existing conversion, advance transfer and e-invoice processes are unchanged.',
+            'valueKey' => 'sales',
+            'valueLabel' => 'Tax invoice value',
+        ],
+    ];
+
     public function index(Request $request): View
     {
+        $moduleType = $this->moduleTypeFromRequest($request);
         $filters = app(SalesInvoiceFilters::class)->fromRequest($request);
+        $queryFilters = $filters;
+        if ($moduleType !== null) {
+            $queryFilters['type'] = $moduleType;
+        }
 
         /* The figures, the page totals and the rows each get a query of their own.
            That is not tidiness: `withCount`/`withMax`/`withSum` write
@@ -82,7 +124,7 @@ class SalesInvoiceController extends Controller
         $remaining = Schema::hasColumn('sales_invoices', 'tax_converted_total_amount') ? " or {$invoiceTotal} > 0.0005" : '';
         $live = "(sales_invoices.invoice_type <> 'proforma' or sales_invoices.converted_invoice_id is null{$remaining})";
 
-        $figures = $this->filteredQuery($filters)->reorder()->selectRaw(
+        $figures = $this->filteredQuery($queryFilters)->reorder()->selectRaw(
             'coalesce(sum(case when sales_invoices.invoice_type in (\'tax\', \'cash\')'
                 ." and sales_invoices.status <> 'cancelled' then {$invoiceTotal} else 0 end), 0) as sales"
             .', coalesce(sum(case when sales_invoices.invoice_type = \'proforma\''
@@ -107,22 +149,25 @@ class SalesInvoiceController extends Controller
             ->first();
 
         $stats = [
-            /* Sales are the tax invoices. A proforma is potential revenue until
-               one is raised from it, and neither after that. */
+            /* Sales are tax/cash invoices; proformas remain potential revenue
+               until converted. The query scope keeps these figures inside the
+               selected module while the legacy all-invoices route stays intact. */
             'sales' => (float) ($figures->sales ?? 0),
             'potential' => (float) ($figures->potential ?? 0),
             'received' => (float) ($figures->received ?? 0),
             'outstanding' => (float) ($figures->outstanding ?? 0),
             'overdue' => (float) ($figures->overdue ?? 0),
-            /* How many drafts exist across the module, independent of the
-               current filter set; this is a module-wide summary figure. */
-            'drafts' => SalesInvoice::query()->where('status', 'draft')->count(),
+            /* Drafts belong to the current document module, not to the other
+               two lists shown elsewhere in navigation. */
+            'drafts' => SalesInvoice::query()->where('status', 'draft')
+                ->when($moduleType !== null, fn ($query) => $query->where('invoice_type', $moduleType))
+                ->count(),
         ];
 
         /* What the footer says is owed: one query of its own, so the listing's own
            reads (`withReceived`, the payment count, the reminder count) never stand
            in front of it. */
-        $totals = $this->filteredQuery($filters)->reorder()->selectRaw(
+        $totals = $this->filteredQuery($queryFilters)->reorder()->selectRaw(
             "coalesce(sum(case when {$live} then {$invoiceTotal} else 0 end), 0) as counted"
             .", coalesce(sum(case when {$live} then {$receivedSql} else 0 end), 0) as received"
             .", coalesce(sum(case when {$live} and {$receivedSql} < {$payableSql} - 0.0005"
@@ -135,7 +180,7 @@ class SalesInvoiceController extends Controller
             'outstanding' => (float) ($totals->outstanding ?? 0),
         ];
 
-        $invoices = $this->filteredQuery($filters)
+        $invoices = $this->filteredQuery($queryFilters)
             ->withReceived()
             ->withCount('payments')
             ->when(Schema::hasTable('cashflow_allocations'), fn ($query) => $query->withCount('cashflowAllocations'))
@@ -145,11 +190,16 @@ class SalesInvoiceController extends Controller
             ->paginate(25)
             ->withQueryString();
 
+        $appliedChips = app(SalesInvoiceFilters::class)->applied($filters);
+        if ($moduleType !== null) {
+            $appliedChips = array_values(array_filter($appliedChips, fn (array $chip) => $chip['key'] !== 'type'));
+        }
+
         return view('sales_invoices.index', array_merge($this->sharedData(), [
             'invoices' => $invoices,
             'stats' => $stats,
             'pageTotals' => $pageTotals,
-            'appliedChips' => app(SalesInvoiceFilters::class)->applied($filters),
+            'appliedChips' => $appliedChips,
             'ageingBuckets' => SalesInvoice::ageingBuckets(),
             'paymentLabels' => SalesInvoiceFilters::PAYMENT_LABELS,
             'chaseLabels' => SalesInvoiceFilters::CHASE_LABELS,
@@ -157,6 +207,8 @@ class SalesInvoiceController extends Controller
             'accounts' => $this->accounts(),
             'receiptCategories' => $this->receiptCategories(),
             'bulkActions' => self::BULK_ACTIONS,
+            'invoiceModule' => $moduleType !== null ? self::INVOICE_MODULES[$moduleType] : null,
+            'invoiceModules' => self::INVOICE_MODULES,
             ...$filters,
         ]));
     }
@@ -177,6 +229,28 @@ class SalesInvoiceController extends Controller
         if ($this->projectAvailable()) { $with[] = 'project'; }
 
         return app(SalesInvoiceFilters::class)->apply(SalesInvoice::query()->with($with), $filters);
+    }
+
+    private function moduleTypeFromRequest(Request $request): ?string
+    {
+        $type = $request->route('salesInvoiceModule');
+
+        return is_string($type) && array_key_exists($type, self::INVOICE_MODULES) ? $type : null;
+    }
+
+    private function invoiceModuleRoute(string $type, string $action): string
+    {
+        $module = self::INVOICE_MODULES[$type] ?? self::INVOICE_MODULES['proforma'];
+
+        return $module['route'].'.'.$action;
+    }
+
+    private function assertModuleMatchesInvoice(Request $request, SalesInvoice $invoice): void
+    {
+        $moduleType = $this->moduleTypeFromRequest($request);
+        if ($moduleType !== null && $moduleType !== $invoice->invoice_type) {
+            abort(404);
+        }
     }
 
     /**
@@ -364,7 +438,7 @@ class SalesInvoiceController extends Controller
             return $copy;
         });
 
-        return redirect()->route('sales-invoices.edit', $copy)
+        return redirect()->route($this->invoiceModuleRoute($copy->invoice_type, 'edit'), $copy)
             ->with('success', $copy->invoice_number.' created as a draft copy of '.$salesInvoice->invoice_number.'.');
     }
 
@@ -473,7 +547,8 @@ class SalesInvoiceController extends Controller
             return back()->with('error', 'This PI has no available remainder to tax invoice, or was already converted.');
         }
 
-        return redirect()->route($tax->source_proforma_id ? 'sales-invoices.show' : 'sales-invoices.edit', $tax)
+        $taxRouteAction = $tax->source_proforma_id ? 'show' : 'edit';
+        return redirect()->route($this->invoiceModuleRoute($tax->invoice_type, $taxRouteAction), $tax)
             ->with('success', $tax->invoice_number.' created from proforma '.$salesInvoice->invoice_number
                 .'. The advance and every receipt filed against the proforma moved to it.');
     }
@@ -525,7 +600,8 @@ class SalesInvoiceController extends Controller
             $this->refreshInvoiceMoney($cash);
             return $cash;
         });
-        return redirect()->route('sales-invoices.show', $cash)->with('success', 'Cash invoice created. Only the selected receipts were transferred; any PI remainder stays open.');
+        return redirect()->route($this->invoiceModuleRoute($cash->invoice_type, 'show'), $cash)
+            ->with('success', 'Cash invoice created. Only the selected receipts were transferred; any PI remainder stays open.');
     }
 
     private function remainderTaxInvoice(SalesInvoice $pi): SalesInvoice
@@ -703,7 +779,8 @@ class SalesInvoiceController extends Controller
 
     public function create(Request $request): View
     {
-        $invoiceType = $request->query('type', 'proforma');
+        $moduleType = $this->moduleTypeFromRequest($request);
+        $invoiceType = $moduleType ?? $request->query('type', 'proforma');
         if (! in_array($invoiceType, ['proforma', 'tax', 'cash'], true)) {
             $invoiceType = 'proforma';
         }
@@ -746,11 +823,20 @@ class SalesInvoiceController extends Controller
         $invoice->setRelation('items', collect($items));
         $invoice->setRelation('attachments', collect());
 
-        return view('sales_invoices.form', array_merge($this->sharedData(), compact('invoice')));
+        return view('sales_invoices.form', array_merge($this->sharedData(), [
+            'invoice' => $invoice,
+            'invoiceModule' => $moduleType !== null ? self::INVOICE_MODULES[$moduleType] : null,
+            'invoiceModuleScoped' => $moduleType !== null,
+        ]));
     }
 
     public function store(Request $request): RedirectResponse
     {
+        $moduleType = $this->moduleTypeFromRequest($request);
+        if ($moduleType !== null) {
+            $request->merge(['invoice_type' => $moduleType]);
+        }
+
         $data = $this->validatedData($request);
         $items = $data['items'] ?? [];
         unset($data['items'], $data['attachments']);
@@ -773,11 +859,13 @@ class SalesInvoiceController extends Controller
             return $invoice;
         });
 
-        return redirect()->route('sales-invoices.show', $invoice)->with('success', 'Sales invoice created successfully.');
+        return redirect()->route($this->invoiceModuleRoute($invoice->invoice_type, 'show'), $invoice)
+            ->with('success', 'Sales invoice created successfully.');
     }
 
     public function show(SalesInvoice $salesInvoice): View
     {
+        $this->assertModuleMatchesInvoice(request(), $salesInvoice);
         $salesInvoice->load(['items.product', 'attachments', 'creator', 'reminders.creator']);
         if (Schema::hasColumn('sales_invoices', 'converted_invoice_id')) $salesInvoice->load('sourceInvoice');
         if (Schema::hasTable('sales_invoice_sends')) {
@@ -810,6 +898,8 @@ class SalesInvoiceController extends Controller
 
         return view('sales_invoices.show', [
             'invoice' => $salesInvoice,
+            'invoiceModule' => self::INVOICE_MODULES[$salesInvoice->invoice_type] ?? self::INVOICE_MODULES['proforma'],
+            'invoiceModules' => self::INVOICE_MODULES,
             'accounts' => $this->accounts(),
             'receiptCategories' => $this->receiptCategories(),
             'reminderChannels' => SalesInvoiceReminder::channelOptions(),
@@ -823,12 +913,25 @@ class SalesInvoiceController extends Controller
 
     public function edit(SalesInvoice $salesInvoice): View|RedirectResponse
     {
+        $request = request();
+        $moduleType = $this->moduleTypeFromRequest($request);
+        $this->assertModuleMatchesInvoice($request, $salesInvoice);
         $salesInvoice->load(['items', 'attachments']);
-        return view('sales_invoices.form', array_merge($this->sharedData(), ['invoice' => $salesInvoice]));
+        return view('sales_invoices.form', array_merge($this->sharedData(), [
+            'invoice' => $salesInvoice,
+            'invoiceModule' => self::INVOICE_MODULES[$salesInvoice->invoice_type] ?? self::INVOICE_MODULES['proforma'],
+            'invoiceModuleScoped' => $moduleType !== null,
+        ]));
     }
 
     public function update(Request $request, SalesInvoice $salesInvoice): RedirectResponse
     {
+        $moduleType = $this->moduleTypeFromRequest($request);
+        $this->assertModuleMatchesInvoice($request, $salesInvoice);
+        if ($moduleType !== null) {
+            $request->merge(['invoice_type' => $moduleType]);
+        }
+
         $data = $this->validatedData($request, $salesInvoice);
         $items = $data['items'] ?? [];
         $paymentRate = isset($data['payment_reassignment_rate']) ? (float) $data['payment_reassignment_rate'] : null;
@@ -838,13 +941,16 @@ class SalesInvoiceController extends Controller
             ? (int) ($salesInvoice->source_proforma_id ?: SalesInvoice::where('converted_invoice_id', $salesInvoice->id)->value('id')) : 0;
         $sourceProjectId = $sourceId ? (int) SalesInvoice::whereKey($sourceId)->value('project_id') : 0;
 
-        DB::transaction(function () use ($request, $salesInvoice, $data, $items, $paymentRate, $sourceId, $sourceProjectId) {
+        DB::transaction(function () use ($request, $salesInvoice, $data, $items, $paymentRate, $sourceId, $sourceProjectId, $moduleType) {
             $expectedProjectId = (int) $salesInvoice->project_id;
             app(ProjectProducts::class)->prepareSalesChange([$expectedProjectId, $data['project_id'] ?? null, $sourceProjectId]);
             // The PI is the family mutex for conversion, edit and reversal.
             $source = $sourceId ? SalesInvoice::whereKey($sourceId)->lockForUpdate()->firstOrFail() : null;
             $requestedInvoice = $salesInvoice;
             $salesInvoice = SalesInvoice::whereKey($salesInvoice->id)->lockForUpdate()->firstOrFail();
+            if ($moduleType !== null && $salesInvoice->invoice_type !== $moduleType) {
+                abort(404);
+            }
             // A conversion may have happened after route binding. Never apply a
             // stale form to a different family without asking the office to reload.
             foreach (['converted_invoice_id', 'source_proforma_id', 'cash_converted_base_amount',
@@ -917,7 +1023,8 @@ class SalesInvoiceController extends Controller
             }
         });
 
-        return redirect()->route('sales-invoices.show', $salesInvoice)->with('success', 'Sales invoice updated successfully.');
+        return redirect()->route($this->invoiceModuleRoute($salesInvoice->invoice_type, 'show'), $salesInvoice)
+            ->with('success', 'Sales invoice updated successfully.');
     }
 
     public function destroy(SalesInvoice $salesInvoice): RedirectResponse
@@ -925,14 +1032,14 @@ class SalesInvoiceController extends Controller
         if ($salesInvoice->isConvertedCash()) {
             $pi = app(CashInvoiceDeletion::class)->delete($salesInvoice);
 
-            return redirect()->route('sales-invoices.show', $pi)->with('success',
+            return redirect()->route($this->invoiceModuleRoute($pi->invoice_type, 'show'), $pi)->with('success',
                 'Cash Invoice deleted and conversion reversed. Its value and all linked receipts are back on '.$pi->invoice_number.'. Bank balances are unchanged.');
         }
         if ($salesInvoice->invoice_type === 'tax' && Schema::hasColumn('sales_invoices', 'converted_invoice_id')) {
             $sourceId = (int) ($salesInvoice->source_proforma_id ?: SalesInvoice::where('converted_invoice_id', $salesInvoice->id)->value('id'));
             if ($sourceId) {
                 $pi = app(TaxInvoiceConversionDeletion::class)->delete($salesInvoice, $sourceId);
-                return redirect()->route('sales-invoices.show', $pi)->with('success',
+                return redirect()->route($this->invoiceModuleRoute($pi->invoice_type, 'show'), $pi)->with('success',
                     'Tax conversion reversed. Its value and receipts returned to '.$pi->invoice_number.'; bank balances are unchanged.');
             }
         }
@@ -981,7 +1088,8 @@ class SalesInvoiceController extends Controller
             $links->refresh($snapshot['dependent_links'], $previousProjectId);
         });
 
-        return redirect()->route('sales-invoices.index')->with('success', 'Sales invoice deleted. Any linked payment offsets are ERP adjustments, not bank refunds.');
+        return redirect()->route($this->invoiceModuleRoute($salesInvoice->invoice_type, 'index'))
+            ->with('success', 'Sales invoice deleted. Any linked payment offsets are ERP adjustments, not bank refunds.');
     }
 
     public function print(SalesInvoice $salesInvoice): View

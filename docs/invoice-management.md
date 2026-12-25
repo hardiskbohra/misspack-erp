@@ -6,6 +6,16 @@ Read this before changing anything under `app/Http/Controllers/SalesInvoiceContr
 `resources/views/sales_invoices/` screens — `tools/checks/invoices-check.cjs` holds
 every rule below.
 
+## Three separate workspaces
+
+The office navigation has separate **Proforma Invoices**, **Cash Invoices** and
+**Tax Invoices** entries. Each has its own fixed-type list and form routes, while
+all three continue to use the same `sales_invoices` records, detail composition
+and controller. Proforma records remain the place to start a conversion: the existing
+cash conversion and tax conversion actions, amount calculations, receipt transfers
+and reversal behavior are unchanged. The older all-invoices route stays available
+for project/client links and existing integrations.
+
 ## The money is one rule
 
 An invoice's received figure is **not** a column the office maintains by hand. It is:
@@ -300,6 +310,14 @@ without a version the browser keeps serving the old sheet after a deploy.
 
 ## Routes the module owns
 
+`proforma-invoices.*`, `cash-invoices.*` and `tax-invoices.*` each provide a
+fixed-type index, create, store, show, edit and update route. Their read and write
+routes pin the document type; cross-type show/edit/update requests return 404 and
+the write handlers enforce the fixed type even if a form payload is altered. The
+legacy `sales-invoices.*` routes remain for existing all-invoice links. Conversions
+continue to use the shared `sales-invoices.convert` and `sales-invoices.convert-cash`
+actions below; they have not been moved or forked.
+
 | Method | URI | Name |
 | --- | --- | --- |
 | GET | `sales-invoices/export` | `sales-invoices.export` |
@@ -307,6 +325,7 @@ without a version the browser keeps serving the old sheet after a deploy.
 | POST | `sales-invoices/{salesInvoice}/payments` | `sales-invoices.payments.store` |
 | POST | `sales-invoices/{salesInvoice}/duplicate` | `sales-invoices.duplicate` |
 | POST | `sales-invoices/{salesInvoice}/convert` | `sales-invoices.convert` |
+| POST | `sales-invoices/{salesInvoice}/convert-cash` | `sales-invoices.convert-cash` |
 | GET | `sales-invoices/{salesInvoice}/print` | `sales-invoices.print` |
 | POST | `sales-invoices/{salesInvoice}/notes` | `sales-invoices.notes.store` |
 | POST | `sales-invoices/{salesInvoice}/returns` | `sales-invoices.returns.store` |

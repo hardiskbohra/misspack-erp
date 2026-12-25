@@ -129,7 +129,9 @@
             ['section' => 'Sales & catalogue'],
             ['label' => 'Clients', 'route' => 'clients.index', 'active' => 'clients.*', 'icon' => 'fa-solid fa-users'],
             ['label' => 'Products', 'route' => 'products.index', 'active' => 'products.*', 'icon' => 'fas fa-box-open'],
-            ['label' => 'Invoices', 'route' => 'sales-invoices.index', 'active' => 'sales-invoices.*', 'icon' => 'fa-solid fa-file-invoice-dollar'],
+            ['label' => 'Proforma Invoices', 'route' => 'proforma-invoices.index', 'active' => 'proforma-invoices.*', 'icon' => 'fa-solid fa-file-invoice'],
+            ['label' => 'Cash Invoices', 'route' => 'cash-invoices.index', 'active' => 'cash-invoices.*', 'icon' => 'fa-solid fa-money-bill-wave'],
+            ['label' => 'Tax Invoices', 'route' => 'tax-invoices.index', 'active' => 'tax-invoices.*', 'icon' => 'fa-solid fa-file-invoice-dollar'],
 
             ['section' => 'Procurement'],
             ['label' => 'Vendors', 'route' => 'vendors.index', 'active' => 'vendors.*', 'icon' => 'fa-solid fa-user-gear'],

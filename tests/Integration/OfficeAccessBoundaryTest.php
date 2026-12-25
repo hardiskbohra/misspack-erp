@@ -21,7 +21,8 @@ class OfficeAccessBoundaryTest extends TestCase
     {
         return array_map(fn ($name) => [$name], ['dashboard', 'dashboards.index', 'clients.index', 'vendors.index',
             'products.index', 'leads.index', 'projects.index', 'shipments.index', 'packaging-lists.index',
-            'sales-invoices.index', 'purchase-invoices.index', 'cashflows.index', 'office-services.index',
+            'sales-invoices.index', 'proforma-invoices.index', 'cash-invoices.index', 'tax-invoices.index',
+            'purchase-invoices.index', 'cashflows.index', 'office-services.index',
             'tasks.index', 'assets.index', 'users.index', 'settings.index', 'audit.index']);
     }
 

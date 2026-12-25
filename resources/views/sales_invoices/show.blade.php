@@ -7,6 +7,12 @@
     /* The money is read once, from the model, in one place: this page used to
        add the payments up itself, which is how one invoice ends up with two
        different balances on two screens (`SalesInvoice::receivedAmount()`). */
+    $moduleIndexRoute = $invoiceModule['route'].'.index';
+    $moduleShowRoute = $invoiceModule['route'].'.show';
+    $moduleEditRoute = $invoiceModule['route'].'.edit';
+    $moduleRoutePrefixes = collect($invoiceModules)->mapWithKeys(fn ($module) => [$module['type'] => $module['route']])->all();
+    $invoiceRoute = fn ($record, string $action) => route(($moduleRoutePrefixes[$record->invoice_type] ?? 'sales-invoices').'.'.$action, $record);
+
     $receivedAmount = $invoice->receivedAmount();
     $balanceAmount = $invoice->balanceDue();
     $advanceAmount = $invoice->advanceAmount();
@@ -87,7 +93,7 @@
 
                     @if ($invoice->isSuperseded())
                         <a class="master-chip si-chip-converted"
-                            href="{{ route('sales-invoices.show', $invoice->convertedInvoice) }}">
+                            href="{{ $invoiceRoute($invoice->convertedInvoice, 'show') }}">
                             <i class="fas fa-arrow-right-arrow-left" aria-hidden="true"></i>
                             Became {{ $invoice->convertedInvoice?->invoice_number }}
                         </a>
@@ -115,10 +121,10 @@
             </div>
 
             <div class="record-head-actions">
-                <a href="{{ route('sales-invoices.index') }}" class="master-btn master-btn-light">
-                    <i class="fas fa-arrow-left" aria-hidden="true"></i> Back
+                <a href="{{ route($moduleIndexRoute) }}" class="master-btn master-btn-light">
+                    <i class="fas fa-arrow-left" aria-hidden="true"></i> Back to {{ $invoiceModule['title'] }}
                 </a>
-                <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
+                <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">
                     <i class="fas fa-pen" aria-hidden="true"></i> Edit
                 </a>
 
@@ -219,7 +225,7 @@
         </header>
 
         @if ($invoice->source_proforma_id)
-            <div class="master-alert"><strong>From proforma</strong> <a href="{{ route('sales-invoices.show', $invoice->source_proforma_id) }}">{{ $invoice->conversionSource?->invoice_number }}</a>. Editing changes this invoice, not the original converted share. Deleting it returns that share and its receipts to the PI; other converted invoices remain. Registered IRNs must be cancelled on the GST portal first.</div>
+            <div class="master-alert"><strong>From proforma</strong> <a href="{{ route('proforma-invoices.show', $invoice->source_proforma_id) }}">{{ $invoice->conversionSource?->invoice_number }}</a>. Editing changes this invoice, not the original converted share. Deleting it returns that share and its receipts to the PI; other converted invoices remain. Registered IRNs must be cancelled on the GST portal first.</div>
         @endif
         @if ($invoice->invoice_type === 'proforma')
             <section class="master-card master-section" id="cashInvoiceConversion" data-convertible="{{ $invoice->cashConvertibleRemaining() }}" data-received="{{ max($receivedAmount, 0) }}" data-currency="{{ $invoice->currency }}">
@@ -230,7 +236,7 @@
                     <p class="master-help">Fully cash invoiced. No uninvoiced remainder; retained receipts remain an advance against this PI.</p>
                 @endif
                 @foreach ($invoice->cashInvoices as $cash)
-                    <p><a href="{{ route('sales-invoices.show', $cash) }}">{{ $cash->invoice_number }}</a> · {{ \App\Helpers\CommonHelper::amount($cash->total_amount, $cash->currency) }}</p>
+                    <p><a href="{{ route('cash-invoices.show', $cash) }}">{{ $cash->invoice_number }}</a> · {{ \App\Helpers\CommonHelper::amount($cash->total_amount, $cash->currency) }}</p>
                 @endforeach
                 @if (!$invoice->isSuperseded() && $invoice->status !== 'cancelled' && $invoice->cashConvertibleRemaining() > 0)
                     <form method="POST" action="{{ route('sales-invoices.convert-cash', $invoice) }}">
@@ -357,7 +363,7 @@
                 <div class="master-empty-state">
                     <i class="fas fa-box-open"></i>
                     <p>No line items on this invoice yet. They are entered on <strong>Edit</strong>.</p>
-                    <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add items</a>
+                    <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">Add items</a>
                 </div>
             @else
                 <div class="master-table-wrap">
@@ -632,7 +638,7 @@
                         <div class="master-empty-state">
                             <i class="fas fa-arrow-right-arrow-left"></i>
                             <p>This proforma became {{ $invoice->convertedInvoice?->invoice_number }}. The advance and every receipt filed against it moved to the linked invoices — one claim on each amount.</p>
-                            <a href="{{ route('sales-invoices.show', $invoice->convertedInvoice) }}"
+                            <a href="{{ $invoiceRoute($invoice->convertedInvoice, 'show') }}"
                                 class="master-btn master-btn-light">Open the invoice</a>
                         </div>
                     @elseif ($receipts->isEmpty())
@@ -855,7 +861,7 @@
                             <p class="master-sub">What the client is told, and what stays in the office</p>
                         </div>
                         <div class="master-section-meta">
-                            <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
+                            <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">
                                 <i class="fas fa-pen" aria-hidden="true"></i> Edit
                             </a>
                         </div>
@@ -927,7 +933,7 @@
                         <div class="master-empty-state">
                             <i class="fas fa-note-sticky"></i>
                             <p>No terms and no notes on this invoice. The office fills them in on <strong>Edit</strong> — they are what prints on the copy the client keeps.</p>
-                            <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add terms</a>
+                            <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">Add terms</a>
                         </div>
                     @endif
                 </div>
@@ -944,7 +950,7 @@
                             <p class="master-sub">{{ $invoice->attachments->count() }} {{ \Illuminate\Support\Str::plural('file', $invoice->attachments->count()) }} filed with this invoice</p>
                         </div>
                         <div class="master-section-meta">
-                            <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">
+                            <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">
                                 <i class="fas fa-paperclip" aria-hidden="true"></i> Manage files
                             </a>
                         </div>
@@ -954,7 +960,7 @@
                         <div class="master-empty-state">
                             <i class="fas fa-folder-open"></i>
                             <p>No files filed with this invoice. Attach the signed copy or payment advice from <strong>Edit</strong>.</p>
-                            <a href="{{ route('sales-invoices.edit', $invoice) }}" class="master-btn master-btn-light">Add a file</a>
+                            <a href="{{ route($moduleEditRoute, $invoice) }}" class="master-btn master-btn-light">Add a file</a>
                         </div>
                     @else
                         <div class="si-file-list">

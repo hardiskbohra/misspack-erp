@@ -1,10 +1,15 @@
 @extends('layouts.app')
 
-@section('page-title', $invoice->exists ? 'Edit Invoice' : 'Create Invoice')
+@section('page-title', ($invoice->exists ? 'Edit ' : 'Create ').($invoiceModule['singular'] ?? 'Invoice'))
 
 @section('content')
     @php
         $isEdit = $invoice->exists;
+        $moduleIndexRoute = $invoiceModule ? $invoiceModule['route'].'.index' : 'sales-invoices.index';
+        $moduleShowRoute = $invoiceModule ? $invoiceModule['route'].'.show' : 'sales-invoices.show';
+        $moduleStoreRoute = ! empty($invoiceModuleScoped) ? $invoiceModule['route'].'.store' : 'sales-invoices.store';
+        $moduleUpdateRoute = ! empty($invoiceModuleScoped) ? $invoiceModule['route'].'.update' : 'sales-invoices.update';
+        $moduleTypeIsFixed = ! empty($invoiceModuleScoped);
 
         $invoiceItems = old('items', $invoice->relationLoaded('items') ? $invoice->items->toArray() : []);
         if (! $invoiceItems) {
@@ -49,7 +54,7 @@
                 <h1>{{ $isEdit ? 'Edit' : 'Create' }}
                     <span data-invoice-type-label>{{ $invoice->typeLabel() }}</span></h1>
                 <div class="master-breadcrumb"><a href="{{ url('/') }}">Home</a><span>•</span><a
-                        href="{{ route('sales-invoices.index') }}">Invoices</a><span>•</span><span
+                        href="{{ route($moduleIndexRoute) }}">{{ $invoiceModule['title'] ?? 'Invoices' }}</a><span>•</span><span
                         class="active">{{ $isEdit ? 'Edit' : 'New' }}</span></div>
                 @if ($isEdit)
                     <div class="record-head-chips">
@@ -67,10 +72,10 @@
             </div>
             <div class="master-actions">
                 @if ($isEdit)
-                    <a href="{{ route('sales-invoices.show', $invoice) }}" class="master-btn master-btn-light"><i
+                    <a href="{{ route($moduleShowRoute, $invoice) }}" class="master-btn master-btn-light"><i
                             class="fas fa-eye" aria-hidden="true"></i> View invoice</a>
                 @endif
-                <a href="{{ $isEdit ? route('sales-invoices.show', $invoice) : route('sales-invoices.index') }}"
+                <a href="{{ $isEdit ? route($moduleShowRoute, $invoice) : route($moduleIndexRoute) }}"
                     class="master-btn master-btn-light">Back</a>
             </div>
         </div>
@@ -89,7 +94,7 @@
             </div>
         @endif
 
-        <form method="POST" action="{{ $isEdit ? route('sales-invoices.update', $invoice) : route('sales-invoices.store') }}"
+        <form method="POST" action="{{ $isEdit ? route($moduleUpdateRoute, $invoice) : route($moduleStoreRoute) }}"
             enctype="multipart/form-data" class="master-form" @if (! $isEdit) data-invoice-portal-confirm data-invoice-auto-gst="{{ old('_invoice_auto_gst', 'true') }}" @endif>
             @csrf
             @unless ($isEdit)
@@ -109,15 +114,20 @@
 
                 <p class="master-section-label">Identity</p>
                 <div class="master-form-grid is-three">
-                    <div class="master-field"><label class="master-label" for="invoiceType">Invoice Type <span
-                                class="master-required">*</span></label><select class="master-select" name="invoice_type"
-                            id="invoiceType" required>
-                            @foreach ($typeOptions as $key => $label)
-                                <option value="{{ $key }}"
-                                    {{ old('invoice_type', $invoice->invoice_type) === $key ? 'selected' : '' }}>
-                                    {{ $label }}</option>
-                            @endforeach
-                        </select>
+                    <div class="master-field">
+                        @if ($moduleTypeIsFixed)
+                            <label class="master-label" for="invoiceTypeDisplay">Invoice Type</label>
+                            <input class="master-input" id="invoiceTypeDisplay" value="{{ $invoiceModule['singular'] }}" readonly aria-readonly="true">
+                            <input type="hidden" name="invoice_type" id="invoiceType" value="{{ $invoiceModule['type'] }}">
+                            <p class="master-help">{{ $isEdit ? 'The document type is fixed in this module. Use its conversion actions to create another invoice type.' : 'New documents created here stay in the '.$invoiceModule['singular'].' module.' }}</p>
+                        @else
+                            <label class="master-label" for="invoiceType">Invoice Type <span class="master-required">*</span></label>
+                            <select class="master-select" name="invoice_type" id="invoiceType" required>
+                                @foreach ($typeOptions as $key => $label)
+                                    <option value="{{ $key }}" {{ old('invoice_type', $invoice->invoice_type) === $key ? 'selected' : '' }}>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        @endif
                         @error('invoice_type')
                             <div class="master-error">{{ $message }}</div>
                         @enderror
@@ -571,7 +581,7 @@
                         <div class="master-section-meta">
                             <span class="master-chip"><i class="fas fa-paperclip" aria-hidden="true"></i>{{ $invoice->attachments->count() }}
                                 already on this invoice</span>
-                            <a href="{{ route('sales-invoices.show', $invoice) }}" class="master-btn master-btn-light">Manage
+                            <a href="{{ route($moduleShowRoute, $invoice) }}" class="master-btn master-btn-light">Manage
                                 them on the record page</a>
                         </div>
                     @endif
@@ -595,7 +605,7 @@
                 value="{{ old('seller_company_name', $invoice->seller_company_name ?: $sellerDefaults['seller_company_name']) }}">
 
             <div class="master-actions is-sticky"><a
-                    href="{{ $isEdit ? route('sales-invoices.show', $invoice) : route('sales-invoices.index') }}"
+                    href="{{ $isEdit ? route($moduleShowRoute, $invoice) : route($moduleIndexRoute) }}"
                     class="master-btn master-btn-light-dark">Cancel</a><button class="master-btn master-btn-primary"
                     type="submit"><i class="fas fa-floppy-disk" aria-hidden="true"></i>
                     {{ $isEdit ? 'Update Invoice' : 'Create Invoice' }}</button></div>

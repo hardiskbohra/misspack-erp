@@ -1,7 +1,18 @@
 @extends('layouts.app')
 
-@section('title', 'Invoices')
-@section('page-title', 'Invoices')
+@php
+    $moduleIndexRoute = $invoiceModule ? $invoiceModule['route'].'.index' : 'sales-invoices.index';
+    $moduleCreateRoute = $invoiceModule ? $invoiceModule['route'].'.create' : null;
+    $moduleExportQuery = request()->query();
+    if ($invoiceModule) {
+        $moduleExportQuery['invoice_type'] = $invoiceModule['type'];
+    }
+    $moduleRoutePrefixes = collect($invoiceModules)->mapWithKeys(fn ($module) => [$module['type'] => $module['route']])->all();
+    $invoiceRoute = fn ($record, string $action) => route(($moduleRoutePrefixes[$record->invoice_type] ?? 'sales-invoices').'.'.$action, $record);
+@endphp
+
+@section('title', $invoiceModule['title'] ?? 'Invoices')
+@section('page-title', $invoiceModule['title'] ?? 'Invoices')
 
 {{-- The module's primary action lives in the header, so it stays reachable
      however far the list scrolls — the same place the cashflow ledger keeps
@@ -16,10 +27,14 @@
         :search-value="$search"
         search-placeholder="Search invoice, client, GSTIN, PO..."
         search-label="Search invoices" />
-    <a class="master-btn master-btn-primary" href="{{ route('sales-invoices.create', ['type' => 'tax']) }}">+ New Tax Invoice</a>
-    <a class="master-btn master-btn-soft" href="{{ route('sales-invoices.create', ['type' => 'proforma']) }}">New Proforma</a>
-    <a class="master-btn master-btn-soft" href="{{ route('sales-invoices.create', ['type' => 'cash']) }}">New Cash Invoice</a>
-    <a class="master-btn master-btn-ghost desktop-only" href="{{ route('sales-invoices.export', request()->query()) }}">Export CSV</a>
+    @if ($invoiceModule)
+        <a class="master-btn master-btn-primary" href="{{ route($moduleCreateRoute) }}">+ New {{ $invoiceModule['singular'] }}</a>
+    @else
+        <a class="master-btn master-btn-primary" href="{{ route('sales-invoices.create', ['type' => 'tax']) }}">+ New Tax Invoice</a>
+        <a class="master-btn master-btn-soft" href="{{ route('sales-invoices.create', ['type' => 'proforma']) }}">New Proforma</a>
+        <a class="master-btn master-btn-soft" href="{{ route('sales-invoices.create', ['type' => 'cash']) }}">New Cash Invoice</a>
+    @endif
+    <a class="master-btn master-btn-ghost desktop-only" href="{{ route('sales-invoices.export', $moduleExportQuery) }}">Export CSV</a>
 @endsection
 
 @section('content')
@@ -35,19 +50,90 @@
 
     /* Removing an applied filter drops its query keys — one for a filter, both
        ends for a period. The service owns that mapping for the list and CSV. */
-    $chipUrl = function (array $keys) {
-        $keep = collect(request()->except(array_merge($keys, ['page'])))
+    $chipUrl = function (array $keys) use ($moduleIndexRoute, $invoiceModule) {
+        $removed = array_merge($keys, ['page']);
+        if ($invoiceModule) $removed[] = 'invoice_type';
+        $keep = collect(request()->except($removed))
             ->reject(fn ($value) => $value === null || $value === '' || $value === 'all');
 
-        return route('sales-invoices.index', $keep->all());
+        return route($moduleIndexRoute, $keep->all());
     };
 @endphp
 
 <div class="si-index master-list">
+    @if ($invoiceModule)
+        <section class="master-card master-card--flat si-module-banner" data-module-type="{{ $invoiceModule['type'] }}"
+            aria-labelledby="invoiceModuleTitle">
+            <div class="si-module-banner__identity">
+                <span class="si-module-banner__icon" aria-hidden="true"><i class="{{ $invoiceModule['icon'] }}"></i></span>
+                <div>
+                    <p class="si-module-banner__eyebrow">Sales documents</p>
+                    <h1 class="si-module-banner__title" id="invoiceModuleTitle">{{ $invoiceModule['title'] }}</h1>
+                    <p class="si-module-banner__copy">{{ $invoiceModule['description'] }}</p>
+                </div>
+            </div>
+            <nav class="si-module-switcher" aria-label="Invoice modules">
+                @foreach ($invoiceModules as $module)
+                    <a href="{{ route($module['route'].'.index') }}"
+                        class="{{ $module['type'] === $invoiceModule['type'] ? 'is-active' : '' }}"
+                        @if ($module['type'] === $invoiceModule['type']) aria-current="page" @endif>
+                        <i class="{{ $module['icon'] }}" aria-hidden="true"></i><span>{{ $module['nav'] }}</span>
+                    </a>
+                @endforeach
+            </nav>
+        </section>
+    @endif
+
+    @if ($invoiceModule)
+        <div class="master-stats">
+            <div class="master-stat master-stat--flat blue">
+                <span class="icon">#</span>
+                <div>
+                    <p class="master-stat-title">Matching documents</p>
+                    <p class="master-stat-value">{{ number_format($invoices->total()) }}</p>
+                    <p class="master-sub">{{ $invoiceModule['title'] }} in this view</p>
+                </div>
+            </div>
+            <div class="master-stat master-stat--flat purple">
+                <span class="icon">₹</span>
+                <div>
+                    <p class="master-stat-title">{{ $invoiceModule['valueLabel'] }}</p>
+                    <p class="master-stat-value">{{ \App\Helpers\CommonHelper::indianCurrency($stats[$invoiceModule['valueKey']]) }}</p>
+                    <span class="tooltip-text">{{ $invoiceModule['type'] === 'proforma'
+                        ? 'Open proforma value, excluding cancelled and fully converted claims. Cash and tax conversions remain available on each proforma record.'
+                        : 'Value of active invoices in this module, excluding cancelled documents.' }}</span>
+                </div>
+            </div>
+            <div class="master-stat master-stat--flat teal">
+                <span class="icon">↙</span>
+                <div>
+                    <p class="master-stat-title">Received</p>
+                    <p class="master-stat-value">{{ \App\Helpers\CommonHelper::indianCurrency($stats['received']) }}</p>
+                    <span class="tooltip-text">Opening receipts plus money allocated from the cashflow ledger to these {{ strtolower($invoiceModule['title']) }}.</span>
+                </div>
+            </div>
+            <div class="master-stat master-stat--flat orange">
+                <span class="icon">=</span>
+                <div>
+                    <p class="master-stat-title">Outstanding</p>
+                    <p class="master-stat-value">{{ \App\Helpers\CommonHelper::indianCurrency($stats['outstanding']) }}</p>
+                    <span class="tooltip-text">The remaining payable for this document type after receipts and invoice adjustments.</span>
+                </div>
+            </div>
+            <div class="master-stat master-stat--flat purple">
+                <span class="icon">✎</span>
+                <div>
+                    <p class="master-stat-title">Drafts</p>
+                    <p class="master-stat-value">{{ $stats['drafts'] }}</p>
+                    <p class="master-sub">{{ strtolower($invoiceModule['title']) }} not sent yet</p>
+                </div>
+            </div>
+        </div>
+    @else
     {{-- The figures: what the filtered rows add up to, and the one number that
-         is deliberately not filtered (the drafts waiting to be sent). Every
-         figure is the model's money rule asked of the whole filtered set in one
-         aggregate — never a sum of what happens to be on this page. --}}
+       is deliberately not filtered (the drafts waiting to be sent). Every
+       figure is the model's money rule asked of the whole filtered set in one
+       aggregate — never a sum of what happens to be on this page. --}}
     <div class="master-stats">
         <div class="master-stat master-stat--flat blue tooltip-container">
             <span class="icon">₹</span>
@@ -91,17 +177,19 @@
             </div>
         </div>
     </div>
+    @endif
 
     <div class="master-card master-card--flat list-topbar-filter-card {{ $filtersActive ? '' : 'list-topbar-filter-card--empty' }}">
 
-        <form id="invoiceFiltersForm" method="GET" action="{{ route('sales-invoices.index') }}">
+        <form id="invoiceFiltersForm" method="GET" action="{{ route($moduleIndexRoute) }}">
 
 
-            <x-drawer id="invoiceFiltersDrawer" title="Filter invoices" eyebrow="Invoice filters"
-                subtitle="Refine the invoice list by type, customer, collection state, or date." size="medium">
+            <x-drawer id="invoiceFiltersDrawer" title="Filter {{ $invoiceModule['title'] ?? 'invoices' }}" eyebrow="{{ $invoiceModule['title'] ?? 'Invoice' }} filters"
+                subtitle="{{ $invoiceModule ? 'Refine this document list by client, project, collection state, or date.' : 'Refine the invoice list by type, customer, collection state, or date.' }}" size="medium">
                 <section class="core-drawer-section">
-                    <h3 class="core-drawer-section-title">Invoice</h3>
+                    <h3 class="core-drawer-section-title">{{ $invoiceModule ? $invoiceModule['singular'] : 'Invoice' }}</h3>
                     <div class="si-filter-grid">
+                        @unless ($invoiceModule)
                         <div class="si-filter-field">
                             <label class="master-label" for="siFilterInvoiceType">Invoice type</label>
                             <select class="master-select" name="invoice_type" id="siFilterInvoiceType" aria-label="Filter by type">
@@ -111,6 +199,7 @@
                                 @endforeach
                             </select>
                         </div>
+                        @endunless
                         <div class="si-filter-field">
                             <label class="master-label" for="siFilterStatus">Status</label>
                             <select class="master-select" name="status" id="siFilterStatus" aria-label="Filter by status">
@@ -193,7 +282,7 @@
 
                 <x-slot:footer>
                     @if ($filtersActive)
-                        <a class="master-btn master-btn-soft" href="{{ route('sales-invoices.index') }}">Reset</a>
+                        <a class="master-btn master-btn-soft" href="{{ route($moduleIndexRoute) }}">Reset</a>
                     @endif
                     <button class="master-btn master-btn-primary" type="submit">
                         <i class="fa-solid fa-filter" aria-hidden="true"></i> Apply filters
@@ -215,7 +304,7 @@
                         </span>
                     @endforeach
 
-                    <a class="master-list-applied-clear" href="{{ route('sales-invoices.index') }}">Clear all filters</a>
+                    <a class="master-list-applied-clear" href="{{ route($moduleIndexRoute) }}">Clear all filters</a>
                 </div>
             @endif
         </form>
@@ -229,13 +318,15 @@
             </p>
 
             <div class="master-list-toolbar-actions">
-                <a class="master-btn master-btn-ghost master-btn-sm" href="{{ route('sales-invoices.export', request()->query()) }}">
+                <a class="master-btn master-btn-ghost master-btn-sm" href="{{ route('sales-invoices.export', $moduleExportQuery) }}">
                     <i class="fas fa-file-csv" aria-hidden="true"></i> Export CSV
                 </a>
-                <a class="master-btn master-btn-ghost master-btn-sm desktop-only"
-                    href="{{ route('sales-invoices.gstExport', request()->query()) }}">
-                    <i class="fas fa-percent" aria-hidden="true"></i> GST summary
-                </a>
+                @if (! $invoiceModule || $invoiceModule['type'] !== 'cash')
+                    <a class="master-btn master-btn-ghost master-btn-sm desktop-only"
+                        href="{{ route('sales-invoices.gstExport', $moduleExportQuery) }}">
+                        <i class="fas fa-percent" aria-hidden="true"></i> GST summary
+                    </a>
+                @endif
 
             </div>
 
@@ -252,13 +343,15 @@
                 </select>
                 <button class="master-btn master-btn-primary master-btn-sm" type="submit">Apply</button>
                 <a class="master-btn master-btn-soft master-btn-sm" data-bulk-export
-                    href="{{ route('sales-invoices.export') }}">
+                    href="{{ route('sales-invoices.export', $moduleExportQuery) }}">
                     <i class="fas fa-file-csv" aria-hidden="true"></i> Export selected
                 </a>
-                <a class="master-btn master-btn-soft master-btn-sm" data-bulk-gst
-                    href="{{ route('sales-invoices.gstExport') }}">
-                    <i class="fas fa-percent" aria-hidden="true"></i> GST summary
-                </a>
+                @if (! $invoiceModule || $invoiceModule['type'] !== 'cash')
+                    <a class="master-btn master-btn-soft master-btn-sm" data-bulk-gst
+                        href="{{ route('sales-invoices.gstExport', $moduleExportQuery) }}">
+                        <i class="fas fa-percent" aria-hidden="true"></i> GST summary
+                    </a>
+                @endif
                 <button class="master-btn master-btn-light master-btn-sm" type="button" data-bulk-clear>Clear</button>
             </form>
         </div>
@@ -309,15 +402,17 @@
                             $stateKey = $invoice->stateKey();
                             $daysLate = $invoice->daysOverdue();
                         @endphp
-                        <tr data-href="{{ route('sales-invoices.show', $invoice) }}">
+                        <tr data-href="{{ $invoiceRoute($invoice, 'show') }}">
                             <td data-label="Pick" class="master-list-pick ui-mobile-secondary">
                                 <input type="checkbox" name="ids[]" value="{{ $invoice->id }}" form="bulkForm"
                                     data-bulk-pick aria-label="Select {{ $invoice->invoice_number }}">
                             </td>
                             <td data-label="Invoice">
-                                <a class="si-number" href="{{ route('sales-invoices.show', $invoice) }}">{{ $invoice->invoice_number }}</a>
+                                <a class="si-number" href="{{ $invoiceRoute($invoice, 'show') }}">{{ $invoice->invoice_number }}</a>
                                 <span class="si-invoice-chips">
-                                    <span class="si-type type-{{ $invoice->invoice_type }}">{{ $invoice->typeLabel() }}</span>
+                                    @unless ($invoiceModule)
+                                        <span class="si-type type-{{ $invoice->invoice_type }}">{{ $invoice->typeLabel() }}</span>
+                                    @endunless
                                     @if ($invoice->po_number)
                                         <span class="master-chip">PO {{ $invoice->po_number }}</span>
                                     @endif
@@ -380,7 +475,7 @@
                                 <span class="si-status status-{{ $stateKey }}">{{ $invoice->stateLabel() }}</span>
                                 @if ($invoice->isSuperseded())
                                     <a class="master-sub si-converted-link"
-                                        href="{{ route('sales-invoices.show', $invoice->convertedInvoice) }}">Became
+                                        href="{{ $invoiceRoute($invoice->convertedInvoice, 'show') }}">Became
                                         {{ $invoice->convertedInvoice?->invoice_number }}</a>
                                 @endif
                                 <span class="master-sub">
@@ -399,10 +494,10 @@
                                         </button>
 
                                         <div class="master-dropdown-menu">
-                                            <a href="{{ route('sales-invoices.show', $invoice) }}">
+                                            <a href="{{ $invoiceRoute($invoice, 'show') }}">
                                                 <i class="fas fa-eye" aria-hidden="true"></i> View invoice
                                             </a>
-                                            <a href="{{ route('sales-invoices.edit', $invoice) }}">
+                                            <a href="{{ $invoiceRoute($invoice, 'edit') }}">
                                                 <i class="fas fa-pen" aria-hidden="true"></i> Edit
                                             </a>
                                             @if ($balance > 0)
@@ -487,22 +582,26 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9">
+                            <td colspan="10">
                                 <div class="master-list-empty">
                                     <span class="master-list-empty-icon" aria-hidden="true">₹</span>
                                     <p class="master-list-empty-title">
-                                        {{ $filtersActive ? 'No invoices match these filters' : 'No invoices yet' }}
+                                        {{ $filtersActive ? 'No documents match these filters' : ($invoiceModule ? 'No '.$invoiceModule['title'].' yet' : 'No invoices yet') }}
                                     </p>
                                     <p class="master-list-empty-text">
                                         {{ $filtersActive
-                                            ? 'Adjust the search or filters above to widen the list.'
-                                            : 'Raise a proforma to ask for the money, or a tax invoice once it is agreed.' }}
+                                            ? 'Adjust the search or filters above to widen this module list.'
+                                            : ($invoiceModule ? $invoiceModule['description'] : 'Raise a proforma to ask for the money, or a tax invoice once it is agreed.') }}
                                     </p>
                                     <div class="master-list-empty-actions">
                                         @if ($filtersActive)
-                                            <a class="master-btn master-btn-soft" href="{{ route('sales-invoices.index') }}">Clear filters</a>
+                                            <a class="master-btn master-btn-soft" href="{{ route($moduleIndexRoute) }}">Clear filters</a>
                                         @endif
-                                        <a class="master-btn master-btn-primary" href="{{ route('sales-invoices.create', ['type' => 'tax']) }}">+ New Tax Invoice</a>
+                                        @if ($invoiceModule)
+                                            <a class="master-btn master-btn-primary" href="{{ route($moduleCreateRoute) }}">+ New {{ $invoiceModule['singular'] }}</a>
+                                        @else
+                                            <a class="master-btn master-btn-primary" href="{{ route('sales-invoices.create', ['type' => 'tax']) }}">+ New Tax Invoice</a>
+                                        @endif
                                     </div>
                                 </div>
                             </td>
@@ -513,13 +612,12 @@
                     <tfoot class="ui-mobile-secondary">
                         <tr class="master-list-total">
                             <td colspan="4">
-                                <strong>Total — {{ $invoices->count() }} {{ \Illuminate\Support\Str::plural('invoice', $invoices->count()) }} shown</strong>
-                                <span class="master-sub">Filtered totals cover every page · a converted proforma counts
-                                    once</span>
+                                <strong>Total — {{ $invoices->count() }} {{ \Illuminate\Support\Str::plural($invoiceModule['singular'] ?? 'invoice', $invoices->count()) }} shown</strong>
+                                <span class="master-sub">{{ $invoiceModule ? 'Filtered totals cover every page' : 'Filtered totals cover every page · a converted proforma counts once' }}</span>
                             </td>
                             <td class="is-num">
                                 <strong>{{ \App\Helpers\CommonHelper::indianCurrency($pageTotals['counted']) }}</strong>
-                                <span class="master-sub">Sales + potential</span>
+                                <span class="master-sub">{{ $invoiceModule['valueLabel'] ?? 'Sales + potential' }}</span>
                             </td>
                             <td class="is-num">
                                 <strong>{{ \App\Helpers\CommonHelper::indianCurrency($pageTotals['received']) }}</strong>

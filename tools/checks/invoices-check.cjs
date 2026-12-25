@@ -383,11 +383,10 @@ check('an invoice number, a date and a figure never break in the middle',
     '`MP/INV/26-27/001` broke after its hyphen and `10 Oct 2026` after the month: '
     + 'a wrapped number is a number the office reads twice');
 
-check('the footer explains itself where there is room for it',
+check('the footer explains itself and names the active module total',
     /Filtered totals cover every page · a converted proforma counts\s+once/.test(view)
-    && /<span class="master-sub">Sales \+ potential<\/span>/.test(view),
-    'the sentence about converted proformas sat in the TOTAL column, and the '
-    + 'column was as wide as the sentence');
+    && /\$invoiceModule\['valueLabel'\] \?\? 'Sales \+ potential'/.test(view),
+    'the footer should explain all-page totals without labelling a single module as a combined sales figure');
 
 /* ---- 4b. the record screen ------------------------------------------- */
 
@@ -454,11 +453,10 @@ check('the product cells name themselves for the stacked view',
     'below 768px the shell stacks the row and prints each cell\'s own column '
     + 'name: a cell without one stacks as loose text');
 
-check('the actions run in the order the page is read',
-    ['sales-invoices.index', 'sales-invoices.edit', 'sales-invoices.print']
-        .map(name => record.indexOf("route('" + name + "'"))
-        .every((at, i, all) => at > -1 && (i === 0 || at > all[i - 1]))
-    && record.indexOf('data-open-payment') > record.indexOf("route('sales-invoices.edit'"),
+check('the actions run in the order the page is read and return to the invoice module',
+    /route\(\$moduleIndexRoute\)/.test(record)
+    && /route\(\$moduleEditRoute, \$invoice\)/.test(record)
+    && record.indexOf('data-open-payment') > record.indexOf('route($moduleEditRoute, $invoice)'),
     'back, then edit, then the two things this page is opened to do, then the '
     + 'document: the old header was Back · Edit · Log reminder · Print · Mark '
     + 'Sent / Portal in no order anyone could learn');
@@ -578,7 +576,7 @@ check('sales and potential revenue are two figures, and one document is never in
 const PARTIAL = 'resources/views/sales_invoices/partials/payment-modal.blade.php';
 const dialog = fs.existsSync(path.join(ROOT, PARTIAL)) ? read(PARTIAL) : '';
 
-const viewRouteNames = [...(view + form + record + js).matchAll(/route\('(sales-invoices\.[a-zA-Z.]+)'/g)]
+const viewRouteNames = [...(view + form + record + js).matchAll(/route\('((?:sales-invoices|proforma-invoices|cash-invoices|tax-invoices)\.[a-zA-Z.]+)'/g)]
     .map(m => m[1]);
 
 /* `Route::resource('sales-invoices')` registers these seven names itself — a
@@ -593,6 +591,35 @@ check('every route the screens link to is registered',
     && /Route::resource\('sales-invoices'/.test(routes)
     && unregistered.length === 0,
     'a menu item that 500s is worse than a missing one: ' + unregistered.join(', '));
+
+const invoiceModuleRoutes = {
+    proforma: 'proforma-invoices',
+    cash: 'cash-invoices',
+    tax: 'tax-invoices',
+};
+check('proforma, cash and tax have separate scoped workspaces over the same invoice records',
+    Object.entries(invoiceModuleRoutes).every(([type, prefix]) =>
+        routes.includes("->defaults('salesInvoiceModule', '" + type + "')")
+        && ['index', 'create', 'store', 'update', 'edit', 'show'].every(action =>
+            routes.includes("name('" + prefix + '.' + action + "')")))
+    && /\$queryFilters\['type'\] = \$moduleType/.test(controller)
+    && /filteredQuery\(\$queryFilters\)/.test(controller)
+    && /if \(\$moduleType !== null\) \{\s*\$request->merge\(\['invoice_type' => \$moduleType\]\);\s*\}/.test(controller)
+    && /assertModuleMatchesInvoice\(\$request, \$salesInvoice\)/.test(controller)
+    && /\$moduleTypeIsFixed = ! empty\(\$invoiceModuleScoped\)/.test(form)
+    && /route\(\$moduleStoreRoute\)/.test(form)
+    && /route\(\$moduleUpdateRoute, \$invoice\)/.test(form)
+    && /si-module-switcher/.test(view)
+    && /route\(\$moduleIndexRoute\)/.test(view),
+    'each module needs its own landing and fixed-type form routes, with a scoped record query');
+
+check('proforma cash and tax conversion actions still use their existing endpoints',
+    routes.includes("name('sales-invoices.convert-cash')")
+    && routes.includes("name('sales-invoices.convert')")
+    && /public function convertCash\(/.test(controller)
+    && /public function convert\(/.test(controller)
+    && /cashInvoiceConversion|remainderTaxInvoice/.test(controller),
+    'the new module fronts must not replace or fork the PI conversion workflow');
 
 const exportAt = routes.indexOf("'/sales-invoices/export'");
 const resourceAt = routes.indexOf("Route::resource('sales-invoices'");
@@ -712,7 +739,8 @@ check('no aggregate is appended to a builder that carries subselects',
 check('the figures and the page totals are asked of a query of their own',
     /* one aggregate for the tiles, one for the footer — neither off the listing's
        own builder */
-    (controller.match(/filteredQuery\(\$filters\)->reorder\(\)->selectRaw\(/g) || []).length === 2
+    (controller.match(/filteredQuery\(\$(?:filters|queryFilters)\)->reorder\(\)->selectRaw\(/g) || []).length === 2
+    && /filteredQuery\(\$queryFilters\)->reorder\(\)->selectRaw\(/.test(controller)
     && ! /clone \$query\)->reorder\(\)->selectRaw\(/.test(controller)
     && /'counted' => \(float\) \(\$totals->counted \?\? 0\)/.test(controller)
     && /'received' => \(float\) \(\$totals->received \?\? 0\)/.test(controller),

@@ -68,7 +68,7 @@ class PermissionMatrix
         $group = match (true) {
             Str::is(['dashboard','dashboards.*'], $route) => 'dashboard',
             Str::is(['tasks.*','feedback.*','briefings.*','office-alerts.*'], $route) => 'work',
-            Str::is(['clients.*','leads.*','products.*','sales-invoices.*','price-calculator.*'], $route) => 'sales',
+            Str::is(['clients.*','leads.*','products.*','sales-invoices.*','proforma-invoices.*','cash-invoices.*','tax-invoices.*','price-calculator.*'], $route) => 'sales',
             Str::is(['vendors.*','purchase-invoices.*','office-services.*'], $route) => 'purchase',
             Str::is(['projects.*'], $route) => 'projects',
             Str::is(['shipments.*','packaging-lists.*','stock.*'], $route) => 'operations',
